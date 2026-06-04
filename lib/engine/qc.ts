@@ -24,8 +24,6 @@ export async function gradeOutput(imageUrl: string, instruction: string): Promis
   });
 
   if (!res.ok) {
-    // QC unavailable (e.g. GEMINI_API_KEY not set) -> pass with score 0 so the loop
-    // still returns a winner rather than failing silently.
     return { score: 0, pass: false, reasons: ["qc_unavailable"] };
   }
 
