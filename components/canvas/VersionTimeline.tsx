@@ -40,20 +40,29 @@ function VersionChip({
 }) {
   const isCurrent = version.id === currentId;
   const isApproved = version.status === "approved";
+  const score = version.qc_score;
 
   return (
     <button
       type="button"
       onClick={() => onSelect(version.id)}
       title={version.feedback_text ?? "original"}
-      className={`shrink-0 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${
+      className={`group flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${
         isCurrent
           ? "border-neutral-900 bg-neutral-900 text-white shadow-sm"
           : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400"
       } ${compact ? "min-h-[44px] min-w-[4.5rem]" : "w-full"}`}
     >
-      <span className="font-medium">{versionLabel(version, index)}</span>
-      {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}> ✓</span>}
+      {/* Quality dot — green when QC passed, amber when present but low */}
+      {typeof score === "number" && (
+        <span
+          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+            score >= 0.75 ? "bg-emerald-400" : "bg-amber-400"
+          }`}
+        />
+      )}
+      <span className="flex-1 truncate font-medium">{versionLabel(version, index)}</span>
+      {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
     </button>
   );
 }
@@ -108,10 +117,16 @@ export function VersionTimeline({
   const tree = buildTree(versions);
   const indexById = new Map(versions.map((v, i) => [v.id, i]));
   const flat = versions.map((v, i) => ({ v, i }));
+  const approvedCount = versions.filter((v) => v.status === "approved").length;
 
   return (
     <div>
-      <p className="mb-2 text-xs font-medium text-neutral-500">Versions</p>
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-xs font-medium text-neutral-500">Versions</p>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
+          {versions.length} total{approvedCount > 0 ? ` · ${approvedCount} ✓` : ""}
+        </span>
+      </div>
 
       {/* Mobile / tablet: horizontal scroll chips */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden">

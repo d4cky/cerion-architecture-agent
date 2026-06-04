@@ -4,7 +4,25 @@ import { useCallback, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 
-// Main render preview — pinch/zoom on touch, shimmer while generating.
+const MIN_SCALE = 1;
+const MAX_SCALE = 3;
+const STEP = 0.25;
+
+// Small status pill colors keyed off the version status.
+function statusStyle(status: RenderVersion["status"]): string {
+  switch (status) {
+    case "approved":
+      return "bg-emerald-100 text-emerald-700";
+    case "failed":
+      return "bg-red-100 text-red-700";
+    case "generating":
+      return "bg-blue-100 text-blue-700";
+    default:
+      return "bg-neutral-100 text-neutral-600";
+  }
+}
+
+// Main render preview — pinch/zoom on touch, +/- zoom on desktop, metadata strip below.
 export function RenderViewport({
   current,
   status,
@@ -16,6 +34,8 @@ export function RenderViewport({
   const hasImage = !!current?.signedUrl;
   const [scale, setScale] = useState(1);
   const pinchRef = useRef<{ dist: number; startScale: number } | null>(null);
+
+  const clamp = (n: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 2) {
@@ -31,7 +51,7 @@ export function RenderViewport({
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     const dist = Math.hypot(dx, dy);
     const ratio = dist / pinchRef.current.dist;
-    setScale(Math.min(3, Math.max(1, pinchRef.current.startScale * ratio)));
+    setScale(clamp(pinchRef.current.startScale * ratio));
   }, []);
 
   const onTouchEnd = useCallback(() => {
@@ -39,60 +59,111 @@ export function RenderViewport({
     if (scale < 1.05) setScale(1);
   }, [scale]);
 
-  return (
-    <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 shadow-sm">
-      {hasImage ? (
-        <div
-          className="flex h-full w-full items-center justify-center overflow-hidden touch-pan-y"
-          style={{ touchAction: "pan-y pinch-zoom" }}
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={current.signedUrl}
-            alt="current render"
-            className={`max-h-full max-w-full object-contain transition-opacity duration-200 ${
-              isGenerating ? "opacity-75" : "opacity-100"
-            }`}
-            style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
-            draggable={false}
-          />
-        </div>
-      ) : (
-        <div className="flex max-w-xs flex-col items-center gap-2 px-6 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-200/80 text-lg text-neutral-400">
-            ◻
-          </div>
-          <p className="text-sm font-medium text-neutral-600">No render yet</p>
-          <p className="text-xs leading-relaxed text-neutral-500">
-            Describe a change below and hit Generate — your first version will appear here.
-          </p>
-        </div>
-      )}
+  // Metadata read straight off the current version (no extra fetch).
+  const modelLabel = current?.model_used?.split("/").pop();
+  const score = current?.qc_score;
 
-      {isGenerating && (
-        <div className="pointer-events-none absolute inset-0 rounded-xl" aria-hidden>
-          <div className="absolute inset-0 bg-white/25" />
-          <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent bg-[length:200%_100%] animate-shimmer" />
-          <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
-            <p className="text-sm font-medium text-neutral-700">
-              Generating your revision…
-              <span className="font-normal text-neutral-500"> ~10–15s</span>
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 shadow-sm">
+        {hasImage ? (
+          <div
+            className="flex h-full w-full items-center justify-center overflow-hidden"
+            style={{ touchAction: "pan-y pinch-zoom" }}
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={current.signedUrl}
+              alt="current render"
+              className={`max-h-full max-w-full object-contain transition-opacity duration-200 ${
+                isGenerating ? "opacity-75" : "opacity-100"
+              }`}
+              style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
+              draggable={false}
+            />
+          </div>
+        ) : (
+          <div className="flex max-w-xs flex-col items-center gap-2 px-6 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-200/80 text-lg text-neutral-400">
+              ◻
+            </div>
+            <p className="text-sm font-medium text-neutral-600">No render yet</p>
+            <p className="text-xs leading-relaxed text-neutral-500">
+              Describe a change below and hit Generate — your first version will appear here.
             </p>
           </div>
-        </div>
-      )}
+        )}
 
-      {hasImage && scale > 1 && (
-        <button
-          type="button"
-          onClick={() => setScale(1)}
-          className="absolute right-2 top-2 min-h-[44px] min-w-[44px] rounded-full bg-black/50 px-2 text-xs text-white backdrop-blur-sm"
-        >
-          Fit
-        </button>
+        {isGenerating && (
+          <div className="pointer-events-none absolute inset-0 rounded-xl" aria-hidden>
+            <div className="absolute inset-0 bg-white/25" />
+            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent bg-[length:200%_100%] animate-shimmer" />
+            <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
+              <p className="text-sm font-medium text-neutral-700">
+                Generating your revision…
+                <span className="font-normal text-neutral-500"> ~10–15s</span>
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Zoom controls (work with mouse + touch) */}
+        {hasImage && !isGenerating && (
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/50 p-1 text-white backdrop-blur-sm">
+            <button
+              type="button"
+              aria-label="Zoom out"
+              onClick={() => setScale((s) => clamp(s - STEP))}
+              disabled={scale <= MIN_SCALE}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30"
+            >
+              −
+            </button>
+            <span className="w-9 text-center text-[11px] tabular-nums">{Math.round(scale * 100)}%</span>
+            <button
+              type="button"
+              aria-label="Zoom in"
+              onClick={() => setScale((s) => clamp(s + STEP))}
+              disabled={scale >= MAX_SCALE}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30"
+            >
+              +
+            </button>
+            {scale > 1 && (
+              <button
+                type="button"
+                onClick={() => setScale(1)}
+                className="ml-0.5 rounded-full px-2 text-[11px] transition-colors hover:bg-white/15"
+              >
+                Fit
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Metadata strip — only shown when a real version is loaded */}
+      {hasImage && current && (
+        <div className="flex flex-wrap items-center gap-2 px-0.5 text-[11px] text-neutral-500">
+          <span className={`rounded-full px-2 py-0.5 font-medium capitalize ${statusStyle(current.status)}`}>
+            {current.status}
+          </span>
+          {modelLabel && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{modelLabel}</span>
+          )}
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 capitalize text-neutral-600">
+            {current.resolution}
+          </span>
+          {typeof score === "number" && (
+            <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">
+              QC
+              <span className={score >= 0.75 ? "text-emerald-600" : "text-amber-600"}>{score.toFixed(2)}</span>
+            </span>
+          )}
+        </div>
       )}
     </div>
   );
