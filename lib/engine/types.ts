@@ -1,0 +1,42 @@
+export type Mode = "quality" | "latency" | "cost";
+export type InputType = "photoreal_edit" | "lineart_render" | "text_in_image";
+export type Resolution = "draft" | "final";
+
+export interface GenerationInput {
+  instruction: string;
+  inputType: InputType;
+  mode: Mode;
+  resolution: Resolution;
+  sourceImageUrl?: string; // signed READ url (edits); absent for pure generation
+}
+
+export interface ModelResult {
+  modelId: string;
+  imageUrl: string; // ephemeral fal url — persist before storing
+  latencyMs: number;
+  costUsd: number;
+}
+
+export interface QcVerdict {
+  score: number; // 0..1
+  pass: boolean;
+  reasons: string[];
+}
+
+export interface GradedResult extends ModelResult {
+  qc: QcVerdict;
+}
+
+export interface OrchestrationOutput {
+  winner: GradedResult | null;
+  candidates: GradedResult[]; // sorted by score desc
+  totalCostUsd: number;
+  retries: number;
+  passedThreshold: boolean;
+}
+
+// Progressive callbacks -> the UI paints as results arrive (perceived latency ~ one model).
+export interface OrchestrateCallbacks {
+  onCandidate?: (r: ModelResult) => void; // image landed
+  onGraded?: (r: GradedResult) => void; // QC scored (non-blocking)
+}

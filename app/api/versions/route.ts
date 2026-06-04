@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import { recordVersionSchema } from "@/lib/validation";
+import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
+import { logEvent } from "@/lib/events";
+
+// Records a finished, browser-generated version: persists the winning fal image
+// (one image, a few seconds) and inserts the row. No model calls happen here.
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const parsed = recordVersionSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  const b = parsed.data;
+
+  // Ownership check (RLS returns null if not owned).
+  const { data: project } = await supabase.from("projects").select("id").eq("id", b.projectId).single();
+  if (!project) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  const versionId = crypto.randomUUID();
+  const service = createServiceClient();
+  const path = renderPath(user.id, b.projectId, versionId);
+
+  try {
+    await persistFromUrl(service, path, b.falImageUrl); // ephemeral fal url -> permanent storage
+  } catch (e) {
+    return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+  }
+
+  const { data: version, error } = await supabase
+    .from("render_versions")
+    .insert({
+      id: versionId,
+      project_id: b.projectId,
+      parent_id: b.parentVersionId ?? null,
+      feedback_text: b.instruction,
+      image_url: path,
+      model_used: b.modelUsed,
+      qc_score: b.qcScore,
+      status: "ready",
+      resolution: "draft",
+      cost_usd: b.costUsd,
+    })
+    .select()
+    .single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  await logEvent(supabase, {
+    userId: user.id,
+    projectId: b.projectId,
+    versionId,
+    type: "generate_done",
+    payload: { model: b.modelUsed, score: b.qcScore, cost: b.costUsd, passedThreshold: b.passedThreshold },
+  });
+
+  const signedUrl = await signDownload(service, path);
+  return NextResponse.json({ ...version, signedUrl, passedThreshold: b.passedThreshold });
+}
