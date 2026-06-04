@@ -4,29 +4,29 @@ import { checkRateLimit } from "@/lib/ratelimit";
 
 // The @fal-ai/client proxy contract: the browser sends each fal call here with the
 // real fal endpoint in a header. We auth, guard, inject the key, and forward.
-// VERIFY: exact header name + fal hosts against your @fal-ai/client version.
 const TARGET_HEADER = "x-fal-target-url";
 
-const ALLOWED_HOSTS = new Set(["fal.run", "queue.fal.run", "rest.alpha.fal.ai"]);
 const ALLOWED_MODEL_PREFIXES = [
   "fal-ai/nano-banana-pro",
-  "fal-ai/gpt-image-1.5",
-  "fal-ai/seedream",
-  "fal-ai/any-vision-llm", // QC grader — VERIFY slug
+  "fal-ai/bytedance/seedream",
 ];
+
 const DRAFT_MAX_PIXELS = 1024 * 1024;
 
 function targetAllowed(raw: string | null): raw is string {
   if (!raw) return false;
   try {
     const u = new URL(raw);
-    if (!ALLOWED_HOSTS.has(u.hostname)) return false;
+    // queue.fal.run and fal.run are both used by fal.subscribe
+    if (!/(\.|^)fal\.(run|ai)$/.test(u.hostname)) return false;
     return ALLOWED_MODEL_PREFIXES.some((p) => u.pathname.includes(p));
   } catch {
     return false;
   }
 }
 
+// VERIFY: these models use resolution tiers, not image_size, so this cap is currently
+// inert. Cost control = rate limit + num_images:1 until CC-9.
 function resolutionOk(body: unknown): boolean {
   if ((process.env.MAX_RESOLUTION ?? "draft") === "final") return true;
   const size = (body as { image_size?: unknown })?.image_size;
@@ -34,7 +34,7 @@ function resolutionOk(body: unknown): boolean {
     const m = size.match(/(\d+)x(\d+)/);
     if (m) return Number(m[1]) * Number(m[2]) <= DRAFT_MAX_PIXELS;
   }
-  return true; // unknown shape -> allow; VERIFY per model
+  return true;
 }
 
 async function handler(req: NextRequest) {
@@ -79,3 +79,4 @@ async function handler(req: NextRequest) {
 
 export const GET = handler;
 export const POST = handler;
+export const PUT = handler;
