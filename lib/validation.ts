@@ -4,6 +4,12 @@ export const modeSchema = z.enum(["quality", "latency", "cost"]);
 export const resolutionSchema = z.enum(["draft", "final"]);
 export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "text_in_image"]);
 
+export const createProjectSchema = z.object({
+  title: z.string().min(1),
+  inputKind: inputKindSchema,
+  sourcePath: z.string().min(1),
+});
+
 // POST /api/versions: the browser already generated + QC'd; the server persists the
 // winning image (short op) and records the row.
 export const recordVersionSchema = z.object({
