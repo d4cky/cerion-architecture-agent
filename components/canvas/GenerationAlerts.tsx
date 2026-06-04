@@ -16,7 +16,11 @@ export function GenerationAlerts({
   const copy: Record<LoopError, { title: string; body: string }> = {
     all_models_failed: {
       title: "Generation did not complete",
-      body: "Every model returned an error. Tweak your wording and try again.",
+      body: "Every model returned an error. Check the browser console, confirm FAL_KEY and the fal proxy allowlist, then try again.",
+    },
+    fal_balance: {
+      title: "fal.ai credits exhausted",
+      body: "Your fal account is locked until you add billing credits at fal.ai/dashboard/billing. This is not caused by your prompt wording.",
     },
     save_failed: {
       title: "Couldn't save this version",

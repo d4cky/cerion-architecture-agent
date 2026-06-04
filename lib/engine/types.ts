@@ -33,6 +33,8 @@ export interface OrchestrationOutput {
   totalCostUsd: number;
   retries: number;
   passedThreshold: boolean;
+  /** Set when every model threw — first messages help debug (billing, proxy, etc.). */
+  failures?: string[];
 }
 
 // Progressive callbacks -> the UI paints as results arrive (perceived latency ~ one model).

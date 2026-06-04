@@ -6,7 +6,20 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import type { InputType, Mode, Resolution } from "@/lib/engine/types";
 
 export type LoopStatus = "idle" | "generating" | "done" | "error";
-export type LoopError = "resolution_exceeded" | "save_failed" | "all_models_failed" | "unknown";
+export type LoopError =
+  | "resolution_exceeded"
+  | "save_failed"
+  | "all_models_failed"
+  | "fal_balance"
+  | "unknown";
+
+function classifyOrchestrationFailure(failures?: string[]): LoopError {
+  const text = (failures ?? []).join(" ").toLowerCase();
+  if (text.includes("exhausted balance") || text.includes("user is locked") || text.includes("top up")) {
+    return "fal_balance";
+  }
+  return "all_models_failed";
+}
 
 export interface LiveCandidate {
   modelId: string;
@@ -53,7 +66,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
 
         if (!out.winner) {
           setStatus("error");
-          setError("all_models_failed");
+          setError(classifyOrchestrationFailure(out.failures));
           return null;
         }
 

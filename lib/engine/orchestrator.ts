@@ -48,6 +48,7 @@ export async function orchestrate(
   let totalCost = 0;
   let lastReasons: string[] = [];
   let best: GradedResult[] = [];
+  let lastFailures: string[] = [];
 
   while (retries <= MAX_RETRIES) {
     const adapters = selectAdapters(input, allAdapters);
@@ -55,6 +56,7 @@ export async function orchestrate(
 
     // Each model generates + grades independently; callbacks fire as each lands,
     // so the first image paints at ~the fastest model's latency, not the sum.
+    const failures: string[] = [];
     const graded = await Promise.all(
       adapters.map(async (a): Promise<GradedResult | null> => {
         try {
@@ -66,11 +68,13 @@ export async function orchestrate(
           const g: GradedResult = { ...r, qc };
           cb.onGraded?.(g);
           return g;
-        } catch {
+        } catch (e) {
+          failures.push(e instanceof Error ? e.message : `${a.id}: failed`);
           return null;
         }
       }),
     );
+    lastFailures = failures;
 
     best = graded
       .filter((g): g is GradedResult => g !== null)
@@ -90,5 +94,6 @@ export async function orchestrate(
     totalCostUsd: totalCost,
     retries: retries - 1,
     passedThreshold: false,
+    failures: best.length === 0 ? lastFailures : undefined,
   };
 }
