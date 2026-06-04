@@ -39,7 +39,7 @@ describe("orchestrate mode/resolution passthrough", () => {
       id,
       supports: () => true,
       estimateCostUsd: () => 0.1,
-      generate: async (input: GenerationInput) => { called.push(id); return fakeResult(id); },
+      generate: async () => { called.push(id); return fakeResult(id); },
     });
     await orchestrate(
       { instruction: "test", inputType: "photoreal_edit", mode: "latency", resolution: "draft" },

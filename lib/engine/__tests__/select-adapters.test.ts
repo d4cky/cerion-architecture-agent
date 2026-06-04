@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { orchestrate } from "../orchestrator";
-import type { GenerationInput, ModelResult, QcVerdict } from "../types";
+import type { ModelResult, QcVerdict } from "../types";
 import type { ModelAdapter } from "../adapters";
 
 const pass: QcVerdict = { score: 0.9, pass: true, reasons: [] };
@@ -13,7 +13,7 @@ function countingAdapter(id: string, supportsType: (t: string) => boolean, cost 
     calls,
     supports: (t) => supportsType(t),
     estimateCostUsd: () => cost,
-    generate: async (input: GenerationInput): Promise<ModelResult> => {
+    generate: async (): Promise<ModelResult> => {
       calls.push(id);
       return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: cost };
     },
