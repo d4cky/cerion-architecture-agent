@@ -2,6 +2,98 @@
 
 import type { RenderVersion } from "@/lib/db/types";
 
+type TreeNode = { version: RenderVersion; children: TreeNode[] };
+
+function buildTree(versions: RenderVersion[]): TreeNode[] {
+  const nodes = new Map<string, TreeNode>();
+  for (const v of versions) nodes.set(v.id, { version: v, children: [] });
+
+  const roots: TreeNode[] = [];
+  for (const v of versions) {
+    const node = nodes.get(v.id)!;
+    if (v.parent_id && nodes.has(v.parent_id)) {
+      nodes.get(v.parent_id)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  return roots;
+}
+
+function versionLabel(v: RenderVersion, index: number) {
+  const short = v.feedback_text?.slice(0, 28);
+  return short ? `v${index} · ${short}${v.feedback_text!.length > 28 ? "…" : ""}` : `v${index}`;
+}
+
+function VersionChip({
+  version,
+  index,
+  currentId,
+  onSelect,
+  compact,
+}: {
+  version: RenderVersion;
+  index: number;
+  currentId?: string;
+  onSelect: (id: string) => void;
+  compact?: boolean;
+}) {
+  const isCurrent = version.id === currentId;
+  const isApproved = version.status === "approved";
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(version.id)}
+      title={version.feedback_text ?? "original"}
+      className={`shrink-0 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${
+        isCurrent
+          ? "border-neutral-900 bg-neutral-900 text-white shadow-sm"
+          : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400"
+      } ${compact ? "min-h-[44px] min-w-[4.5rem]" : "w-full"}`}
+    >
+      <span className="font-medium">{versionLabel(version, index)}</span>
+      {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}> ✓</span>}
+    </button>
+  );
+}
+
+function TreeBranch({
+  node,
+  depth,
+  indexById,
+  currentId,
+  onSelect,
+}: {
+  node: TreeNode;
+  depth: number;
+  indexById: Map<string, number>;
+  currentId?: string;
+  onSelect: (id: string) => void;
+}) {
+  const idx = indexById.get(node.version.id) ?? 0;
+  return (
+    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
+      <VersionChip version={node.version} index={idx} currentId={currentId} onSelect={onSelect} />
+      {node.children.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {node.children.map((child) => (
+            <TreeBranch
+              key={child.version.id}
+              node={child}
+              depth={depth + 1}
+              indexById={indexById}
+              currentId={currentId}
+              onSelect={onSelect}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// Branch tree from parent_id; compact sidebar, horizontal chips below lg.
 export function VersionTimeline({
   versions,
   currentId,
@@ -11,24 +103,43 @@ export function VersionTimeline({
   currentId?: string;
   onSelect: (id: string) => void;
 }) {
+  if (versions.length === 0) return null;
+
+  const tree = buildTree(versions);
+  const indexById = new Map(versions.map((v, i) => [v.id, i]));
+  const flat = versions.map((v, i) => ({ v, i }));
+
   return (
     <div>
-      <p className="mb-1 text-xs text-neutral-500">Versions</p>
-      <div className="flex flex-wrap gap-1">
-        {versions.map((v, i) => (
-          <button
+      <p className="mb-2 text-xs font-medium text-neutral-500">Versions</p>
+
+      {/* Mobile / tablet: horizontal scroll chips */}
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:hidden">
+        {flat.map(({ v, i }) => (
+          <VersionChip
             key={v.id}
-            onClick={() => onSelect(v.id)}
-            className={`rounded border px-2 py-1 text-xs ${
-              v.id === currentId ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300"
-            }`}
-            title={v.feedback_text ?? "original"}
-          >
-            v{i}
-            {v.status === "approved" ? " ✓" : ""}
-          </button>
+            version={v}
+            index={i}
+            currentId={currentId}
+            onSelect={onSelect}
+            compact
+          />
         ))}
       </div>
+
+      {/* Desktop: branch tree */}
+      <ul className="hidden space-y-1 lg:block">
+        {tree.map((node) => (
+          <TreeBranch
+            key={node.version.id}
+            node={node}
+            depth={0}
+            indexById={indexById}
+            currentId={currentId}
+            onSelect={onSelect}
+          />
+        ))}
+      </ul>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { SkeletonCard } from "@/components/ui/Skeleton";
 import type { InputType } from "@/lib/engine/types";
 
 const RENDERS_BUCKET = "renders";
@@ -14,6 +15,8 @@ interface ProjectRow {
   input_kind: InputType;
   created_at: string;
   render_versions: [{ count: number }] | [];
+  /** Present when API attaches a signed v0 preview */
+  thumbnailUrl?: string;
 }
 
 async function fetchProjects(): Promise<ProjectRow[]> {
@@ -27,6 +30,25 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function ProjectThumbnail({ project }: { project: ProjectRow }) {
+  if (project.thumbnailUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={project.thumbnailUrl}
+        alt=""
+        className="aspect-[4/3] w-full object-cover"
+      />
+    );
+  }
+  const initial = project.title.trim().charAt(0).toUpperCase() || "?";
+  return (
+    <div className="flex aspect-[4/3] w-full items-center justify-center bg-gradient-to-br from-neutral-100 to-neutral-200 text-2xl font-semibold text-neutral-400">
+      {initial}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -38,12 +60,16 @@ export default function DashboardPage() {
   const [showForm, setShowForm] = useState(false);
 
   return (
-    <main className="mx-auto max-w-3xl p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-lg font-semibold">Projects</h1>
+    <main className="mx-auto max-w-5xl animate-fade-scale-in p-4 sm:p-6">
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
+          <p className="mt-1 text-sm text-neutral-500">Your revision loops and renders</p>
+        </div>
         <button
+          type="button"
           onClick={() => setShowForm(true)}
-          className="rounded bg-neutral-900 px-4 py-2 text-sm text-white"
+          className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
         >
           New project
         </button>
@@ -59,26 +85,63 @@ export default function DashboardPage() {
         />
       )}
 
-      {isLoading && <p className="text-sm text-neutral-500">Loading…</p>}
-      {error && <p className="text-sm text-red-600">Failed to load projects.</p>}
-
-      {projects && projects.length === 0 && !showForm && (
-        <p className="text-sm text-neutral-500">No projects yet. Create one to get started.</p>
+      {isLoading && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <SkeletonCard key={i} />
+          ))}
+        </div>
       )}
 
-      <ul className="flex flex-col gap-3">
+      {error && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          Could not load projects. Refresh the page to try again.
+        </p>
+      )}
+
+      {projects && projects.length === 0 && !showForm && (
+        <div className="flex flex-col items-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">
+            ⌂
+          </div>
+          <h2 className="text-lg font-medium text-neutral-800">No projects yet</h2>
+          <p className="mt-2 max-w-sm text-sm text-neutral-500">
+            Upload a source image and start your first architect revision loop.
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="mt-6 min-h-[44px] rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white active:scale-[0.98]"
+          >
+            Create your first project
+          </button>
+        </div>
+      )}
+
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects?.map((p) => {
           const count = p.render_versions[0]?.count ?? 0;
+          const updated = formatDate(p.created_at);
           return (
             <li key={p.id}>
               <button
+                type="button"
                 onClick={() => router.push(`/projects/${p.id}`)}
-                className="w-full rounded-lg border border-neutral-200 p-4 text-left hover:bg-neutral-50"
+                className="group flex w-full flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md active:scale-[0.99]"
               >
-                <p className="font-medium">{p.title}</p>
-                <p className="mt-1 text-xs text-neutral-500">
-                  {p.input_kind.replace(/_/g, " ")} · {count} version{count !== 1 ? "s" : ""} · {formatDate(p.created_at)}
-                </p>
+                <ProjectThumbnail project={p} />
+                <div className="flex flex-col gap-2 p-4">
+                  <p className="font-medium text-neutral-900 group-hover:text-neutral-950">{p.title}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                    <span>Updated {updated}</span>
+                    <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-600">
+                      {count} version{count !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+                  <span className="text-[11px] capitalize text-neutral-400">
+                    {p.input_kind.replace(/_/g, " ")}
+                  </span>
+                </div>
               </button>
             </li>
           );
@@ -88,22 +151,40 @@ export default function DashboardPage() {
   );
 }
 
+function uploadErrorMessage(err: unknown, step: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (step === "sign" || raw.includes("upload URL")) {
+    return "We couldn't prepare the upload. Try again in a moment.";
+  }
+  if (raw.includes("storage") || raw.includes("Upload")) {
+    return "The image didn't upload fully. Check your connection and pick the file again.";
+  }
+  if (raw.includes("create project") || raw.includes("Failed to create")) {
+    return "Upload worked, but the project couldn't be created. Try once more.";
+  }
+  return "Something went wrong — give it another try.";
+}
+
 function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: string) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [inputKind, setInputKind] = useState<InputType>("photoreal_edit");
   const [step, setStep] = useState<"form" | "uploading" | "creating">("form");
   const [formError, setFormError] = useState<string | null>(null);
+  const [failedStep, setFailedStep] = useState<"sign" | "upload" | "create">("sign");
 
   async function handleSubmit() {
     const file = fileRef.current?.files?.[0];
-    if (!title.trim() || !file) { setFormError("Title and image are required."); return; }
+    if (!title.trim() || !file) {
+      setFormError("Add a title and choose an image to continue.");
+      return;
+    }
     setFormError(null);
 
     try {
       setStep("uploading");
+      setFailedStep("sign");
 
-      // 1. Get a signed upload URL from the server.
       const signRes = await fetch("/api/uploads/sign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -112,15 +193,15 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
       if (!signRes.ok) throw new Error("Failed to get upload URL");
       const { path, token } = (await signRes.json()) as { path: string; token: string };
 
-      // 2. Upload directly to Supabase Storage via signed URL.
+      setFailedStep("upload");
       const supabase = createClient();
       const { error: uploadErr } = await supabase.storage
         .from(RENDERS_BUCKET)
         .uploadToSignedUrl(path, token, file, { contentType: file.type });
       if (uploadErr) throw new Error(uploadErr.message);
 
-      // 3. Create the project + v0.
       setStep("creating");
+      setFailedStep("create");
       const createRes = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -131,7 +212,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
       onCreated(project.id);
     } catch (e) {
-      setFormError(e instanceof Error ? e.message : "Something went wrong");
+      setFormError(uploadErrorMessage(e, failedStep));
       setStep("form");
     }
   }
@@ -139,7 +220,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const busy = step !== "form";
 
   return (
-    <div className="mb-6 rounded-lg border border-neutral-200 p-4">
+    <div className="mb-8 animate-fade-scale-in rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
       <h2 className="mb-4 text-sm font-semibold">New project</h2>
       <div className="flex flex-col gap-3">
         <input
@@ -148,35 +229,39 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={busy}
-          className="rounded border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50"
+          className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
         />
         <select
           value={inputKind}
           onChange={(e) => setInputKind(e.target.value as InputType)}
           disabled={busy}
-          className="rounded border border-neutral-300 px-3 py-2 text-sm disabled:opacity-50"
+          className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
         >
           <option value="photoreal_edit">Photoreal edit</option>
           <option value="lineart_render">Lineart render</option>
           <option value="text_in_image">Text in image</option>
         </select>
-        <label className="flex cursor-pointer flex-col gap-1">
-          <span className="text-xs text-neutral-500">Source image</span>
+        <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
+          <span className="text-xs font-medium text-neutral-500">Source image</span>
           <input ref={fileRef} type="file" accept="image/*" disabled={busy} className="text-sm" />
         </label>
-        {formError && <p className="text-xs text-red-600">{formError}</p>}
-        <div className="flex gap-2">
+        {formError && (
+          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{formError}</p>
+        )}
+        <div className="flex flex-wrap gap-2">
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={busy}
-            className="rounded bg-neutral-900 px-4 py-2 text-sm text-white disabled:opacity-40"
+            className="min-h-[44px] rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 active:scale-[0.98] disabled:active:scale-100"
           >
             {step === "uploading" ? "Uploading…" : step === "creating" ? "Creating…" : "Create"}
           </button>
           <button
+            type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded border border-neutral-300 px-4 py-2 text-sm disabled:opacity-40"
+            className="min-h-[44px] rounded-lg border border-neutral-300 px-4 py-2 text-sm disabled:opacity-40 active:scale-[0.98]"
           >
             Cancel
           </button>

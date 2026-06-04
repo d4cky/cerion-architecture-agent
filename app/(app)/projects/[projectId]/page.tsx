@@ -1,12 +1,14 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
 import { FeedbackComposer } from "@/components/canvas/FeedbackComposer";
 import { CandidateGrid } from "@/components/canvas/CandidateGrid";
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
+import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
+import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
 import type { Project, RenderVersion } from "@/lib/db/types";
 
 async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[] }> {
@@ -18,10 +20,16 @@ async function fetchProject(id: string): Promise<{ project: Project; versions: R
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
   const queryClient = useQueryClient();
-  const { data } = useQuery({ queryKey: ["project", projectId], queryFn: () => fetchProject(projectId) });
+  const { data, isLoading } = useQuery({
+    queryKey: ["project", projectId],
+    queryFn: () => fetchProject(projectId),
+  });
 
   const [currentId, setCurrentId] = useState<string | undefined>();
   const [approving, setApproving] = useState(false);
+  const [qcWarnVersionId, setQcWarnVersionId] = useState<string | null>(null);
+  const lastInstructionRef = useRef<string>("");
+
   const versions = data?.versions ?? [];
   const current = versions.find((v) => v.id === currentId) ?? versions[versions.length - 1];
 
@@ -30,15 +38,25 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     data?.project.input_kind ?? "photoreal_edit",
   );
 
-  async function handleGenerate(instruction: string) {
+  async function runGenerate(instruction: string, resolution: "draft" | "final" = "draft") {
+    lastInstructionRef.current = instruction;
     const result = await generate({
       parentVersionId: current?.id,
       sourceImageUrl: current?.signedUrl,
       instruction,
       mode: "quality",
-      resolution: "draft",
+      resolution,
     });
-    if (result?.version?.id) setCurrentId(result.version.id);
+    if (result?.version?.id) {
+      setCurrentId(result.version.id);
+      if (result.passedThreshold === false) setQcWarnVersionId(result.version.id);
+      else if (result.passedThreshold === true) setQcWarnVersionId(null);
+    }
+    return result;
+  }
+
+  async function handleGenerate(instruction: string) {
+    await runGenerate(instruction, "draft");
   }
 
   async function handleApprove() {
@@ -54,70 +72,63 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   async function handleRenderFinal() {
     if (!current) return;
-    const result = await generate({
-      parentVersionId: current.id,
-      sourceImageUrl: current.signedUrl,
-      instruction: current.feedback_text ?? "render at final quality",
-      mode: "quality",
-      resolution: "final",
-    });
-    if (result?.version?.id) setCurrentId(result.version.id);
+    await runGenerate(current.feedback_text ?? "render at final quality", "final");
+  }
+
+  function handleRetry() {
+    const instruction = lastInstructionRef.current || current?.feedback_text;
+    if (instruction) void runGenerate(instruction, "draft");
   }
 
   const isGenerating = status === "generating";
   const canApprove = !!current && current.status !== "approved" && !isGenerating;
   const canRenderFinal = canApprove;
+  const isApproved = current?.status === "approved";
+  const showQcBanner = !!current && qcWarnVersionId === current.id;
 
-  if (!data) return <main className="p-6 text-sm text-neutral-500">Loading…</main>;
+  if (isLoading || !data) return <ProjectCanvasSkeleton />;
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-4 p-6 md:grid-cols-[1fr_320px]">
-      <section>
-        <h1 className="mb-2 text-lg font-semibold">{data.project.title}</h1>
-        <RenderViewport current={current} status={status} />
-      </section>
+    <main className="mx-auto max-w-6xl animate-fade-scale-in p-4 sm:p-6">
+      <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-8">
+        <section className="flex min-w-0 flex-col gap-4">
+          <h1 className="text-lg font-semibold tracking-tight">{data.project.title}</h1>
+          <RenderViewport current={current} status={status} />
 
-      <aside className="flex flex-col gap-4">
-        <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
+          <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 rounded-xl border border-neutral-200/80 bg-white/95 p-3 shadow-sm backdrop-blur-sm lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                disabled={!canApprove || approving}
+                onClick={handleApprove}
+                className="min-h-[44px] flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium transition-colors hover:border-neutral-400 active:scale-[0.98] disabled:opacity-40"
+              >
+                {approving ? "Approving…" : isApproved ? "Approved ✓" : "Approve"}
+              </button>
+              <button
+                type="button"
+                disabled={!canRenderFinal || isGenerating}
+                onClick={handleRenderFinal}
+                className="min-h-[44px] flex-1 rounded-lg bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
+              >
+                Render Final
+              </button>
+            </div>
+            <p className="text-center text-[11px] text-neutral-500 lg:text-left">
+              Happy with this draft? Approve it, or describe changes in Revise.
+            </p>
+          </div>
 
-        {/* Approve / Render Final actions */}
-        <div className="flex gap-2">
-          <button
-            disabled={!canApprove || approving}
-            onClick={handleApprove}
-            className="flex-1 rounded border border-neutral-900 px-3 py-1.5 text-sm disabled:opacity-40"
-          >
-            {approving ? "Approving…" : current?.status === "approved" ? "Approved ✓" : "Approve"}
-          </button>
-          <button
-            disabled={!canRenderFinal || isGenerating}
-            onClick={handleRenderFinal}
-            className="flex-1 rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-40"
-          >
-            Render Final
-          </button>
-        </div>
+          <GenerationAlerts status={status} error={error} onRetry={handleRetry} />
+          <QcSoftBanner show={showQcBanner} />
+        </section>
 
-        {/* Error / status messages */}
-        {error === "resolution_exceeded" && (
-          <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-700">
-            Final render needs the paid tier — approved at draft quality for now.
-          </p>
-        )}
-        {error === "all_models_failed" && (
-          <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">
-            All models failed. Try again or refine your instruction.
-          </p>
-        )}
-        {error === "save_failed" && (
-          <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">
-            Failed to save version. Check your connection and try again.
-          </p>
-        )}
-
-        <FeedbackComposer disabled={isGenerating} onSubmit={handleGenerate} />
-        <CandidateGrid candidates={candidates} />
-      </aside>
+        <aside className="flex min-w-0 flex-col gap-5 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
+          <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
+          <FeedbackComposer disabled={isGenerating} onSubmit={handleGenerate} />
+          <CandidateGrid candidates={candidates} isGenerating={isGenerating} />
+        </aside>
+      </div>
     </main>
   );
 }
