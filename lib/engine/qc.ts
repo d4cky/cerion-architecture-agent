@@ -1,37 +1,39 @@
-import { fal } from "@/lib/falClient";
 import type { QcVerdict } from "./types";
 
-const QC_MODEL = "fal-ai/any-vision-llm"; // VERIFY: swap for a cheap vision model you trust
-const QC_THRESHOLD = 0.75; // tune against your real renders
-
-function qcPrompt(instruction: string): string {
-  return [
-    "You are a strict QC reviewer for architectural render edits.",
-    `Compare the image to this requested change: "${instruction}".`,
-    "Score 0..1 for how well the image satisfies the request.",
-    "Penalize: ignored instructions, garbled/misspelled text, warped geometry,",
-    "unrealistic lighting or materials, and visible artifacts.",
-    'Respond ONLY with JSON: {"score": number, "reasons": string[]}',
-  ].join("\n");
-}
-
-export async function gradeOutput(imageUrl: string, instruction: string): Promise<QcVerdict> {
-  const res = (await fal.subscribe(QC_MODEL, {
-    input: { image_url: imageUrl, prompt: qcPrompt(instruction) },
-  })) as { data?: { output?: string }; output?: string };
-  const raw = res?.data?.output ?? res?.output ?? "{}";
-  const parsed = safeJson(raw);
-  const score = clamp01(Number(parsed.score ?? 0));
-  return { score, pass: score >= QC_THRESHOLD, reasons: Array.isArray(parsed.reasons) ? parsed.reasons : [] };
-}
-
-function safeJson(s: string): { score?: number; reasons?: string[] } {
+function safeParseVerdict(raw: string): { score: number; reasons: string[] } {
   try {
-    return JSON.parse(String(s).replace(/```json|```/g, "").trim());
+    const cleaned = raw.replace(/```json|```/g, "").trim();
+    const parsed = JSON.parse(cleaned) as { score?: unknown; reasons?: unknown };
+    const score = Math.max(0, Math.min(1, Number(parsed.score ?? 0)));
+    const reasons = Array.isArray(parsed.reasons) ? (parsed.reasons as string[]) : [];
+    return { score: Number.isNaN(score) ? 0 : score, reasons };
   } catch {
-    return {};
+    return { score: 0, reasons: [] };
   }
 }
-function clamp01(n: number): number {
-  return Math.max(0, Math.min(1, Number.isNaN(n) ? 0 : n));
+
+export { safeParseVerdict };
+
+const QC_THRESHOLD = 0.75;
+
+export async function gradeOutput(imageUrl: string, instruction: string): Promise<QcVerdict> {
+  const res = await fetch("/api/qc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ imageUrl, instruction }),
+  });
+
+  if (!res.ok) {
+    // QC unavailable (e.g. GEMINI_API_KEY not set) -> pass with score 0 so the loop
+    // still returns a winner rather than failing silently.
+    return { score: 0, pass: false, reasons: ["qc_unavailable"] };
+  }
+
+  const data = (await res.json()) as { score?: number; pass?: boolean; reasons?: string[] };
+  const score = Math.max(0, Math.min(1, Number(data.score ?? 0)));
+  return {
+    score,
+    pass: score >= QC_THRESHOLD,
+    reasons: Array.isArray(data.reasons) ? data.reasons : [],
+  };
 }
