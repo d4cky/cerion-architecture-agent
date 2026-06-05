@@ -30,6 +30,10 @@ export function GenerationAlerts({
       title: "Final resolution needs a paid plan",
       body: "Draft quality is still available — approve this version or keep revising at draft.",
     },
+    daily_cap: {
+      title: "Daily spend limit reached",
+      body: "You've hit today's spend cap. It resets at midnight UTC — raise DAILY_SPEND_CAP_USD in your server env to continue now.",
+    },
     unknown: {
       title: "Something went wrong",
       body: "If you've been generating quickly, you may be rate-limited — wait a minute, then try again.",

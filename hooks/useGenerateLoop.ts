@@ -3,11 +3,14 @@
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
+import { findCachedVersion } from "@/lib/cache";
 import type { InputType, Mode, Resolution } from "@/lib/engine/types";
+import type { RenderVersion } from "@/lib/db/types";
 
 export type LoopStatus = "idle" | "generating" | "done" | "error";
 export type LoopError =
   | "resolution_exceeded"
+  | "daily_cap"
   | "save_failed"
   | "all_models_failed"
   | "fal_balance"
@@ -23,7 +26,7 @@ function classifyOrchestrationFailure(failures?: string[]): LoopError {
 
 export interface LiveCandidate {
   modelId: string;
-  imageUrl: string; // fal url, for instant preview while generating
+  imageUrl: string;
   score?: number;
 }
 
@@ -45,12 +48,27 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       setCandidates([]);
       setError(null);
 
+      // Cache check: reuse an existing ready version with same parent + instruction.
+      const cachedVersions =
+        queryClient.getQueryData<{ versions: RenderVersion[] }>(["project", projectId])
+          ?.versions ?? [];
+      const cached = findCachedVersion({
+        parentId: opts.parentVersionId,
+        instruction: opts.instruction,
+        versions: cachedVersions,
+      });
+      if (cached) {
+        setStatus("done");
+        return { version: cached, passedThreshold: (cached.qc_score ?? 0) >= 0.75 };
+      }
+
       try {
         const out = await orchestrate(
           {
             instruction: opts.instruction,
             inputType: inputKind,
-            mode: opts.mode ?? "quality",
+            // Default to 'cost' (single cheapest model). Quality fan-out is an explicit opt-in.
+            mode: opts.mode ?? "cost",
             resolution: opts.resolution ?? "draft",
             sourceImageUrl: opts.sourceImageUrl,
           },
@@ -85,9 +103,13 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           }),
         });
 
-        // Proxy returns 403 resolution_exceeded when MAX_RESOLUTION=draft and final is requested.
         if (!res.ok) {
           const body = await res.json().catch(() => ({})) as { error?: string };
+          if (body.error === "daily_spend_cap_exceeded" || res.status === 402) {
+            setStatus("error");
+            setError("daily_cap");
+            return null;
+          }
           if (body.error === "resolution_exceeded" || res.status === 403) {
             setStatus("error");
             setError("resolution_exceeded");
@@ -103,7 +125,6 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         setStatus("done");
         return { version, passedThreshold: out.passedThreshold as boolean };
       } catch (e) {
-        // Catch resolution_exceeded thrown from within orchestrate (fal proxy 403).
         const msg = e instanceof Error ? e.message : "";
         if (msg.includes("resolution_exceeded")) {
           setStatus("error");

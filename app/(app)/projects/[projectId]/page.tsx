@@ -44,7 +44,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       parentVersionId: current?.id,
       sourceImageUrl: current?.signedUrl,
       instruction,
-      mode: "quality",
       resolution,
     });
     if (result?.version?.id) {

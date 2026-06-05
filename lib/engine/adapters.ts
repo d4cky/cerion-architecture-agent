@@ -58,3 +58,16 @@ export const seedream45: ModelAdapter = {
 
 // Add or swap models HERE only. The orchestrator never changes.
 export const ALL_ADAPTERS: ModelAdapter[] = [nanoBananaPro, seedream45];
+
+/** Estimate the cost of one loop iteration across the given model IDs. */
+export function estimateLoopCost(opts: {
+  modelIds: string[];
+  resolution: Resolution;
+  count?: number;
+}): number {
+  const { modelIds, resolution, count = 1 } = opts;
+  return ALL_ADAPTERS.filter((a) => modelIds.includes(a.id)).reduce(
+    (sum, a) => sum + a.estimateCostUsd(resolution) * count,
+    0,
+  );
+}
