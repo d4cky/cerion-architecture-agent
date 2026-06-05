@@ -1,13 +1,17 @@
 export type Mode = "quality" | "latency" | "cost";
 export type InputType = "photoreal_edit" | "lineart_render" | "text_in_image";
 export type Resolution = "draft" | "final";
+export type AspectRatio = "1:1" | "16:9" | "4:3" | "3:2" | "9:16";
 
 export interface GenerationInput {
   instruction: string;
   inputType: InputType;
   mode: Mode;
   resolution: Resolution;
-  sourceImageUrl?: string; // signed READ url (edits); absent for pure generation
+  sourceImageUrl?: string;
+  aspectRatio?: AspectRatio;
+  /** If set, use exactly these adapter IDs instead of mode-based selection. */
+  models?: string[];
 }
 
 export interface ModelResult {
@@ -40,5 +44,5 @@ export interface OrchestrationOutput {
 // Progressive callbacks -> the UI paints as results arrive (perceived latency ~ one model).
 export interface OrchestrateCallbacks {
   onCandidate?: (r: ModelResult) => void; // image landed
-  onGraded?: (r: GradedResult) => void; // QC scored (non-blocking)
+  onGraded?: (r: GradedResult) => void;   // QC scored (non-blocking)
 }
