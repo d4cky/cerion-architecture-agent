@@ -22,6 +22,14 @@ export function GenerationAlerts({
       title: "fal.ai credits exhausted",
       body: "Your fal account is locked until you add billing credits at fal.ai/dashboard/billing. This is not caused by your prompt wording.",
     },
+    model_timeout: {
+      title: "Model took too long",
+      body: "Nano Banana stayed queued too long on fal.ai, so the run was stopped. Try Seedream for a faster draft, or retry Nano with a simpler prompt/aspect ratio.",
+    },
+    qc_unavailable: {
+      title: "QC service unavailable",
+      body: "The QC backend could not authenticate or the Google project does not have the required API enabled. Set a Gemini Developer API key or enable the Vertex/Agent Platform API, then retry.",
+    },
     save_failed: {
       title: "Couldn't save this version",
       body: "Your render may have finished, but we couldn't store it. Check your connection and retry.",

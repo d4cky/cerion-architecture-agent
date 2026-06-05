@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { orchestrate } from "../orchestrator";
-import { buildModelInput, ALL_ADAPTERS } from "../adapters";
+import { buildModelInput, ALL_ADAPTERS, resolveRuntimeModelId, withModelTimeout } from "../adapters";
 import type { ModelResult, QcVerdict } from "../types";
 
 const pass: QcVerdict = { score: 0.9, pass: true, reasons: [] };
@@ -55,6 +55,28 @@ describe("buildModelInput — aspect ratio params", () => {
     });
     expect(p.aspect_ratio).toBe("16:9");
     expect(p.image_size).toBeUndefined();
+  });
+
+  it("Nano Banana Pro emits fal resolution and png output", () => {
+    const draft = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      sourceImageUrl: "https://example.com/src.png",
+    });
+    const final = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "final",
+      sourceImageUrl: "https://example.com/src.png",
+    });
+
+    expect(draft.resolution).toBe("1K");
+    expect(final.resolution).toBe("4K");
+    expect(draft.output_format).toBe("png");
+    expect(final.output_format).toBe("png");
   });
 
   it("Seedream emits image_size as named preset", () => {
@@ -118,6 +140,58 @@ describe("buildModelInput — aspect ratio params", () => {
         aspectRatio: ratio,
       });
       expect(p.image_size).toBe(expected);
+    }
+  });
+});
+
+describe("resolveRuntimeModelId — endpoint variants", () => {
+  it("uses Nano edit endpoint when a source image exists", () => {
+    const runtimeId = resolveRuntimeModelId(nanoId, {
+      instruction: "edit the kitchen",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      sourceImageUrl: "https://example.com/source.png",
+    });
+
+    expect(runtimeId).toBe("fal-ai/nano-banana-pro/edit");
+  });
+
+  it("uses Nano text-to-image endpoint when no source image exists", () => {
+    const runtimeId = resolveRuntimeModelId(nanoId, {
+      instruction: "create a kitchen",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+
+    expect(runtimeId).toBe("fal-ai/nano-banana-pro");
+  });
+
+  it("does not rewrite Seedream endpoint", () => {
+    const runtimeId = resolveRuntimeModelId(seedreamId, {
+      instruction: "create a kitchen",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+
+    expect(runtimeId).toBe(seedreamId);
+  });
+});
+
+describe("withModelTimeout", () => {
+  it("rejects when a model stays pending past the limit", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = new Promise<string>(() => undefined);
+      const timed = withModelTimeout(pending, "fal-ai/nano-banana-pro", 1000);
+
+      vi.advanceTimersByTime(1000);
+
+      await expect(timed).rejects.toThrow("fal-ai/nano-banana-pro: timed out after 1s");
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

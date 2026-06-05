@@ -66,6 +66,35 @@ describe("orchestrate", () => {
     expect(ran).toEqual(["cheap"]);
   });
 
+  it("keeps the image as a soft draft when QC throws, without wasting a retry", async () => {
+    let calls = 0;
+    const out = await orchestrate(base, {}, {
+      adapters: [fakeAdapter("a")],
+      grade: async () => {
+        calls++;
+        throw new Error("qc_unavailable: 503");
+      },
+    });
+    expect(out.winner?.modelId).toBe("a");
+    expect(out.passedThreshold).toBe(false);
+    expect(out.qcUnavailable).toBe(true);
+    expect(calls).toBe(1); // QC won't recover on retry, so don't re-generate
+  });
+
+  it("returns no winner when generation fails for every model", async () => {
+    const failing: ModelAdapter = {
+      id: "x",
+      supports: () => true,
+      estimateCostUsd: () => 0.05,
+      generate: async () => {
+        throw new Error("exhausted balance");
+      },
+    };
+    const out = await orchestrate(base, {}, { adapters: [failing], grade: gradeBy({}) });
+    expect(out.winner).toBeNull();
+    expect(out.failures?.join(" ")).toContain("exhausted balance");
+  });
+
   it("fires onCandidate before onGraded", async () => {
     const order: string[] = [];
     await orchestrate(base, {

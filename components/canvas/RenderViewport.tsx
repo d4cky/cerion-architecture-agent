@@ -112,7 +112,7 @@ export function RenderViewport({
 
         {/* Zoom controls (work with mouse + touch) */}
         {hasImage && !isGenerating && (
-          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/50 p-1 text-white backdrop-blur-sm">
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 p-1 text-white backdrop-blur-sm">
             <button
               type="button"
               aria-label="Zoom out"
@@ -141,6 +141,13 @@ export function RenderViewport({
                 Fit
               </button>
             )}
+            <a
+              href={current.signedUrl}
+              download
+              className="ml-0.5 rounded-full px-2 py-1.5 text-[11px] transition-colors hover:bg-white/15"
+            >
+              Download
+            </a>
           </div>
         )}
       </div>

@@ -62,20 +62,32 @@ export async function orchestrate(
     // Each model generates + grades independently; callbacks fire as each lands,
     // so the first image paints at ~the fastest model's latency, not the sum.
     const failures: string[] = [];
+    let qcUnavailable = false;
     const graded = await Promise.all(
       adapters.map(async (a): Promise<GradedResult | null> => {
+        // Generation is the fatal step: if the model itself errors, we have no image.
+        let r: ModelResult;
         try {
-          const r: ModelResult = await a.generate(attempt);
+          r = await a.generate(attempt);
           totalCost += r.costUsd;
           cb.onCandidate?.(r);
+        } catch (e) {
+          failures.push(e instanceof Error ? e.message : `${a.id}: failed`);
+          return null;
+        }
+
+        // Grading is best-effort: a QC failure (key missing, image fetch, 5xx, etc.)
+        // must NOT throw away a successfully generated image. Keep it as a soft draft.
+        try {
           const qc = await grade(r.imageUrl, input.instruction);
           totalCost += QC_COST_USD;
           const g: GradedResult = { ...r, qc };
           cb.onGraded?.(g);
           return g;
         } catch (e) {
-          failures.push(e instanceof Error ? e.message : `${a.id}: failed`);
-          return null;
+          qcUnavailable = true;
+          failures.push(e instanceof Error ? e.message : "qc_unavailable");
+          return { ...r, qc: { score: 0, pass: false, reasons: ["qc_unavailable"] } };
         }
       }),
     );
@@ -88,6 +100,18 @@ export async function orchestrate(
     const winner = best.find((g) => g.qc.pass);
     if (winner)
       return { winner, candidates: best, totalCostUsd: totalCost, retries, passedThreshold: true };
+
+    // We have image(s) but QC couldn't score them. Retrying won't fix QC and only
+    // burns money, so return the image now as a soft (unscored) draft.
+    if (best.length > 0 && qcUnavailable)
+      return {
+        winner: best[0],
+        candidates: best,
+        totalCostUsd: totalCost,
+        retries,
+        passedThreshold: false,
+        qcUnavailable: true,
+      };
 
     lastReasons = best[0]?.qc.reasons ?? [];
     retries++;

@@ -63,6 +63,17 @@ describe("findCachedVersion", () => {
     expect(hit?.id).toBe("v1");
   });
 
+  it("does not reuse a draft cache entry for final renders", () => {
+    const draft = makeVersion({ parent_id: "pid", feedback_text: "white marble island", resolution: "draft" });
+    const hit = findCachedVersion({
+      parentId: "pid",
+      instruction: "white marble island",
+      resolution: "final",
+      versions: [draft],
+    });
+    expect(hit).toBeNull();
+  });
+
   it("handles undefined parentId (root generation)", () => {
     const v = makeVersion({ parent_id: null, feedback_text: "initial render" });
     const hit = findCachedVersion({ parentId: undefined, instruction: "initial render", versions: [v] });

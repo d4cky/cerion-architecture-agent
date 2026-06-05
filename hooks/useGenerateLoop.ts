@@ -13,13 +13,21 @@ export type LoopError =
   | "daily_cap"
   | "save_failed"
   | "all_models_failed"
+  | "qc_unavailable"
   | "fal_balance"
+  | "model_timeout"
   | "unknown";
 
 function classifyOrchestrationFailure(failures?: string[]): LoopError {
   const text = (failures ?? []).join(" ").toLowerCase();
+  if (text.includes("qc_unavailable") || text.includes("service disabled") || text.includes("aiplatform.googleapis.com")) {
+    return "qc_unavailable";
+  }
   if (text.includes("exhausted balance") || text.includes("user is locked") || text.includes("top up")) {
     return "fal_balance";
+  }
+  if (text.includes("timed out")) {
+    return "model_timeout";
   }
   return "all_models_failed";
 }
@@ -27,6 +35,7 @@ function classifyOrchestrationFailure(failures?: string[]): LoopError {
 export interface LiveCandidate {
   id: string;
   runId: string;
+  generatorId?: string;
   modelId: string;
   imageUrl: string;
   prompt?: string;
@@ -54,9 +63,16 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       seedreamSize?: SeedreamImageSize;
       models?: string[];
       appendResults?: boolean;
+      generatorId?: string;
     }) => {
       setStatus("generating");
-      if (!opts.appendResults) setCandidates([]);
+      if (opts.generatorId) {
+        setCandidates((prev) =>
+          opts.appendResults ? prev : prev.filter((c) => c.generatorId !== opts.generatorId),
+        );
+      } else if (!opts.appendResults) {
+        setCandidates([]);
+      }
       setError(null);
 
       // Cache check: reuse an existing ready version with same parent + instruction.
@@ -66,9 +82,34 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       const cached = findCachedVersion({
         parentId: opts.parentVersionId,
         instruction: opts.instruction,
+        resolution: opts.resolution ?? "draft",
         versions: cachedVersions,
       });
       if (cached) {
+        // Surface the cached render as a candidate so the studio card shows a result
+        // on a cache hit instead of looking empty (the viewer alone would update).
+        if (opts.generatorId && cached.signedUrl) {
+          const cachedUrl = cached.signedUrl;
+          const cachedId = `cache-${cached.id}`;
+          setCandidates((prev) =>
+            prev.some((c) => c.id === cachedId)
+              ? prev
+              : [
+                  ...prev,
+                  {
+                    id: cachedId,
+                    runId: cachedId,
+                    generatorId: opts.generatorId,
+                    modelId: cached.model_used ?? "cached",
+                    imageUrl: cachedUrl,
+                    prompt: opts.instruction,
+                    score: cached.qc_score ?? undefined,
+                    returnedAtMs: 0,
+                    gradedAtMs: 0,
+                  },
+                ],
+          );
+        }
         setStatus("done");
         return { version: cached, passedThreshold: (cached.qc_score ?? 0) >= 0.75 };
       }
@@ -90,17 +131,23 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           },
           {
             onCandidate: (r) =>
-              setCandidates((prev) => [
-                ...prev,
-                {
-                  id: `${runId}-${r.modelId}`,
+              setCandidates((prev) => {
+                // Stable id per (run, model). If the orchestrator retries the same model,
+                // replace its card instead of appending a duplicate React key.
+                const id = `${runId}-${r.modelId}`;
+                const next: LiveCandidate = {
+                  id,
                   runId,
+                  generatorId: opts.generatorId,
                   modelId: r.modelId,
                   imageUrl: r.imageUrl,
                   prompt: opts.instruction,
                   returnedAtMs: Date.now() - startedAt,
-                },
-              ]),
+                };
+                return prev.some((c) => c.id === id)
+                  ? prev.map((c) => (c.id === id ? { ...c, ...next } : c))
+                  : [...prev, next];
+              }),
             onGraded: (g) =>
               setCandidates((prev) =>
                 prev.map((c) =>
@@ -151,7 +198,12 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           return null;
         }
 
-        const version = await res.json();
+        const version = await res.json() as RenderVersion;
+        queryClient.setQueryData<{ versions: RenderVersion[] }>(["project", projectId], (current) => {
+          if (!current) return current;
+          const withoutDuplicate = current.versions.filter((v) => v.id !== version.id);
+          return { ...current, versions: [...withoutDuplicate, version] };
+        });
         await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
         setStatus("done");
         return { version, passedThreshold: out.passedThreshold as boolean };
@@ -162,6 +214,11 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           setError("resolution_exceeded");
           return null;
         }
+        if (msg.includes("timed out")) {
+          setStatus("error");
+          setError("model_timeout");
+          return null;
+        }
         setStatus("error");
         setError("unknown");
         return null;
@@ -170,5 +227,9 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
     [projectId, inputKind, queryClient],
   );
 
-  return { generate, status, candidates, error };
+  const removeCandidate = useCallback((id: string) => {
+    setCandidates((prev) => prev.filter((c) => c.id !== id));
+  }, []);
+
+  return { generate, status, candidates, error, removeCandidate };
 }

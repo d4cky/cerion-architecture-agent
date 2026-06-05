@@ -24,7 +24,9 @@ export async function gradeOutput(imageUrl: string, instruction: string): Promis
   });
 
   if (!res.ok) {
-    return { score: 0, pass: false, reasons: ["qc_unavailable"] };
+    const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+    const detail = body.detail ? `: ${body.detail}` : "";
+    throw new Error(body.error === "qc_unavailable" ? `qc_unavailable${detail}` : `qc_failed_${res.status}`);
   }
 
   const data = (await res.json()) as { score?: number; pass?: boolean; reasons?: string[] };

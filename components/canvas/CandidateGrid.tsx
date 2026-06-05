@@ -25,24 +25,30 @@ function CandidateCard({
   rank,
   isBest,
   onInspect,
+  onDelete,
 }: {
   candidate: LiveCandidate;
   rank?: number;
   isBest: boolean;
   onInspect: (candidate: LiveCandidate) => void;
+  onDelete?: (id: string) => void;
 }) {
   const label = candidate.modelId.split("/").pop() ?? candidate.modelId;
   const hasScore = candidate.score !== undefined;
   const tone = hasScore ? scoreTone(candidate.score!) : null;
 
   return (
-    <button
-      type="button"
-      onClick={() => onInspect(candidate)}
+    <div
       className={`group relative aspect-square w-full animate-fade-scale-in overflow-hidden rounded-lg border bg-white text-left shadow-sm transition-shadow hover:shadow-md ${
         isBest ? "border-emerald-400 ring-1 ring-emerald-300" : "border-neutral-200"
       }`}
     >
+      <button
+        type="button"
+        onClick={() => onInspect(candidate)}
+        className="absolute inset-0 z-10"
+        aria-label={`Inspect ${label}`}
+      />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={candidate.imageUrl}
@@ -64,9 +70,35 @@ function CandidateCard({
         </span>
       )}
 
-      <span className="absolute right-1.5 bottom-7 rounded-full bg-black/55 px-2 py-0.5 text-[10px] text-white opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">
-        inspect
-      </span>
+      <div className="absolute right-1.5 top-7 z-20 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+        <button
+          type="button"
+          onClick={() => onInspect(candidate)}
+          className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white backdrop-blur-sm"
+        >
+          inspect
+        </button>
+        <a
+          href={candidate.imageUrl}
+          download
+          onClick={(e) => e.stopPropagation()}
+          className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white backdrop-blur-sm"
+        >
+          download
+        </a>
+        {onDelete && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(candidate.id);
+            }}
+            className="rounded-full bg-red-500/80 px-2 py-0.5 text-[10px] text-white backdrop-blur-sm"
+          >
+            delete
+          </button>
+        )}
+      </div>
 
       {/* Footer: model + score */}
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-5 text-[10px] text-white">
@@ -78,16 +110,18 @@ function CandidateCard({
           </span>
         )}
       </div>
-    </button>
+    </div>
   );
 }
 
 function CandidateInspector({
   candidate,
   onClose,
+  onDelete,
 }: {
   candidate: LiveCandidate;
   onClose: () => void;
+  onDelete?: (id: string) => void;
 }) {
   const [scale, setScale] = useState(1);
   const label = candidate.modelId.split("/").pop() ?? candidate.modelId;
@@ -108,12 +142,23 @@ function CandidateInspector({
             )}
             <a
               href={candidate.imageUrl}
-              target="_blank"
-              rel="noreferrer"
+              download
               className="rounded-lg border border-white/10 px-3 py-2 text-xs text-white/70 hover:bg-white/10"
             >
-              Open
+              Download
             </a>
+            {onDelete && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(candidate.id);
+                  onClose();
+                }}
+                className="rounded-lg border border-red-400/30 px-3 py-2 text-xs text-red-200 hover:bg-red-400/10"
+              >
+                Delete
+              </button>
+            )}
             <button type="button" onClick={onClose} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-neutral-950">
               Close
             </button>
@@ -164,21 +209,22 @@ function CandidateInspector({
 export function CandidateGrid({
   candidates,
   isGenerating = false,
+  onDeleteCandidate,
 }: {
   candidates: LiveCandidate[];
   isGenerating?: boolean;
+  onDeleteCandidate?: (id: string) => void;
 }) {
   const [inspected, setInspected] = useState<LiveCandidate | null>(null);
   if (candidates.length === 0 && !isGenerating) return null;
 
   const scored = candidates.filter((c) => c.score !== undefined);
-  const best = Math.max(...candidates.map((c) => c.score ?? -1), -1);
+  const sortedScored = [...scored].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const bestCandidateId = sortedScored[0] && (sortedScored[0].score ?? 0) >= 0.75 ? sortedScored[0].id : undefined;
 
   // Rank scored candidates highest-first so badges line up with the numbers.
   const rankById = new Map<string, number>();
-  [...scored]
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .forEach((c, i) => rankById.set(c.modelId, i + 1));
+  sortedScored.forEach((c, i) => rankById.set(c.id, i + 1));
 
   const slots = Math.max(SLOT_COUNT, candidates.length);
   const emptySlots = Math.max(0, slots - candidates.length);
@@ -196,23 +242,30 @@ export function CandidateGrid({
         )}
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {candidates.map((c) => {
-          const isBest = c.score !== undefined && c.score === best && best >= 0;
+          const isBest = c.id === bestCandidateId;
           return (
             <CandidateCard
               key={c.id}
               candidate={c}
-              rank={rankById.get(c.modelId)}
+              rank={rankById.get(c.id)}
               isBest={isBest}
               onInspect={setInspected}
+              onDelete={onDeleteCandidate}
             />
           );
         })}
         {isGenerating &&
           Array.from({ length: emptySlots }).map((_, i) => <SkeletonSlot key={`skeleton-${i}`} />)}
       </div>
-      {inspected && <CandidateInspector candidate={inspected} onClose={() => setInspected(null)} />}
+      {inspected && (
+        <CandidateInspector
+          candidate={inspected}
+          onClose={() => setInspected(null)}
+          onDelete={onDeleteCandidate}
+        />
+      )}
     </div>
   );
 }

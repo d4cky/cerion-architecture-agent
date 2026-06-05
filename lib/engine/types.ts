@@ -61,6 +61,8 @@ export interface OrchestrationOutput {
   passedThreshold: boolean;
   /** Set when every model threw — first messages help debug (billing, proxy, etc.). */
   failures?: string[];
+  /** True when an image was produced but QC could not score it (saved as a soft draft). */
+  qcUnavailable?: boolean;
 }
 
 // Progressive callbacks -> the UI paints as results arrive (perceived latency ~ one model).

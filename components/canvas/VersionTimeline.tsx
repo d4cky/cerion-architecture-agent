@@ -4,6 +4,10 @@ import type { RenderVersion } from "@/lib/db/types";
 
 type TreeNode = { version: RenderVersion; children: TreeNode[] };
 
+function isBaseVersion(version: RenderVersion) {
+  return version.parent_id === null && version.feedback_text === null;
+}
+
 function buildTree(versions: RenderVersion[]): TreeNode[] {
   const nodes = new Map<string, TreeNode>();
   for (const v of versions) nodes.set(v.id, { version: v, children: [] });
@@ -21,6 +25,7 @@ function buildTree(versions: RenderVersion[]): TreeNode[] {
 }
 
 function versionLabel(v: RenderVersion, index: number) {
+  if (isBaseVersion(v)) return "Base image";
   const short = v.feedback_text?.slice(0, 28);
   return short ? `v${index} · ${short}${v.feedback_text!.length > 28 ? "…" : ""}` : `v${index}`;
 }
@@ -41,6 +46,7 @@ function VersionChip({
   const isCurrent = version.id === currentId;
   const isApproved = version.status === "approved";
   const score = version.qc_score;
+  const isBase = isBaseVersion(version);
 
   return (
     <button
@@ -53,8 +59,10 @@ function VersionChip({
           : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400"
       } ${compact ? "min-h-[44px] min-w-[4.5rem]" : "w-full"}`}
     >
-      {/* Quality dot — green when QC passed, amber when present but low */}
-      {typeof score === "number" && (
+      {/* Quality dot — base image is neutral; generated versions reflect QC. */}
+      {isBase ? (
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+      ) : typeof score === "number" && (
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
             score >= 0.75 ? "bg-emerald-400" : "bg-amber-400"
@@ -62,6 +70,11 @@ function VersionChip({
         />
       )}
       <span className="flex-1 truncate font-medium">{versionLabel(version, index)}</span>
+      {isBase && (
+        <span className={isCurrent ? "text-sky-200" : "text-sky-600"}>
+          source
+        </span>
+      )}
       {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
     </button>
   );
@@ -115,16 +128,20 @@ export function VersionTimeline({
   if (versions.length === 0) return null;
 
   const tree = buildTree(versions);
-  const indexById = new Map(versions.map((v, i) => [v.id, i]));
+  const generatedVersions = versions.filter((v) => !isBaseVersion(v));
+  const indexById = new Map(generatedVersions.map((v, i) => [v.id, i + 1]));
   const flat = versions.map((v, i) => ({ v, i }));
-  const approvedCount = versions.filter((v) => v.status === "approved").length;
+  const approvedCount = generatedVersions.filter((v) => v.status === "approved").length;
 
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-xs font-medium text-neutral-500">Versions</p>
+        <div>
+          <p className="text-xs font-medium text-neutral-500">Version control</p>
+          <p className="mt-0.5 text-[10px] text-neutral-400">Base image + generated revisions</p>
+        </div>
         <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
-          {versions.length} total{approvedCount > 0 ? ` · ${approvedCount} ✓` : ""}
+          {generatedVersions.length} generated{approvedCount > 0 ? ` · ${approvedCount} ✓` : ""}
         </span>
       </div>
 
