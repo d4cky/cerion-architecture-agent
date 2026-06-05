@@ -2,16 +2,42 @@
 
 import { useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
-import type { AspectRatio, InputType, Mode, Resolution } from "@/lib/engine/types";
+import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { CandidateGrid } from "./CandidateGrid";
 
-const ASPECT_RATIOS: AspectRatio[] = ["1:1", "16:9", "4:3", "3:2", "9:16"];
+// All accepted values per fal.ai schema
+const NANO_RATIOS: { value: AspectRatio; label: string }[] = [
+  { value: "auto",  label: "Auto" },
+  { value: "1:1",   label: "1:1 — Square" },
+  { value: "5:4",   label: "5:4" },
+  { value: "4:5",   label: "4:5" },
+  { value: "4:3",   label: "4:3 — Landscape" },
+  { value: "3:4",   label: "3:4 — Portrait" },
+  { value: "3:2",   label: "3:2 — Landscape" },
+  { value: "2:3",   label: "2:3 — Portrait" },
+  { value: "16:9",  label: "16:9 — Wide" },
+  { value: "9:16",  label: "9:16 — Tall" },
+  { value: "21:9",  label: "21:9 — Ultrawide" },
+];
+
+const SEEDREAM_SIZES: { value: SeedreamImageSize; label: string }[] = [
+  { value: "square_hd",    label: "Square HD — 1:1" },
+  { value: "square",       label: "Square — 1:1" },
+  { value: "portrait_4_3", label: "Portrait 3:4" },
+  { value: "portrait_16_9",label: "Portrait 9:16" },
+  { value: "landscape_4_3",label: "Landscape 4:3" },
+  { value: "landscape_16_9",label: "Landscape 16:9" },
+  { value: "auto_2K",      label: "Auto 2K" },
+  { value: "auto_4K",      label: "Auto 4K" },
+];
+
 const MAX_CHARS = 500;
 
 export interface StudioGenerateOptions {
   mode: Mode;
-  aspectRatio: AspectRatio;
+  aspectRatio?: AspectRatio;
+  seedreamSize?: SeedreamImageSize;
   models: string[];
 }
 
@@ -21,21 +47,17 @@ function modelLabel(id: string) {
   return id.split("/").pop() ?? id;
 }
 
+function isNano(id: string) { return id.includes("nano-banana-pro"); }
+function isSeedream(id: string) { return id.includes("seedream"); }
+
 function formatSeconds(ms?: number) {
   if (ms === undefined) return "";
   return `${Math.max(0, Math.round(ms / 1000))}s`;
 }
 
-function ProgressLog({
-  status,
-  candidates,
-}: {
-  status: LoopStatus;
-  candidates: LiveCandidate[];
-}) {
+function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: LiveCandidate[] }) {
   const show = status === "generating" || status === "done" || status === "error" || candidates.length > 0;
   if (!show) return null;
-
   return (
     <div className="rounded-xl border border-white/10 bg-black/30 p-3">
       <div className="mb-2 flex items-center justify-between">
@@ -53,14 +75,12 @@ function ProgressLog({
             <span className="text-white/35">{formatSeconds(c.returnedAtMs)}</span>
           </li>
         ))}
-        {candidates
-          .filter((c) => c.score !== undefined)
-          .map((c) => (
-            <li key={`${c.modelId}-qc`} className="flex items-center justify-between gap-3">
-              <span>QC {c.score!.toFixed(2)}</span>
-              <span className="text-white/35">{formatSeconds(c.gradedAtMs)}</span>
-            </li>
-          ))}
+        {candidates.filter((c) => c.score !== undefined).map((c) => (
+          <li key={`${c.modelId}-qc`} className="flex items-center justify-between gap-3">
+            <span>QC {c.score!.toFixed(2)}</span>
+            <span className="text-white/35">{formatSeconds(c.gradedAtMs)}</span>
+          </li>
+        ))}
         {status === "done" && <li className="text-emerald-300">done</li>}
         {status === "error" && <li className="text-red-300">stopped</li>}
       </ol>
@@ -68,15 +88,8 @@ function ProgressLog({
   );
 }
 
-function SingleResult({
-  candidate,
-  isGenerating,
-}: {
-  candidate?: LiveCandidate;
-  isGenerating: boolean;
-}) {
+function SingleResult({ candidate, isGenerating }: { candidate?: LiveCandidate; isGenerating: boolean }) {
   if (!candidate && !isGenerating) return null;
-
   return (
     <div className="overflow-hidden rounded-xl border border-white/10 bg-black/30">
       <div className="flex items-center justify-between border-b border-white/10 px-3 py-2">
@@ -119,23 +132,30 @@ export function GenerationStudioPanel({
     () => ALL_ADAPTERS.filter((a) => a.supports(inputKind)),
     [inputKind],
   );
-  const seedream = supportedModels.find((a) => a.id.includes("seedream")) ?? supportedModels[0];
+  const defaultModel = supportedModels.find((a) => isSeedream(a.id)) ?? supportedModels[0];
 
   const [instruction, setInstruction] = useState("");
-  const [selectedModel, setSelectedModel] = useState(seedream?.id ?? "");
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("1:1");
+  const [selectedModelId, setSelectedModelId] = useState(defaultModel?.id ?? "");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("auto");
+  const [seedreamSize, setSeedreamSize] = useState<SeedreamImageSize>("square_hd");
   const [compareModels, setCompareModels] = useState(false);
 
-  const modelIds = compareModels ? supportedModels.map((m) => m.id) : [selectedModel].filter(Boolean);
+  const modelIds = compareModels ? supportedModels.map((m) => m.id) : [selectedModelId].filter(Boolean);
   const estimatedCost = estimateLoopCost({ modelIds, resolution: "draft" as Resolution });
   const isGenerating = status === "generating";
   const canSubmit = !disabled && instruction.trim().length > 0 && modelIds.length > 0;
+
+  // In compare mode show Seedream's size picker (richer labels); in single-model mode
+  // show the picker appropriate for the selected model.
+  const showSeedreamPicker = compareModels || isSeedream(selectedModelId);
+  const showNanoPicker = !compareModels && isNano(selectedModelId);
 
   function submit() {
     if (!canSubmit) return;
     onSubmit(instruction.trim(), {
       mode: compareModels ? "quality" : "cost",
-      aspectRatio,
+      aspectRatio: showNanoPicker ? aspectRatio : undefined,
+      seedreamSize: showSeedreamPicker ? seedreamSize : undefined,
       models: modelIds,
     });
     setInstruction("");
@@ -160,10 +180,7 @@ export function GenerationStudioPanel({
             value={instruction}
             onChange={(e) => setInstruction(e.target.value.slice(0, MAX_CHARS))}
             onKeyDown={(e) => {
-              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                e.preventDefault();
-                submit();
-              }
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }
             }}
             disabled={disabled}
             rows={4}
@@ -173,39 +190,53 @@ export function GenerationStudioPanel({
         </label>
 
         <div className="grid grid-cols-2 gap-2">
+          {/* Model picker — hidden in compare mode */}
           <label className="grid gap-1.5">
             <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/35">Model</span>
             <select
-              value={selectedModel}
-              onChange={(e) => setSelectedModel(e.target.value)}
+              value={selectedModelId}
+              onChange={(e) => setSelectedModelId(e.target.value)}
               disabled={disabled || compareModels}
               className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
             >
               {supportedModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {modelLabel(m.id)}
-                </option>
+                <option key={m.id} value={m.id}>{modelLabel(m.id)}</option>
               ))}
             </select>
           </label>
 
+          {/* Size picker — model-aware */}
           <label className="grid gap-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/35">Ratio</span>
-            <select
-              value={aspectRatio}
-              onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
-              disabled={disabled}
-              className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
-            >
-              {ASPECT_RATIOS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+            <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/35">
+              {showNanoPicker ? "Ratio" : "Size"}
+            </span>
+            {showNanoPicker ? (
+              <select
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
+                disabled={disabled}
+                className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
+              >
+                {NANO_RATIOS.map((r) => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={seedreamSize}
+                onChange={(e) => setSeedreamSize(e.target.value as SeedreamImageSize)}
+                disabled={disabled}
+                className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
+              >
+                {SEEDREAM_SIZES.map((s) => (
+                  <option key={s.value} value={s.value}>{s.label}</option>
+                ))}
+              </select>
+            )}
           </label>
         </div>
 
+        {/* Compare toggle */}
         <button
           type="button"
           onClick={() => setCompareModels((v) => !v)}

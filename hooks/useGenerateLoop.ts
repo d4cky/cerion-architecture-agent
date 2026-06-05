@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { findCachedVersion } from "@/lib/cache";
 import type { RenderVersion } from "@/lib/db/types";
-import type { AspectRatio, InputType, Mode, Resolution } from "@/lib/engine/types";
+import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 
 export type LoopStatus = "idle" | "generating" | "done" | "error";
 export type LoopError =
@@ -48,6 +48,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       mode?: Mode;
       resolution?: Resolution;
       aspectRatio?: AspectRatio;
+      seedreamSize?: SeedreamImageSize;
       models?: string[];
     }) => {
       setStatus("generating");
@@ -79,6 +80,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             resolution: opts.resolution ?? "draft",
             sourceImageUrl: opts.sourceImageUrl,
             aspectRatio: opts.aspectRatio,
+            seedreamSize: opts.seedreamSize,
             models: opts.models,
           },
           {

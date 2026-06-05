@@ -1,7 +1,26 @@
 export type Mode = "quality" | "latency" | "cost";
 export type InputType = "photoreal_edit" | "lineart_render" | "text_in_image";
 export type Resolution = "draft" | "final";
-export type AspectRatio = "1:1" | "16:9" | "4:3" | "3:2" | "9:16";
+
+/** Nano Banana Pro `aspect_ratio` — all accepted values per fal.ai schema. */
+export type AspectRatio =
+  | "auto"
+  | "1:1" | "5:4" | "4:5"
+  | "4:3" | "3:4"
+  | "3:2" | "2:3"
+  | "16:9" | "9:16"
+  | "21:9";
+
+/** Seedream 4.5 `image_size` — all accepted named presets per fal.ai schema. */
+export type SeedreamImageSize =
+  | "square_hd"
+  | "square"
+  | "portrait_4_3"
+  | "portrait_16_9"
+  | "landscape_4_3"
+  | "landscape_16_9"
+  | "auto_2K"
+  | "auto_4K";
 
 export interface GenerationInput {
   instruction: string;
@@ -9,7 +28,10 @@ export interface GenerationInput {
   mode: Mode;
   resolution: Resolution;
   sourceImageUrl?: string;
+  /** Nano Banana Pro aspect_ratio. */
   aspectRatio?: AspectRatio;
+  /** Seedream image_size preset. When set takes priority over aspectRatio for Seedream. */
+  seedreamSize?: SeedreamImageSize;
   /** If set, use exactly these adapter IDs instead of mode-based selection. */
   models?: string[];
 }

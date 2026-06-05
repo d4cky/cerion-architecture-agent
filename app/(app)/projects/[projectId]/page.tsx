@@ -50,6 +50,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       resolution,
       mode: controls?.mode,
       aspectRatio: controls?.aspectRatio,
+      seedreamSize: controls?.seedreamSize,
       models: controls?.models,
     });
     if (result?.version?.id) {

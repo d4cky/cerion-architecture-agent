@@ -1,5 +1,5 @@
 import { fal } from "@/lib/falClient";
-import type { AspectRatio, GenerationInput, InputType, ModelResult, Resolution } from "./types";
+import type { AspectRatio, GenerationInput, InputType, ModelResult, Resolution, SeedreamImageSize } from "./types";
 
 const MODELS = {
   nanoBananaPro: "fal-ai/nano-banana-pro/edit",
@@ -18,17 +18,27 @@ function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
   return r ? { aspect_ratio: r } : {};
 }
 
-// Seedream image_size uses named presets; "3:2" maps to the closest available landscape preset.
-const SEEDREAM_SIZE: Record<AspectRatio, string> = {
+// Fallback: when no seedreamSize is set, map the aspectRatio to the closest Seedream preset.
+const ASPECT_TO_SEEDREAM: Partial<Record<AspectRatio, SeedreamImageSize>> = {
   "1:1":  "square_hd",
-  "16:9": "landscape_16_9",
+  "5:4":  "square_hd",
+  "4:5":  "portrait_4_3",
   "4:3":  "landscape_4_3",
+  "3:4":  "portrait_4_3",
   "3:2":  "landscape_4_3",
+  "2:3":  "portrait_16_9",
+  "16:9": "landscape_16_9",
   "9:16": "portrait_16_9",
+  "21:9": "landscape_16_9",
+  "auto": "auto_2K",
 };
 
-function seedreamRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
-  return r ? { image_size: SEEDREAM_SIZE[r] } : {};
+function seedreamSizeParam(
+  size: SeedreamImageSize | undefined,
+  ratio: AspectRatio | undefined,
+): Record<string, unknown> {
+  const preset = size ?? (ratio ? ASPECT_TO_SEEDREAM[ratio] : undefined);
+  return preset ? { image_size: preset } : {};
 }
 
 /** Build the fal request payload for a given model. Exported for unit testing. */
@@ -42,13 +52,13 @@ export function buildModelInput(
   };
   if (input.sourceImageUrl) base.image_urls = [input.sourceImageUrl];
 
-  const ratioParams = modelId.includes("nano-banana-pro")
+  const sizeParams = modelId.includes("nano-banana-pro")
     ? nanoRatioParam(input.aspectRatio)
     : modelId.includes("seedream")
-      ? seedreamRatioParam(input.aspectRatio)
+      ? seedreamSizeParam(input.seedreamSize, input.aspectRatio)
       : {};
 
-  return { ...base, ...ratioParams };
+  return { ...base, ...sizeParams };
 }
 
 async function run(modelId: string, input: GenerationInput, costUsd: number): Promise<ModelResult> {
