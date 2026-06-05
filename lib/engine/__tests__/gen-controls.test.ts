@@ -57,7 +57,7 @@ describe("buildModelInput — aspect ratio params", () => {
     expect(p.image_size).toBeUndefined();
   });
 
-  it("Seedream emits image_size", () => {
+  it("Seedream emits image_size as named preset", () => {
     const p = buildModelInput(seedreamId, {
       instruction: "x",
       inputType: "photoreal_edit",
@@ -65,7 +65,7 @@ describe("buildModelInput — aspect ratio params", () => {
       resolution: "draft",
       aspectRatio: "4:3",
     });
-    expect(p.image_size).toBe("4:3");
+    expect(p.image_size).toBe("landscape_4_3");
     expect(p.aspect_ratio).toBeUndefined();
   });
 
@@ -87,7 +87,7 @@ describe("buildModelInput — aspect ratio params", () => {
     expect(pSeed.image_size).toBeUndefined();
   });
 
-  it("passes all supported aspect ratios through", () => {
+  it("Nano passes all aspect ratios through verbatim", () => {
     const ratios = ["1:1", "16:9", "4:3", "3:2", "9:16"] as const;
     for (const r of ratios) {
       const p = buildModelInput(nanoId, {
@@ -98,6 +98,26 @@ describe("buildModelInput — aspect ratio params", () => {
         aspectRatio: r,
       });
       expect(p.aspect_ratio).toBe(r);
+    }
+  });
+
+  it("Seedream maps all aspect ratios to named presets", () => {
+    const cases: Array<[import("../types").AspectRatio, string]> = [
+      ["1:1",  "square_hd"],
+      ["16:9", "landscape_16_9"],
+      ["4:3",  "landscape_4_3"],
+      ["3:2",  "landscape_4_3"],
+      ["9:16", "portrait_9_16"],
+    ];
+    for (const [ratio, expected] of cases) {
+      const p = buildModelInput(seedreamId, {
+        instruction: "x",
+        inputType: "photoreal_edit",
+        mode: "cost",
+        resolution: "draft",
+        aspectRatio: ratio,
+      });
+      expect(p.image_size).toBe(expected);
     }
   });
 });
