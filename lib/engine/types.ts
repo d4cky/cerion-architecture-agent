@@ -65,8 +65,12 @@ export interface OrchestrationOutput {
   qcUnavailable?: boolean;
 }
 
+export type ModelQueueStatus = "IN_QUEUE" | "IN_PROGRESS";
+
 // Progressive callbacks -> the UI paints as results arrive (perceived latency ~ one model).
 export interface OrchestrateCallbacks {
   onCandidate?: (r: ModelResult) => void; // image landed
   onGraded?: (r: GradedResult) => void;   // QC scored (non-blocking)
+  /** Fires as fal queue status changes: IN_QUEUE (with position) → IN_PROGRESS. */
+  onModelProgress?: (modelId: string, status: ModelQueueStatus, queuePosition?: number) => void;
 }

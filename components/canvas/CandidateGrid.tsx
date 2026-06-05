@@ -12,10 +12,22 @@ function scoreTone(score: number): { text: string; dot: string; label: string } 
   return { text: "text-red-300", dot: "bg-red-400", label: "weak" };
 }
 
-function SkeletonSlot() {
+function queueLabel(c: LiveCandidate): string {
+  if (c.queueStatus === "IN_QUEUE")
+    return c.queuePosition !== undefined ? `queue #${c.queuePosition}` : "in queue…";
+  if (c.queueStatus === "IN_PROGRESS") return "generating…";
+  return "";
+}
+
+function SkeletonSlot({ label }: { label?: string }) {
   return (
-    <div className="aspect-square w-full overflow-hidden rounded-lg border border-dashed border-neutral-200 bg-neutral-100">
+    <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-dashed border-neutral-200 bg-neutral-100">
       <div className="h-full w-full animate-pulse bg-gradient-to-br from-neutral-100 via-neutral-200/60 to-neutral-100" />
+      {label && (
+        <span className="absolute inset-x-0 bottom-2 text-center text-[10px] font-medium text-neutral-400">
+          {label}
+        </span>
+      )}
     </div>
   );
 }
@@ -244,6 +256,9 @@ export function CandidateGrid({
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {candidates.map((c) => {
+          if (c.queueStatus && !c.imageUrl) {
+            return <SkeletonSlot key={c.id} label={queueLabel(c)} />;
+          }
           const isBest = c.id === bestCandidateId;
           return (
             <CandidateCard

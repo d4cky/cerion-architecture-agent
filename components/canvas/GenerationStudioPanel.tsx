@@ -68,9 +68,20 @@ function formatSeconds(ms?: number) {
   return `${Math.max(0, Math.round(ms / 1000))}s`;
 }
 
+function queueLabel(c: LiveCandidate): string {
+  if (c.queueStatus === "IN_QUEUE")
+    return c.queuePosition !== undefined ? `queue #${c.queuePosition}` : "in queue…";
+  if (c.queueStatus === "IN_PROGRESS") return "generating…";
+  return "";
+}
+
 function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: LiveCandidate[] }) {
   const show = status === "generating" || status === "done" || status === "error" || candidates.length > 0;
   if (!show) return null;
+
+  const pending = candidates.filter((c) => c.queueStatus && !c.imageUrl);
+  const done = candidates.filter((c) => c.imageUrl);
+
   return (
     <div className="rounded-xl border border-white/10 bg-black/30 p-3">
       <div className="mb-2 flex items-center justify-between">
@@ -78,11 +89,16 @@ function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: L
         {status === "generating" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
       </div>
       <ol className="space-y-1.5 text-xs text-white/65">
-        <li className="flex items-center justify-between gap-3">
-          <span>+0s started</span>
-          <span className="text-white/30">queued</span>
-        </li>
-        {candidates.map((c) => (
+        {pending.map((c) => (
+          <li key={`${c.id}-queue`} className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1.5">
+              <span className="h-1 w-1 animate-pulse rounded-full bg-amber-400" />
+              {modelLabel(c.modelId)}
+            </span>
+            <span className="text-amber-300/80">{queueLabel(c)}</span>
+          </li>
+        ))}
+        {done.map((c) => (
           <li key={`${c.id}-returned`} className="flex items-center justify-between gap-3">
             <span>{modelLabel(c.modelId)} returned</span>
             <span className="text-white/35">{formatSeconds(c.returnedAtMs)}</span>

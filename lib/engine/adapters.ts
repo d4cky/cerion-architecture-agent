@@ -1,5 +1,6 @@
 import { fal } from "@/lib/falClient";
-import type { AspectRatio, GenerationInput, InputType, ModelResult, Resolution, SeedreamImageSize } from "./types";
+import type { AspectRatio, GenerationInput, InputType, ModelQueueStatus, ModelResult, Resolution, SeedreamImageSize } from "./types";
+import type { QueueStatus } from "@fal-ai/client";
 
 const MODELS = {
   nanoBananaProText: "fal-ai/nano-banana-pro",
@@ -14,7 +15,10 @@ export interface ModelAdapter {
   id: string;
   supports: (t: InputType) => boolean;
   estimateCostUsd: (r: Resolution) => number;
-  generate: (input: GenerationInput) => Promise<ModelResult>;
+  generate: (
+    input: GenerationInput,
+    onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
+  ) => Promise<ModelResult>;
 }
 
 function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
@@ -94,18 +98,31 @@ export function withModelTimeout<T>(
   ]);
 }
 
-async function run(modelId: string, input: GenerationInput, costUsd: number): Promise<ModelResult> {
+async function run(
+  modelId: string,
+  input: GenerationInput,
+  costUsd: number,
+  onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
+): Promise<ModelResult> {
   const startedAt = Date.now();
   const runtimeModelId = resolveRuntimeModelId(modelId, input);
   try {
-    // SDK-native timeout: on expiry the client rejects AND asks fal to cancel the queued
-    // request, so the browser stops polling (no endless 202s) when a model stalls in queue.
+    // timeout (ms) = client-side wait limit; the SDK docs note it's "not enforced" currently
+    // so we omit it and rely on withModelTimeout below as the sole safety net.
+    // startTimeout (seconds) = how long fal will hold the request in queue before cancelling.
     const request = fal.subscribe(runtimeModelId, {
       input: buildModelInput(runtimeModelId, input),
-      timeout: Math.round(MODEL_TIMEOUT_MS / 1000), // SDK expects seconds, not ms
+      startTimeout: Math.round(MODEL_TIMEOUT_MS / 1000),
+      onQueueUpdate: (update: QueueStatus) => {
+        if (update.status === "IN_QUEUE") {
+          onProgress?.("IN_QUEUE", (update as { queue_position?: number }).queue_position);
+        } else if (update.status === "IN_PROGRESS") {
+          onProgress?.("IN_PROGRESS");
+        }
+      },
     });
-    // Local safety net: guarantee a rejection even if the SDK keeps waiting (e.g. streaming).
-    const res = (await withModelTimeout(request, runtimeModelId, MODEL_TIMEOUT_MS + 10_000)) as {
+    // Local safety net: 5-minute hard cap so the UI never hangs indefinitely.
+    const res = (await withModelTimeout(request, runtimeModelId, 5 * 60 * 1000)) as {
       data?: { images?: { url: string }[] };
       images?: { url: string }[];
     };
@@ -131,14 +148,14 @@ export const nanoBananaPro: ModelAdapter = {
   id: MODELS.nanoBananaPro,
   supports: () => true,
   estimateCostUsd: () => 0.15,
-  generate: (i) => run(MODELS.nanoBananaPro, i, 0.15),
+  generate: (i, onProgress) => run(MODELS.nanoBananaPro, i, 0.15, onProgress),
 };
 
 export const seedream45: ModelAdapter = {
   id: MODELS.seedream45,
   supports: (t) => t !== "text_in_image",
   estimateCostUsd: () => 0.03,
-  generate: (i) => run(MODELS.seedream45, i, 0.03),
+  generate: (i, onProgress) => run(MODELS.seedream45, i, 0.03, onProgress),
 };
 
 // Add or swap models HERE only. The orchestrator never changes.

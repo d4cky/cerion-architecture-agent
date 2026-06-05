@@ -68,7 +68,9 @@ export async function orchestrate(
         // Generation is the fatal step: if the model itself errors, we have no image.
         let r: ModelResult;
         try {
-          r = await a.generate(attempt);
+          r = await a.generate(attempt, (status, queuePosition) => {
+            cb.onModelProgress?.(a.id, status, queuePosition);
+          });
           totalCost += r.costUsd;
           cb.onCandidate?.(r);
         } catch (e) {

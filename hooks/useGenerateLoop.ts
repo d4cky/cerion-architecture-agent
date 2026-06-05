@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { findCachedVersion } from "@/lib/cache";
 import type { RenderVersion } from "@/lib/db/types";
-import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
+import type { AspectRatio, InputType, Mode, ModelQueueStatus, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 
 export type LoopStatus = "idle" | "generating" | "done" | "error";
 export type LoopError =
@@ -40,6 +40,10 @@ export interface LiveCandidate {
   imageUrl: string;
   prompt?: string;
   score?: number;
+  /** Fal queue status while waiting for the image. Cleared once imageUrl is set. */
+  queueStatus?: ModelQueueStatus;
+  /** Position in fal queue when status is IN_QUEUE. */
+  queuePosition?: number;
   /** UI timing only: elapsed ms from pressing Generate until image landed. */
   returnedAtMs?: number;
   /** UI timing only: elapsed ms from pressing Generate until QC landed. */
@@ -130,10 +134,26 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             models: opts.models,
           },
           {
+            onModelProgress: (modelId, status, queuePosition) => {
+              const id = `${runId}-${modelId}`;
+              setCandidates((prev) => {
+                const placeholder: LiveCandidate = {
+                  id,
+                  runId,
+                  generatorId: opts.generatorId,
+                  modelId,
+                  imageUrl: "",
+                  prompt: opts.instruction,
+                  queueStatus: status,
+                  queuePosition,
+                };
+                return prev.some((c) => c.id === id)
+                  ? prev.map((c) => (c.id === id ? { ...c, queueStatus: status, queuePosition } : c))
+                  : [...prev, placeholder];
+              });
+            },
             onCandidate: (r) =>
               setCandidates((prev) => {
-                // Stable id per (run, model). If the orchestrator retries the same model,
-                // replace its card instead of appending a duplicate React key.
                 const id = `${runId}-${r.modelId}`;
                 const next: LiveCandidate = {
                   id,
@@ -142,6 +162,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
                   modelId: r.modelId,
                   imageUrl: r.imageUrl,
                   prompt: opts.instruction,
+                  queueStatus: undefined,
+                  queuePosition: undefined,
                   returnedAtMs: Date.now() - startedAt,
                 };
                 return prev.some((c) => c.id === id)
