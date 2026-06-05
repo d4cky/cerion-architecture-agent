@@ -1,0 +1,210 @@
+import { describe, it, expect } from "vitest";
+import { orchestrate } from "../orchestrator";
+import { buildModelInput, ALL_ADAPTERS } from "../adapters";
+import type { ModelResult, QcVerdict } from "../types";
+
+const pass: QcVerdict = { score: 0.9, pass: true, reasons: [] };
+const fakeGrade = async (): Promise<QcVerdict> => pass;
+
+const [nanoId, seedreamId] = ALL_ADAPTERS.map((a) => a.id);
+
+// ── buildModelInput ────────────────────────────────────────────────────────────
+
+describe("buildModelInput — base payload", () => {
+  it("always includes prompt and num_images:1", () => {
+    const p = buildModelInput(nanoId, {
+      instruction: "warm marble",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+    expect(p.prompt).toBe("warm marble");
+    expect(p.num_images).toBe(1);
+  });
+
+  it("includes image_urls array when sourceImageUrl is set", () => {
+    const p = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      sourceImageUrl: "https://example.com/src.png",
+    });
+    expect(p.image_urls).toEqual(["https://example.com/src.png"]);
+  });
+
+  it("omits image_urls when sourceImageUrl is absent", () => {
+    const p = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+    expect(p.image_urls).toBeUndefined();
+  });
+});
+
+describe("buildModelInput — aspect ratio params", () => {
+  it("Nano Banana Pro emits aspect_ratio", () => {
+    const p = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      aspectRatio: "16:9",
+    });
+    expect(p.aspect_ratio).toBe("16:9");
+    expect(p.image_size).toBeUndefined();
+  });
+
+  it("Seedream emits image_size", () => {
+    const p = buildModelInput(seedreamId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      aspectRatio: "4:3",
+    });
+    expect(p.image_size).toBe("4:3");
+    expect(p.aspect_ratio).toBeUndefined();
+  });
+
+  it("omits ratio params when aspectRatio is not set", () => {
+    const pNano = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+    expect(pNano.aspect_ratio).toBeUndefined();
+
+    const pSeed = buildModelInput(seedreamId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+    });
+    expect(pSeed.image_size).toBeUndefined();
+  });
+
+  it("passes all supported aspect ratios through", () => {
+    const ratios = ["1:1", "16:9", "4:3", "3:2", "9:16"] as const;
+    for (const r of ratios) {
+      const p = buildModelInput(nanoId, {
+        instruction: "x",
+        inputType: "photoreal_edit",
+        mode: "cost",
+        resolution: "draft",
+        aspectRatio: r,
+      });
+      expect(p.aspect_ratio).toBe(r);
+    }
+  });
+});
+
+// ── orchestrate — explicit models override ─────────────────────────────────────
+
+describe("orchestrate — explicit models selection", () => {
+  it("uses only the pinned model, ignoring mode", async () => {
+    const called: string[] = [];
+    const makeAdapter = (id: string) => ({
+      id,
+      supports: () => true,
+      estimateCostUsd: () => 0.1,
+      generate: async (): Promise<ModelResult> => {
+        called.push(id);
+        return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
+      },
+    });
+
+    await orchestrate(
+      {
+        instruction: "test",
+        inputType: "photoreal_edit",
+        mode: "quality", // quality would normally use all adapters
+        resolution: "draft",
+        models: ["nano"],
+      },
+      {},
+      {
+        adapters: [makeAdapter("nano"), makeAdapter("seedream")],
+        grade: fakeGrade,
+      },
+    );
+
+    expect(called).toEqual(["nano"]);
+  });
+
+  it("can pin multiple models", async () => {
+    const called: string[] = [];
+    const makeAdapter = (id: string) => ({
+      id,
+      supports: () => true,
+      estimateCostUsd: () => 0.1,
+      generate: async (): Promise<ModelResult> => {
+        called.push(id);
+        return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
+      },
+    });
+
+    await orchestrate(
+      {
+        instruction: "test",
+        inputType: "photoreal_edit",
+        mode: "cost", // cost would normally pick just 1
+        resolution: "draft",
+        models: ["a", "b"],
+      },
+      {},
+      {
+        adapters: [makeAdapter("a"), makeAdapter("b"), makeAdapter("c")],
+        grade: fakeGrade,
+      },
+    );
+
+    expect(called.sort()).toEqual(["a", "b"]);
+  });
+
+  it("falls back to first adapter if pinned IDs don't match any adapter", async () => {
+    const called: string[] = [];
+    const adapter = {
+      id: "real",
+      supports: () => true,
+      estimateCostUsd: () => 0.1,
+      generate: async (): Promise<ModelResult> => {
+        called.push("real");
+        return { modelId: "real", imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
+      },
+    };
+
+    await orchestrate(
+      { instruction: "test", inputType: "photoreal_edit", mode: "cost", resolution: "draft", models: ["nonexistent"] },
+      {},
+      { adapters: [adapter], grade: fakeGrade },
+    );
+
+    expect(called).toEqual(["real"]);
+  });
+
+  it("falls back to mode selection when models is empty array", async () => {
+    const called: string[] = [];
+    const adapters = ["a", "b", "c"].map((id) => ({
+      id,
+      supports: () => true,
+      estimateCostUsd: () => 0.1,
+      generate: async (): Promise<ModelResult> => {
+        called.push(id);
+        return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
+      },
+    }));
+
+    await orchestrate(
+      { instruction: "test", inputType: "photoreal_edit", mode: "cost", resolution: "draft", models: [] },
+      {},
+      { adapters, grade: fakeGrade },
+    );
+
+    // cost mode picks 1; empty models array means fall through to mode
+    expect(called).toHaveLength(1);
+  });
+});
