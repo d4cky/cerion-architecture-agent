@@ -14,14 +14,21 @@ export interface ModelAdapter {
   generate: (input: GenerationInput) => Promise<ModelResult>;
 }
 
-// VERIFY: aspect_ratio values accepted by nano-banana-pro (e.g. "16:9", "1:1").
 function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
   return r ? { aspect_ratio: r } : {};
 }
 
-// VERIFY: Seedream image_size accepts ratio strings ("16:9", "1:1"); confirm accepted values at fal.ai/models.
+// Seedream image_size uses named presets; "3:2" maps to the closest available landscape preset.
+const SEEDREAM_SIZE: Record<AspectRatio, string> = {
+  "1:1":  "square_hd",
+  "16:9": "landscape_16_9",
+  "4:3":  "landscape_4_3",
+  "3:2":  "landscape_4_3",
+  "9:16": "portrait_9_16",
+};
+
 function seedreamRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
-  return r ? { image_size: r } : {};
+  return r ? { image_size: SEEDREAM_SIZE[r] } : {};
 }
 
 /** Build the fal request payload for a given model. Exported for unit testing. */
