@@ -1,0 +1,34 @@
+import { describe, it, expect } from "vitest";
+import { estimateLoopCost, ALL_ADAPTERS } from "../adapters";
+
+const [nanoId, seedreamId] = ALL_ADAPTERS.map((a) => a.id);
+
+describe("estimateLoopCost", () => {
+  it("returns 0 for unknown model IDs", () => {
+    expect(estimateLoopCost({ modelIds: ["unknown-model"], resolution: "draft" })).toBe(0);
+  });
+
+  it("returns single model cost (Seedream draft ~0.03)", () => {
+    expect(estimateLoopCost({ modelIds: [seedreamId], resolution: "draft" })).toBeCloseTo(0.03);
+  });
+
+  it("returns single model cost (Nano draft ~0.15)", () => {
+    expect(estimateLoopCost({ modelIds: [nanoId], resolution: "draft" })).toBeCloseTo(0.15);
+  });
+
+  it("sums costs for multiple models", () => {
+    const total = estimateLoopCost({ modelIds: [nanoId, seedreamId], resolution: "draft" });
+    expect(total).toBeCloseTo(0.18);
+  });
+
+  it("multiplies by count", () => {
+    const total = estimateLoopCost({ modelIds: [seedreamId], resolution: "draft", count: 3 });
+    expect(total).toBeCloseTo(0.09);
+  });
+
+  it("count defaults to 1", () => {
+    const withCount = estimateLoopCost({ modelIds: [nanoId], resolution: "draft", count: 1 });
+    const withoutCount = estimateLoopCost({ modelIds: [nanoId], resolution: "draft" });
+    expect(withCount).toBe(withoutCount);
+  });
+});

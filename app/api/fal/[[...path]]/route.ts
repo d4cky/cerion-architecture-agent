@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { checkRateLimit } from "@/lib/ratelimit";
+import { sumTodayCostUsd } from "@/lib/spend";
 
-// The @fal-ai/client proxy contract: the browser sends each fal call here with the
-// real fal endpoint in a header. We auth, guard, inject the key, and forward.
 const TARGET_HEADER = "x-fal-target-url";
 
 const ALLOWED_MODEL_PREFIXES = [
@@ -17,7 +16,6 @@ function targetAllowed(raw: string | null): raw is string {
   if (!raw) return false;
   try {
     const u = new URL(raw);
-    // queue.fal.run and fal.run are both used by fal.subscribe
     if (!/(\.|^)fal\.(run|ai)$/.test(u.hostname)) return false;
     return ALLOWED_MODEL_PREFIXES.some((p) => u.pathname.includes(p));
   } catch {
@@ -40,9 +38,7 @@ function resolutionOk(body: unknown): boolean {
 async function handler(req: NextRequest) {
   // 1. require auth
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   // 2. rate limit
@@ -54,7 +50,19 @@ async function handler(req: NextRequest) {
   if (!targetAllowed(target))
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
 
-  // 4. resolution cap (free tier)
+  // 4. daily spend cap — checked on every generation (POST) call
+  if (req.method === "POST") {
+    const spent = await sumTodayCostUsd(supabase);
+    const cap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
+    if (spent >= cap) {
+      return NextResponse.json(
+        { error: "daily_spend_cap_exceeded", spent, cap },
+        { status: 402 },
+      );
+    }
+  }
+
+  // 5. resolution cap (free tier)
   let body: string | undefined;
   if (req.method !== "GET") {
     const json = await req.json().catch(() => ({}));
@@ -63,7 +71,7 @@ async function handler(req: NextRequest) {
     body = JSON.stringify(json);
   }
 
-  // 5. inject key + forward (each fal call is short -> never hits the Hobby timeout)
+  // 6. inject key + forward
   const falRes = await fetch(target, {
     method: req.method,
     headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
