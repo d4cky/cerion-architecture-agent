@@ -47,21 +47,23 @@ export async function POST(req: NextRequest) {
 
   const devApiKey = cleanEnvValue(process.env.GOOGLE_API_KEY);
   const geminiApiKey = cleanEnvValue(process.env.GEMINI_API_KEY);
-  const apiKey = devApiKey ?? (geminiApiKey && !geminiApiKey.startsWith("AQ.") ? geminiApiKey : undefined);
+  // AQ. is the newer AI Studio key format — treat it the same as AIza... keys
+  const apiKey = devApiKey ?? geminiApiKey;
   const accessToken = cleanEnvValue(
     process.env.GEMINI_ACCESS_TOKEN ?? process.env.GOOGLE_GENAI_ACCESS_TOKEN,
   );
   const enterpriseFlag = cleanEnvValue(
     process.env.GEMINI_USE_ENTERPRISE ?? process.env.GOOGLE_GENAI_USE_ENTERPRISE,
   )?.toLowerCase();
+  // Enterprise (Vertex AI) only when explicitly configured — never infer from key prefix
   const useEnterprise = enterpriseFlag
     ? ["1", "true", "yes"].includes(enterpriseFlag)
-    : Boolean(accessToken) || (geminiApiKey?.startsWith("AQ.") ?? false);
+    : Boolean(accessToken);
   const project = process.env.GOOGLE_CLOUD_PROJECT;
   const location = process.env.GOOGLE_CLOUD_LOCATION;
   if (useEnterprise && accessToken && !(project && location))
     return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
-  if (!apiKey && !geminiApiKey && !accessToken && !(useEnterprise && project && location))
+  if (!apiKey && !accessToken && !(useEnterprise && project && location))
     return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
 
   const imgRes = await fetch(imageUrl);
@@ -82,7 +84,7 @@ export async function POST(req: NextRequest) {
 
   async function generateWithClient(options: ConstructorParameters<typeof GoogleGenAI>[0]) {
     const ai = new GoogleGenAI(options);
-    return ai.models.generateContent({ model: "gemini-2.0-flash", contents: requestContents as never });
+    return ai.models.generateContent({ model: "gemini-3.1-flash-lite", contents: requestContents as never });
   }
 
   try {
@@ -95,9 +97,7 @@ export async function POST(req: NextRequest) {
               location,
               googleAuthOptions: { credentials: { access_token: accessToken } } as never,
             }
-          : geminiApiKey && geminiApiKey.startsWith("AQ.")
-            ? { enterprise: true, apiKey: geminiApiKey }
-            : { enterprise: true, project, location }
+          : { enterprise: true, project, location }
         : { apiKey: apiKey! },
     );
 
