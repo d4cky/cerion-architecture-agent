@@ -25,8 +25,11 @@ function classifyOrchestrationFailure(failures?: string[]): LoopError {
 }
 
 export interface LiveCandidate {
+  id: string;
+  runId: string;
   modelId: string;
   imageUrl: string;
+  prompt?: string;
   score?: number;
   /** UI timing only: elapsed ms from pressing Generate until image landed. */
   returnedAtMs?: number;
@@ -50,9 +53,10 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       aspectRatio?: AspectRatio;
       seedreamSize?: SeedreamImageSize;
       models?: string[];
+      appendResults?: boolean;
     }) => {
       setStatus("generating");
-      setCandidates([]);
+      if (!opts.appendResults) setCandidates([]);
       setError(null);
 
       // Cache check: reuse an existing ready version with same parent + instruction.
@@ -71,6 +75,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
 
       try {
         const startedAt = Date.now();
+        const runId = `${startedAt}-${Math.random().toString(36).slice(2)}`;
         const out = await orchestrate(
           {
             instruction: opts.instruction,
@@ -88,15 +93,18 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
               setCandidates((prev) => [
                 ...prev,
                 {
+                  id: `${runId}-${r.modelId}`,
+                  runId,
                   modelId: r.modelId,
                   imageUrl: r.imageUrl,
+                  prompt: opts.instruction,
                   returnedAtMs: Date.now() - startedAt,
                 },
               ]),
             onGraded: (g) =>
               setCandidates((prev) =>
                 prev.map((c) =>
-                  c.modelId === g.modelId
+                  c.runId === runId && c.modelId === g.modelId
                     ? { ...c, score: g.qc.score, gradedAtMs: Date.now() - startedAt }
                     : c,
                 ),
@@ -122,6 +130,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             falImageUrl: out.winner.imageUrl,
             costUsd: out.totalCostUsd,
             passedThreshold: out.passedThreshold,
+            resolution: opts.resolution ?? "draft",
           }),
         });
 

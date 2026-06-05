@@ -21,5 +21,6 @@ export const recordVersionSchema = z.object({
   falImageUrl: z.string().url(),
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
+  resolution: resolutionSchema.default("draft"),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;

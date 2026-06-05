@@ -35,15 +35,30 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
   const { imageUrl, instruction } = parsed.data;
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
+  const rawApiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
+  const apiKey = rawApiKey ? rawApiKey.replace(/\\+$/, "").trim() : undefined;
+  const enterpriseFlag =
+    (process.env.GEMINI_USE_ENTERPRISE ?? process.env.GOOGLE_GENAI_USE_ENTERPRISE ?? "").toLowerCase();
+  const useEnterprise = enterpriseFlag
+    ? ["1", "true", "yes"].includes(enterpriseFlag)
+    : (apiKey?.startsWith("AQ.") ?? false);
+  const project = process.env.GOOGLE_CLOUD_PROJECT;
+  const location = process.env.GOOGLE_CLOUD_LOCATION;
+  if (!apiKey && !(useEnterprise && project && location))
+    return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
 
   const imgRes = await fetch(imageUrl);
   if (!imgRes.ok) return NextResponse.json({ error: "image_fetch_failed" }, { status: 502 });
   const imgBytes = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
   const mimeType = (imgRes.headers.get("content-type") ?? "image/png") as "image/png" | "image/jpeg";
 
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = new GoogleGenAI(
+    useEnterprise
+      ? apiKey
+        ? { enterprise: true, apiKey }
+        : { enterprise: true, project, location }
+      : { apiKey: apiKey! },
+  );
   const response = await ai.models.generateContent({
     model: "gemini-2.0-flash",
     contents: [

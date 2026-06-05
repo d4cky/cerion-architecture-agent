@@ -52,6 +52,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       aspectRatio: controls?.aspectRatio,
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
+      appendResults: controls?.appendResults,
     });
     if (result?.version?.id) {
       setCurrentId(result.version.id);
@@ -69,7 +70,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     if (!current) return;
     setApproving(true);
     try {
-      await fetch(`/api/versions/${current.id}/approve`, { method: "POST" });
+      const res = await fetch(`/api/versions/${current.id}/approve`, { method: "POST" });
+      if (!res.ok) throw new Error("approve_failed");
       await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     } finally {
       setApproving(false);
@@ -136,6 +138,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             inputKind={data.project.input_kind}
             candidates={candidates}
             status={status}
+            currentPrompt={current?.feedback_text}
             onSubmit={handleGenerate}
           />
         </aside>

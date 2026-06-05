@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
       model_used: b.modelUsed,
       qc_score: b.qcScore,
       status: "ready",
-      resolution: "draft",
+      resolution: b.resolution,
       cost_usd: b.costUsd,
     })
     .select()

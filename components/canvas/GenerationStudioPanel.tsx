@@ -39,6 +39,7 @@ export interface StudioGenerateOptions {
   aspectRatio?: AspectRatio;
   seedreamSize?: SeedreamImageSize;
   models: string[];
+  appendResults?: boolean;
 }
 
 function modelLabel(id: string) {
@@ -70,13 +71,13 @@ function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: L
           <span className="text-white/30">queued</span>
         </li>
         {candidates.map((c) => (
-          <li key={`${c.modelId}-returned`} className="flex items-center justify-between gap-3">
+          <li key={`${c.id}-returned`} className="flex items-center justify-between gap-3">
             <span>{modelLabel(c.modelId)} returned</span>
             <span className="text-white/35">{formatSeconds(c.returnedAtMs)}</span>
           </li>
         ))}
         {candidates.filter((c) => c.score !== undefined).map((c) => (
-          <li key={`${c.modelId}-qc`} className="flex items-center justify-between gap-3">
+          <li key={`${c.id}-qc`} className="flex items-center justify-between gap-3">
             <span>QC {c.score!.toFixed(2)}</span>
             <span className="text-white/35">{formatSeconds(c.gradedAtMs)}</span>
           </li>
@@ -89,6 +90,7 @@ function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: L
 }
 
 function SingleResult({ candidate, isGenerating }: { candidate?: LiveCandidate; isGenerating: boolean }) {
+  const [scale, setScale] = useState(1);
   if (!candidate && !isGenerating) return null;
   return (
     <div className="overflow-hidden rounded-xl border border-white/10 bg-black/30">
@@ -101,9 +103,21 @@ function SingleResult({ candidate, isGenerating }: { candidate?: LiveCandidate; 
         )}
       </div>
       {candidate ? (
-        <div className="relative">
+        <div className="relative overflow-auto bg-black">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={candidate.imageUrl} alt={modelLabel(candidate.modelId)} className="aspect-square w-full object-cover" />
+          <img
+            src={candidate.imageUrl}
+            alt={modelLabel(candidate.modelId)}
+            className="aspect-square w-full object-contain transition-transform"
+            style={{ transform: `scale(${scale})` }}
+            draggable={false}
+          />
+          <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 p-1 backdrop-blur-sm">
+            <button type="button" onClick={() => setScale((s) => Math.max(0.5, s - 0.25))} className="h-7 w-7 rounded-full text-xs text-white hover:bg-white/15">-</button>
+            <span className="w-9 text-center text-[10px] text-white/70">{Math.round(scale * 100)}%</span>
+            <button type="button" onClick={() => setScale((s) => Math.min(3, s + 0.25))} className="h-7 w-7 rounded-full text-xs text-white hover:bg-white/15">+</button>
+            <button type="button" onClick={() => setScale(1)} className="rounded-full px-2 text-[10px] text-white/70 hover:bg-white/15">Fit</button>
+          </div>
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-3 pt-8 text-xs text-white/80">
             {modelLabel(candidate.modelId)}
           </div>
@@ -120,13 +134,15 @@ export function GenerationStudioPanel({
   inputKind,
   candidates,
   status,
+  currentPrompt,
   onSubmit,
 }: {
   disabled: boolean;
   inputKind: InputType;
   candidates: LiveCandidate[];
   status: LoopStatus;
-  onSubmit: (instruction: string, opts: StudioGenerateOptions) => void;
+  currentPrompt?: string | null;
+  onSubmit: (instruction: string, opts: StudioGenerateOptions) => Promise<void> | void;
 }) {
   const supportedModels = useMemo(
     () => ALL_ADAPTERS.filter((a) => a.supports(inputKind)),
@@ -139,26 +155,40 @@ export function GenerationStudioPanel({
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("auto");
   const [seedreamSize, setSeedreamSize] = useState<SeedreamImageSize>("square_hd");
   const [compareModels, setCompareModels] = useState(false);
+  const [studioMode, setStudioMode] = useState<"single" | "batch">("single");
+  const [runningBatch, setRunningBatch] = useState(false);
 
   const modelIds = compareModels ? supportedModels.map((m) => m.id) : [selectedModelId].filter(Boolean);
-  const estimatedCost = estimateLoopCost({ modelIds, resolution: "draft" as Resolution });
+  const prompts = studioMode === "batch"
+    ? instruction.split("\n").map((p) => p.trim()).filter(Boolean)
+    : [instruction.trim()].filter(Boolean);
+  const estimatedCost = estimateLoopCost({ modelIds, resolution: "draft" as Resolution, count: Math.max(1, prompts.length) });
   const isGenerating = status === "generating";
-  const canSubmit = !disabled && instruction.trim().length > 0 && modelIds.length > 0;
+  const isBusy = disabled || runningBatch;
+  const canSubmit = !isBusy && prompts.length > 0 && modelIds.length > 0;
 
   // In compare mode show Seedream's size picker (richer labels); in single-model mode
   // show the picker appropriate for the selected model.
   const showSeedreamPicker = compareModels || isSeedream(selectedModelId);
   const showNanoPicker = !compareModels && isNano(selectedModelId);
 
-  function submit() {
+  async function submit() {
     if (!canSubmit) return;
-    onSubmit(instruction.trim(), {
-      mode: compareModels ? "quality" : "cost",
-      aspectRatio: showNanoPicker ? aspectRatio : undefined,
-      seedreamSize: showSeedreamPicker ? seedreamSize : undefined,
-      models: modelIds,
-    });
-    setInstruction("");
+    setRunningBatch(studioMode === "batch");
+    try {
+      for (let i = 0; i < prompts.length; i++) {
+        await onSubmit(prompts[i], {
+          mode: compareModels ? "quality" : "cost",
+          aspectRatio: showNanoPicker ? aspectRatio : undefined,
+          seedreamSize: showSeedreamPicker ? seedreamSize : undefined,
+          models: modelIds,
+          appendResults: studioMode === "batch" && i > 0,
+        });
+      }
+      setInstruction("");
+    } finally {
+      setRunningBatch(false);
+    }
   }
 
   return (
@@ -174,17 +204,51 @@ export function GenerationStudioPanel({
       </div>
 
       <div className="grid gap-2">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          {(["single", "batch"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setStudioMode(m)}
+              disabled={isBusy}
+              className={`h-8 rounded-lg text-xs font-medium transition-colors ${
+                studioMode === m ? "bg-white text-neutral-950" : "text-white/55 hover:bg-white/10"
+              }`}
+            >
+              {m === "single" ? "Single prompt" : "Batch prompts"}
+            </button>
+          ))}
+        </div>
+
         <label className="grid gap-1.5">
-          <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/35">Prompt</span>
+          <span className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium uppercase tracking-[0.16em] text-white/35">
+              {studioMode === "batch" ? "Prompts (one per line)" : "Prompt"}
+            </span>
+            {currentPrompt && studioMode === "single" && (
+              <button
+                type="button"
+                onClick={() => setInstruction(currentPrompt)}
+                disabled={isBusy}
+                className="text-[11px] text-cyan-300 hover:text-cyan-200 disabled:opacity-40"
+              >
+                Use current prompt
+              </button>
+            )}
+          </span>
           <textarea
             value={instruction}
             onChange={(e) => setInstruction(e.target.value.slice(0, MAX_CHARS))}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); }
             }}
-            disabled={disabled}
-            rows={4}
-            placeholder="A warm evening kitchen render with white marble, soft reflections..."
+            disabled={isBusy}
+            rows={studioMode === "batch" ? 6 : 4}
+            placeholder={
+              studioMode === "batch"
+                ? "warm evening kitchen with marble\nminimal concrete lobby with greenery\ncozy reading nook with soft daylight"
+                : "A warm evening kitchen render with white marble, soft reflections..."
+            }
             className="resize-none rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-sm leading-relaxed text-white outline-none placeholder:text-white/25 focus:border-white/25 disabled:opacity-50"
           />
         </label>
@@ -196,7 +260,7 @@ export function GenerationStudioPanel({
             <select
               value={selectedModelId}
               onChange={(e) => setSelectedModelId(e.target.value)}
-              disabled={disabled || compareModels}
+              disabled={isBusy || compareModels}
               className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
             >
               {supportedModels.map((m) => (
@@ -214,7 +278,7 @@ export function GenerationStudioPanel({
               <select
                 value={aspectRatio}
                 onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
-                disabled={disabled}
+                disabled={isBusy}
                 className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
               >
                 {NANO_RATIOS.map((r) => (
@@ -225,7 +289,7 @@ export function GenerationStudioPanel({
               <select
                 value={seedreamSize}
                 onChange={(e) => setSeedreamSize(e.target.value as SeedreamImageSize)}
-                disabled={disabled}
+                disabled={isBusy}
                 className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-sm text-white outline-none focus:border-white/25 disabled:opacity-45"
               >
                 {SEEDREAM_SIZES.map((s) => (
@@ -240,7 +304,7 @@ export function GenerationStudioPanel({
         <button
           type="button"
           onClick={() => setCompareModels((v) => !v)}
-          disabled={disabled}
+          disabled={isBusy}
           className="flex h-10 items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 text-sm text-white/75 transition-colors hover:bg-white/[0.06] disabled:opacity-45"
         >
           <span>Compare models</span>
@@ -259,14 +323,20 @@ export function GenerationStudioPanel({
           onClick={submit}
           className="mt-1 flex h-11 items-center justify-center gap-2 rounded-xl bg-white text-sm font-semibold text-neutral-950 transition-transform active:scale-[0.98] disabled:opacity-35 disabled:active:scale-100"
         >
-          {isGenerating && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-neutral-950/25 border-t-neutral-950" />}
-          {isGenerating ? "Generating..." : compareModels ? "Generate comparisons" : "Generate image"}
+          {(isGenerating || runningBatch) && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-neutral-950/25 border-t-neutral-950" />}
+          {isGenerating || runningBatch
+            ? "Generating..."
+            : studioMode === "batch"
+              ? `Generate ${prompts.length || ""} images`
+              : compareModels
+                ? "Generate comparisons"
+                : "Generate image"}
         </button>
       </div>
 
       <div className="mt-4 grid gap-3">
         <ProgressLog status={status} candidates={candidates} />
-        {compareModels ? (
+        {compareModels || studioMode === "batch" ? (
           <div className="[&_p]:text-white/45 [&_span]:text-white/70">
             <CandidateGrid candidates={candidates} isGenerating={isGenerating} />
           </div>

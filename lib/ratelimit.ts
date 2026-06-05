@@ -6,6 +6,7 @@ const LIMIT = Number(process.env.RATE_LIMIT_PER_MIN ?? 10);
 const hits = new Map<string, number[]>();
 
 export function checkRateLimit(userId: string): boolean {
+  if (!Number.isFinite(LIMIT) || LIMIT <= 0) return true;
   const now = Date.now();
   const recent = (hits.get(userId) ?? []).filter((t) => now - t < WINDOW_MS);
   if (recent.length >= LIMIT) {
