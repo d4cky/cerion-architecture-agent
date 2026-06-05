@@ -19,7 +19,7 @@ export async function persistFromUrl(sb: SupabaseClient, path: string, url: stri
   return path;
 }
 
-export async function signDownload(sb: SupabaseClient, path: string, ttlSeconds = 3600) {
+export async function signDownload(sb: SupabaseClient, path: string, ttlSeconds = 7 * 24 * 3600) {
   const { data, error } = await sb.storage.from(RENDERS_BUCKET).createSignedUrl(path, ttlSeconds);
   if (error) throw error;
   return data.signedUrl;

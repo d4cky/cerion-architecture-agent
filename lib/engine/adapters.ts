@@ -2,10 +2,13 @@ import { fal } from "@/lib/falClient";
 import type { AspectRatio, GenerationInput, InputType, ModelResult, Resolution, SeedreamImageSize } from "./types";
 
 const MODELS = {
+  nanoBananaProText: "fal-ai/nano-banana-pro",
   nanoBananaPro: "fal-ai/nano-banana-pro/edit",
   seedream45: "fal-ai/bytedance/seedream/v4.5/edit",
   // TODO: re-add GPT Image 2 once slug confirmed (see CC-G)
 } as const;
+
+const MODEL_TIMEOUT_MS = Number(process.env.NEXT_PUBLIC_MODEL_TIMEOUT_MS ?? 90_000);
 
 export interface ModelAdapter {
   id: string;
@@ -16,6 +19,11 @@ export interface ModelAdapter {
 
 function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
   return r ? { aspect_ratio: r } : {};
+}
+
+function nanoResolutionParam(r: Resolution): Record<string, unknown> {
+  // Nano Banana Pro expects fal's own resolution enum, not the app's draft/final labels.
+  return { resolution: r === "final" ? "4K" : "1K" };
 }
 
 // Fallback: when no seedreamSize is set, map the aspectRatio to the closest Seedream preset.
@@ -53,7 +61,7 @@ export function buildModelInput(
   if (input.sourceImageUrl) base.image_urls = [input.sourceImageUrl];
 
   const sizeParams = modelId.includes("nano-banana-pro")
-    ? nanoRatioParam(input.aspectRatio)
+    ? { ...nanoRatioParam(input.aspectRatio), ...nanoResolutionParam(input.resolution), output_format: "png" }
     : modelId.includes("seedream")
       ? seedreamSizeParam(input.seedreamSize, input.aspectRatio)
       : {};
@@ -61,20 +69,60 @@ export function buildModelInput(
   return { ...base, ...sizeParams };
 }
 
+/** Resolve runtime endpoint variants that share one UI adapter. */
+export function resolveRuntimeModelId(modelId: string, input: GenerationInput): string {
+  if (modelId === MODELS.nanoBananaPro) {
+    // Nano edit requires image_urls. Without a source image, use Nano's text-to-image endpoint.
+    return input.sourceImageUrl ? MODELS.nanoBananaPro : MODELS.nanoBananaProText;
+  }
+  return modelId;
+}
+
+export function withModelTimeout<T>(
+  promise: Promise<T>,
+  modelId: string,
+  timeoutMs = MODEL_TIMEOUT_MS,
+): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      globalThis.setTimeout(
+        () => reject(new Error(`${modelId}: timed out after ${Math.round(timeoutMs / 1000)}s`)),
+        timeoutMs,
+      );
+    }),
+  ]);
+}
+
 async function run(modelId: string, input: GenerationInput, costUsd: number): Promise<ModelResult> {
   const startedAt = Date.now();
+  const runtimeModelId = resolveRuntimeModelId(modelId, input);
   try {
-    const res = (await fal.subscribe(modelId, { input: buildModelInput(modelId, input) })) as {
+    // SDK-native timeout: on expiry the client rejects AND asks fal to cancel the queued
+    // request, so the browser stops polling (no endless 202s) when a model stalls in queue.
+    const request = fal.subscribe(runtimeModelId, {
+      input: buildModelInput(runtimeModelId, input),
+      timeout: Math.round(MODEL_TIMEOUT_MS / 1000), // SDK expects seconds, not ms
+    });
+    // Local safety net: guarantee a rejection even if the SDK keeps waiting (e.g. streaming).
+    const res = (await withModelTimeout(request, runtimeModelId, MODEL_TIMEOUT_MS + 10_000)) as {
       data?: { images?: { url: string }[] };
       images?: { url: string }[];
     };
     const imageUrl = res?.data?.images?.[0]?.url ?? res?.images?.[0]?.url;
-    if (!imageUrl) throw new Error(`${modelId}: no image in response`);
-    return { modelId, imageUrl, latencyMs: Date.now() - startedAt, costUsd };
+    if (!imageUrl) throw new Error(`${runtimeModelId}: no image in response`);
+    return { modelId: runtimeModelId, imageUrl, latencyMs: Date.now() - startedAt, costUsd };
   } catch (e: unknown) {
-    const detail = (e as { body?: { detail?: string } })?.body?.detail;
-    if (typeof detail === "string" && detail.length > 0) throw new Error(detail);
-    if (e instanceof Error) throw e;
+    if (e instanceof Error) {
+      // Extract fal ValidationError body.detail (string or Pydantic array of field errors)
+      const detail = (e as { body?: { detail?: unknown } }).body?.detail;
+      if (typeof detail === "string" && detail.length > 0) throw new Error(`${modelId}: ${detail}`);
+      if (Array.isArray(detail) && detail.length > 0) {
+        const msgs = (detail as { msg?: string }[]).map((d) => d.msg ?? "").filter(Boolean);
+        if (msgs.length > 0) throw new Error(`${modelId}: ${msgs.join("; ")}`);
+      }
+      throw e;
+    }
     throw new Error(`${modelId}: request failed`);
   }
 }

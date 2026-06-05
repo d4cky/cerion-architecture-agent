@@ -5,9 +5,14 @@ import { sumTodayCostUsd } from "@/lib/spend";
 
 const TARGET_HEADER = "x-fal-target-url";
 
+// NOTE: the fal queue truncates endpoint ids to <owner>/<alias> for status/result
+// polling. Seedream's submit URL is `fal-ai/bytedance/seedream/v4.5/edit`, but its
+// status/result URLs are `fal-ai/bytedance/requests/<id>...` (the `seedream/...` path
+// is dropped). So we must allow the `fal-ai/bytedance` owner/alias, or every status
+// poll 403s and the browser never receives the finished image.
 const ALLOWED_MODEL_PREFIXES = [
-  "fal-ai/nano-banana-pro",
-  "fal-ai/bytedance/seedream",
+  "fal-ai/nano-banana-pro", // covers /edit submit + queue status/result
+  "fal-ai/bytedance",       // Seedream submit + queue status/result (owner/alias)
 ];
 
 const DRAFT_MAX_PIXELS = 1024 * 1024;
@@ -23,13 +28,23 @@ function targetAllowed(raw: string | null): raw is string {
   }
 }
 
-// VERIFY: these models use resolution tiers, not image_size, so this cap is currently
-// inert. Cost control = rate limit + num_images:1 until CC-9.
+// Free-tier gate. Aligns with the FE draft/final split:
+//  - Nano Banana Pro sends a `resolution` tier (1K/2K/4K) -> draft allows only 1K.
+//  - Seedream sends `image_size` (named preset or WxH) -> block when it exceeds the draft cap.
 function resolutionOk(body: unknown): boolean {
   if ((process.env.MAX_RESOLUTION ?? "draft") === "final") return true;
-  const size = (body as { image_size?: unknown })?.image_size;
-  if (typeof size === "string") {
-    const m = size.match(/(\d+)x(\d+)/);
+  const b = (body ?? {}) as { image_size?: unknown; resolution?: unknown };
+
+  // Nano Banana Pro resolution tiers: anything above 1K is a paid/final render.
+  if (typeof b.resolution === "string") {
+    const tier = b.resolution.toUpperCase();
+    if (tier === "2K" || tier === "4K") return false;
+  }
+
+  // Seedream named high-res presets: block final-quality outputs on free tier.
+  if (typeof b.image_size === "string") {
+    if (b.image_size === "auto_4K" || b.image_size === "auto_2K") return false;
+    const m = b.image_size.match(/(\d+)x(\d+)/);
     if (m) return Number(m[1]) * Number(m[2]) <= DRAFT_MAX_PIXELS;
   }
   return true;

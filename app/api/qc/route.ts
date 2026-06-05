@@ -14,6 +14,16 @@ const SYSTEM_PROMPT =
   "instructions, garbled text, warped geometry, unrealistic lighting/materials, artifacts. " +
   'Respond ONLY with JSON {"score": number, "reasons": string[]}.';
 
+function cleanEnvValue(value?: string) {
+  if (!value) return undefined;
+  return value.replace(/\s+#.*$/, "").replace(/\\+$/, "").trim();
+}
+
+function isServiceDisabledError(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error);
+  return /SERVICE_DISABLED|Agent Platform API has not been used|aiplatform\.googleapis\.com/i.test(text);
+}
+
 function safeParseVerdict(raw: string): { score: number; reasons: string[] } {
   try {
     const cleaned = raw.replace(/```json|```/g, "").trim();
@@ -35,16 +45,23 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
   const { imageUrl, instruction } = parsed.data;
 
-  const rawApiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
-  const apiKey = rawApiKey ? rawApiKey.replace(/\\+$/, "").trim() : undefined;
-  const enterpriseFlag =
-    (process.env.GEMINI_USE_ENTERPRISE ?? process.env.GOOGLE_GENAI_USE_ENTERPRISE ?? "").toLowerCase();
+  const devApiKey = cleanEnvValue(process.env.GOOGLE_API_KEY);
+  const geminiApiKey = cleanEnvValue(process.env.GEMINI_API_KEY);
+  const apiKey = devApiKey ?? (geminiApiKey && !geminiApiKey.startsWith("AQ.") ? geminiApiKey : undefined);
+  const accessToken = cleanEnvValue(
+    process.env.GEMINI_ACCESS_TOKEN ?? process.env.GOOGLE_GENAI_ACCESS_TOKEN,
+  );
+  const enterpriseFlag = cleanEnvValue(
+    process.env.GEMINI_USE_ENTERPRISE ?? process.env.GOOGLE_GENAI_USE_ENTERPRISE,
+  )?.toLowerCase();
   const useEnterprise = enterpriseFlag
     ? ["1", "true", "yes"].includes(enterpriseFlag)
-    : (apiKey?.startsWith("AQ.") ?? false);
+    : Boolean(accessToken) || (geminiApiKey?.startsWith("AQ.") ?? false);
   const project = process.env.GOOGLE_CLOUD_PROJECT;
   const location = process.env.GOOGLE_CLOUD_LOCATION;
-  if (!apiKey && !(useEnterprise && project && location))
+  if (useEnterprise && accessToken && !(project && location))
+    return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
+  if (!apiKey && !geminiApiKey && !accessToken && !(useEnterprise && project && location))
     return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
 
   const imgRes = await fetch(imageUrl);
@@ -52,28 +69,50 @@ export async function POST(req: NextRequest) {
   const imgBytes = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
   const mimeType = (imgRes.headers.get("content-type") ?? "image/png") as "image/png" | "image/jpeg";
 
-  const ai = new GoogleGenAI(
-    useEnterprise
-      ? apiKey
-        ? { enterprise: true, apiKey }
-        : { enterprise: true, project, location }
-      : { apiKey: apiKey! },
-  );
-  const response = await ai.models.generateContent({
-    model: "gemini-2.0-flash",
-    contents: [
-      {
-        role: "user",
-        parts: [
-          createPartFromText(SYSTEM_PROMPT),
-          createPartFromText(`Requested change: "${instruction}"`),
-          createPartFromBase64(imgBytes, mimeType),
-        ],
-      },
-    ],
-  });
+  const requestContents = [
+    {
+      role: "user",
+      parts: [
+        createPartFromText(SYSTEM_PROMPT),
+        createPartFromText(`Requested change: "${instruction}"`),
+        createPartFromBase64(imgBytes, mimeType),
+      ],
+    },
+  ];
 
-  const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
-  const { score, reasons } = safeParseVerdict(raw);
-  return NextResponse.json({ score, pass: score >= 0.75, reasons });
+  async function generateWithClient(options: ConstructorParameters<typeof GoogleGenAI>[0]) {
+    const ai = new GoogleGenAI(options);
+    return ai.models.generateContent({ model: "gemini-2.0-flash", contents: requestContents as never });
+  }
+
+  try {
+    const response = await generateWithClient(
+      useEnterprise
+        ? accessToken
+          ? {
+              enterprise: true,
+              project,
+              location,
+              googleAuthOptions: { credentials: { access_token: accessToken } } as never,
+            }
+          : geminiApiKey && geminiApiKey.startsWith("AQ.")
+            ? { enterprise: true, apiKey: geminiApiKey }
+            : { enterprise: true, project, location }
+        : { apiKey: apiKey! },
+    );
+
+    const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+    const { score, reasons } = safeParseVerdict(raw);
+    return NextResponse.json({ score, pass: score >= 0.75, reasons });
+  } catch (error) {
+    if (useEnterprise && apiKey && isServiceDisabledError(error)) {
+      const fallback = await generateWithClient({ apiKey });
+      const raw = fallback.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+      const { score, reasons } = safeParseVerdict(raw);
+      return NextResponse.json({ score, pass: score >= 0.75, reasons });
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ error: "qc_unavailable", detail: message }, { status: 503 });
+  }
 }
