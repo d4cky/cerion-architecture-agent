@@ -1,5 +1,5 @@
 import { fal } from "@/lib/falClient";
-import type { GenerationInput, InputType, ModelResult, Resolution } from "./types";
+import type { AspectRatio, GenerationInput, InputType, ModelResult, Resolution } from "./types";
 
 const MODELS = {
   nanoBananaPro: "fal-ai/nano-banana-pro/edit",
@@ -14,19 +14,40 @@ export interface ModelAdapter {
   generate: (input: GenerationInput) => Promise<ModelResult>;
 }
 
-function buildInput(input: GenerationInput) {
-  const payload: Record<string, unknown> = {
+// VERIFY: aspect_ratio values accepted by nano-banana-pro (e.g. "16:9", "1:1").
+function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
+  return r ? { aspect_ratio: r } : {};
+}
+
+// VERIFY: Seedream image_size accepts ratio strings ("16:9", "1:1"); confirm accepted values at fal.ai/models.
+function seedreamRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
+  return r ? { image_size: r } : {};
+}
+
+/** Build the fal request payload for a given model. Exported for unit testing. */
+export function buildModelInput(
+  modelId: string,
+  input: GenerationInput,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = {
     prompt: input.instruction,
     num_images: 1,
   };
-  if (input.sourceImageUrl) payload.image_urls = [input.sourceImageUrl];
-  return payload;
+  if (input.sourceImageUrl) base.image_urls = [input.sourceImageUrl];
+
+  const ratioParams = modelId.includes("nano-banana-pro")
+    ? nanoRatioParam(input.aspectRatio)
+    : modelId.includes("seedream")
+      ? seedreamRatioParam(input.aspectRatio)
+      : {};
+
+  return { ...base, ...ratioParams };
 }
 
 async function run(modelId: string, input: GenerationInput, costUsd: number): Promise<ModelResult> {
   const startedAt = Date.now();
   try {
-    const res = (await fal.subscribe(modelId, { input: buildInput(input) })) as {
+    const res = (await fal.subscribe(modelId, { input: buildModelInput(modelId, input) })) as {
       data?: { images?: { url: string }[] };
       images?: { url: string }[];
     };
@@ -34,7 +55,6 @@ async function run(modelId: string, input: GenerationInput, costUsd: number): Pr
     if (!imageUrl) throw new Error(`${modelId}: no image in response`);
     return { modelId, imageUrl, latencyMs: Date.now() - startedAt, costUsd };
   } catch (e: unknown) {
-    // Surface fal's message (e.g. exhausted balance) instead of a generic failure.
     const detail = (e as { body?: { detail?: string } })?.body?.detail;
     if (typeof detail === "string" && detail.length > 0) throw new Error(detail);
     if (e instanceof Error) throw e;

@@ -4,8 +4,8 @@ import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { findCachedVersion } from "@/lib/cache";
-import type { InputType, Mode, Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
+import type { AspectRatio, InputType, Mode, Resolution } from "@/lib/engine/types";
 
 export type LoopStatus = "idle" | "generating" | "done" | "error";
 export type LoopError =
@@ -43,6 +43,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       instruction: string;
       mode?: Mode;
       resolution?: Resolution;
+      aspectRatio?: AspectRatio;
+      models?: string[];
     }) => {
       setStatus("generating");
       setCandidates([]);
@@ -71,6 +73,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             mode: opts.mode ?? "cost",
             resolution: opts.resolution ?? "draft",
             sourceImageUrl: opts.sourceImageUrl,
+            aspectRatio: opts.aspectRatio,
+            models: opts.models,
           },
           {
             onCandidate: (r) =>

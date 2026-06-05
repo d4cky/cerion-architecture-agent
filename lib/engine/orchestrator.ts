@@ -19,6 +19,11 @@ export interface OrchestrateDeps {
 }
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
+  // Explicit model list overrides mode — use exactly those IDs (intersected with known adapters).
+  if (input.models && input.models.length > 0) {
+    const pinned = all.filter((a) => input.models!.includes(a.id));
+    return pinned.length > 0 ? pinned : all.slice(0, 1); // safety fallback
+  }
   const eligible = all.filter((a) => a.supports(input.inputType));
   if (input.mode === "cost")
     return [...eligible]
