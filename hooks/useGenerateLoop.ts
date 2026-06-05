@@ -28,6 +28,10 @@ export interface LiveCandidate {
   modelId: string;
   imageUrl: string;
   score?: number;
+  /** UI timing only: elapsed ms from pressing Generate until image landed. */
+  returnedAtMs?: number;
+  /** UI timing only: elapsed ms from pressing Generate until QC landed. */
+  gradedAtMs?: number;
 }
 
 export function useGenerateLoop(projectId: string, inputKind: InputType) {
@@ -65,6 +69,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       }
 
       try {
+        const startedAt = Date.now();
         const out = await orchestrate(
           {
             instruction: opts.instruction,
@@ -78,10 +83,21 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           },
           {
             onCandidate: (r) =>
-              setCandidates((prev) => [...prev, { modelId: r.modelId, imageUrl: r.imageUrl }]),
+              setCandidates((prev) => [
+                ...prev,
+                {
+                  modelId: r.modelId,
+                  imageUrl: r.imageUrl,
+                  returnedAtMs: Date.now() - startedAt,
+                },
+              ]),
             onGraded: (g) =>
               setCandidates((prev) =>
-                prev.map((c) => (c.modelId === g.modelId ? { ...c, score: g.qc.score } : c)),
+                prev.map((c) =>
+                  c.modelId === g.modelId
+                    ? { ...c, score: g.qc.score, gradedAtMs: Date.now() - startedAt }
+                    : c,
+                ),
               ),
           },
         );

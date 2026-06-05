@@ -4,8 +4,7 @@ import { use, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
-import { FeedbackComposer } from "@/components/canvas/FeedbackComposer";
-import { CandidateGrid } from "@/components/canvas/CandidateGrid";
+import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/canvas/GenerationStudioPanel";
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
@@ -38,13 +37,20 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     data?.project.input_kind ?? "photoreal_edit",
   );
 
-  async function runGenerate(instruction: string, resolution: "draft" | "final" = "draft") {
+  async function runGenerate(
+    instruction: string,
+    resolution: "draft" | "final" = "draft",
+    controls?: StudioGenerateOptions,
+  ) {
     lastInstructionRef.current = instruction;
     const result = await generate({
       parentVersionId: current?.id,
       sourceImageUrl: current?.signedUrl,
       instruction,
       resolution,
+      mode: controls?.mode,
+      aspectRatio: controls?.aspectRatio,
+      models: controls?.models,
     });
     if (result?.version?.id) {
       setCurrentId(result.version.id);
@@ -54,8 +60,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     return result;
   }
 
-  async function handleGenerate(instruction: string) {
-    await runGenerate(instruction, "draft");
+  async function handleGenerate(instruction: string, controls: StudioGenerateOptions) {
+    await runGenerate(instruction, "draft", controls);
   }
 
   async function handleApprove() {
@@ -124,8 +130,13 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
         <aside className="flex min-w-0 flex-col gap-5 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
           <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
-          <FeedbackComposer disabled={isGenerating} onSubmit={handleGenerate} />
-          <CandidateGrid candidates={candidates} isGenerating={isGenerating} />
+          <GenerationStudioPanel
+            disabled={isGenerating}
+            inputKind={data.project.input_kind}
+            candidates={candidates}
+            status={status}
+            onSubmit={handleGenerate}
+          />
         </aside>
       </div>
     </main>
