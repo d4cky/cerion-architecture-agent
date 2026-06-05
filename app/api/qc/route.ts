@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI, createPartFromBase64, createPartFromText } from "@google/genai";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,9 +9,9 @@ const bodySchema = z.object({
 });
 
 const SYSTEM_PROMPT =
-  'You are a strict QC reviewer for architectural render edits. Compare the image to the requested change. ' +
-  'Score 0..1 for how well it satisfies the request. Penalize ignored instructions, garbled text, ' +
-  'warped geometry, unrealistic lighting/materials, artifacts. ' +
+  "You are a strict QC reviewer for architectural render edits. Compare the image to the " +
+  "requested change. Score 0..1 for how well it satisfies the request. Penalize ignored " +
+  "instructions, garbled text, warped geometry, unrealistic lighting/materials, artifacts. " +
   'Respond ONLY with JSON {"score": number, "reasons": string[]}.';
 
 function safeParseVerdict(raw: string): { score: number; reasons: string[] } {
@@ -38,22 +38,27 @@ export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
 
-  // Fetch image bytes and pass inline — signed Supabase URLs aren't accessible to Google.
   const imgRes = await fetch(imageUrl);
   if (!imgRes.ok) return NextResponse.json({ error: "image_fetch_failed" }, { status: 502 });
   const imgBytes = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
   const mimeType = (imgRes.headers.get("content-type") ?? "image/png") as "image/png" | "image/jpeg";
 
-  const genai = new GoogleGenerativeAI(apiKey);
-  const model = genai.getGenerativeModel({ model: "gemini-1.5-flash" });
+  const ai = new GoogleGenAI({ apiKey });
+  const response = await ai.models.generateContent({
+    model: "gemini-2.0-flash",
+    contents: [
+      {
+        role: "user",
+        parts: [
+          createPartFromText(SYSTEM_PROMPT),
+          createPartFromText(`Requested change: "${instruction}"`),
+          createPartFromBase64(imgBytes, mimeType),
+        ],
+      },
+    ],
+  });
 
-  const result = await model.generateContent([
-    { text: SYSTEM_PROMPT },
-    { text: `Requested change: "${instruction}"` },
-    { inlineData: { mimeType, data: imgBytes } },
-  ]);
-
-  const raw = result.response.text();
+  const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
   const { score, reasons } = safeParseVerdict(raw);
   return NextResponse.json({ score, pass: score >= 0.75, reasons });
 }
