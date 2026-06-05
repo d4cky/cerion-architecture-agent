@@ -24,7 +24,7 @@ const SEEDREAM_SIZE: Record<AspectRatio, string> = {
   "16:9": "landscape_16_9",
   "4:3":  "landscape_4_3",
   "3:2":  "landscape_4_3",
-  "9:16": "portrait_9_16",
+  "9:16": "portrait_16_9",
 };
 
 function seedreamRatioParam(r: AspectRatio | undefined): Record<string, unknown> {

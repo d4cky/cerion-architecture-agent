@@ -107,7 +107,7 @@ describe("buildModelInput — aspect ratio params", () => {
       ["16:9", "landscape_16_9"],
       ["4:3",  "landscape_4_3"],
       ["3:2",  "landscape_4_3"],
-      ["9:16", "portrait_9_16"],
+      ["9:16", "portrait_16_9"],
     ];
     for (const [ratio, expected] of cases) {
       const p = buildModelInput(seedreamId, {

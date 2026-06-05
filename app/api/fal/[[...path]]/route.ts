@@ -41,8 +41,8 @@ async function handler(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  // 2. rate limit
-  if (!checkRateLimit(user.id))
+  // 2. rate limit — only gate new submissions (POST/PUT), not status polls (GET)
+  if (req.method !== "GET" && !checkRateLimit(user.id))
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
 
   // 3. allowlist the fal target
