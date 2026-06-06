@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
+import { ALLOWED_MODEL_PREFIXES } from "@/lib/fal/proxyAllowlist";
 
 // Trivial keep-alive endpoint hit by the Vercel daily cron.
-// Prevents Supabase free-tier projects from pausing after 7 days of inactivity.
+// Also exposes build + allowlist info so you can confirm production matches main.
 export async function GET() {
-  return NextResponse.json({ ok: true, ts: Date.now() });
+  return NextResponse.json({
+    ok: true,
+    ts: Date.now(),
+    sha: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
+    models: [...ALLOWED_MODEL_PREFIXES],
+  });
 }

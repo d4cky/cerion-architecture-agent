@@ -9,6 +9,7 @@ import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
+import { BUILD_SHA_SHORT } from "@/lib/buildInfo";
 import type { Project, RenderVersion } from "@/lib/db/types";
 
 async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[] }> {
@@ -186,6 +187,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             </span>
             <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 font-medium text-neutral-700">
               Duc Studio
+            </span>
+            <span
+              className="hidden rounded-full border border-neutral-100 bg-neutral-50 px-2 py-1 font-mono text-[10px] text-neutral-400 lg:inline"
+              title={`Build ${BUILD_SHA_SHORT}`}
+            >
+              {BUILD_SHA_SHORT}
             </span>
           </div>
         </div>

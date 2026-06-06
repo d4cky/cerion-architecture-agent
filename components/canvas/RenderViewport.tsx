@@ -12,6 +12,7 @@ function shortModelName(id: string | null | undefined): string {
   if (!id) return "";
   if (id.includes("seedream")) return "Seedream 4.5";
   if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
+  if (id.includes("ideogram")) return "Ideogram v2";
   return id.split("/").pop() ?? id;
 }
 
