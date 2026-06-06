@@ -153,7 +153,7 @@ export const nanoBananaPro: ModelAdapter = {
 
 export const seedream45: ModelAdapter = {
   id: MODELS.seedream45,
-  supports: (t) => t !== "text_in_image",
+  supports: (t) => t !== "text_to_image",
   estimateCostUsd: () => 0.03,
   generate: (i, onProgress) => run(MODELS.seedream45, i, 0.03, onProgress),
 };

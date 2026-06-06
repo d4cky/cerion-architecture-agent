@@ -70,6 +70,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       generatorId?: string;
       batchId?: string;
       generatorLabel?: string;
+      /** Explicit source override. When omitted, derived from batchId (board/compare/revise). */
+      source?: "revise" | "board" | "compare" | "final";
     }) => {
       setStatus("generating");
       if (opts.generatorId) {
@@ -198,7 +200,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           type SaveOutcome = SaveOk | SaveErr;
 
           const runBatchId = opts.batchId ?? crypto.randomUUID();
-          const runSource  = opts.batchId ? "board" : "compare";
+          const runSource  = opts.source ?? (opts.batchId ? "board" : "compare");
 
           const outcomes = await Promise.all<SaveOutcome>(
             out.candidates.map(async (candidate): Promise<SaveOutcome> => {
@@ -278,7 +280,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             seedreamSize: opts.seedreamSize,
             batchId: opts.batchId,
             generatorLabel: opts.generatorLabel,
-            source: opts.batchId ? "board" : "revise",
+            source: opts.source ?? (opts.batchId ? "board" : "revise"),
           }),
         });
 

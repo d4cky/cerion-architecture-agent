@@ -29,7 +29,8 @@ export interface RenderVersion {
   // Board mode / compare mode fields
   batch_id: string | null;
   generator_label: string | null;
-  source: "revise" | "board" | "compare";
+  source: "revise" | "board" | "compare" | "final";
   is_winner: boolean;
+  title: string | null;
   signedUrl?: string; // attached at read time
 }

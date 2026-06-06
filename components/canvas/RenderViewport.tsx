@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 
 const MIN_SCALE = 1;
-const MAX_SCALE = 3;
+const MAX_SCALE = 4;
 const STEP = 0.25;
 
 function shortModelName(id: string | null | undefined): string {
@@ -15,21 +15,16 @@ function shortModelName(id: string | null | undefined): string {
   return id.split("/").pop() ?? id;
 }
 
-// Small status pill colors keyed off the version status.
 function statusStyle(status: RenderVersion["status"]): string {
   switch (status) {
-    case "approved":
-      return "bg-emerald-100 text-emerald-700";
-    case "failed":
-      return "bg-red-100 text-red-700";
-    case "generating":
-      return "bg-blue-100 text-blue-700";
-    default:
-      return "bg-neutral-100 text-neutral-600";
+    case "approved":  return "bg-emerald-100 text-emerald-700";
+    case "failed":    return "bg-red-100 text-red-700";
+    case "generating":return "bg-blue-100 text-blue-700";
+    default:          return "bg-neutral-100 text-neutral-600";
   }
 }
 
-// Main render preview — pinch/zoom on touch, +/- zoom on desktop, metadata strip below.
+// Main render preview — pinch/wheel/drag zoom+pan, metadata strip below.
 export function RenderViewport({
   current,
   status,
@@ -41,86 +36,177 @@ export function RenderViewport({
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
-  const [scale, setScale] = useState(1);
-  // Shimmer during version switch (normal loading transition).
-  const [imgLoading, setImgLoading] = useState(false);
-  // True after onError fires; suppresses the native broken-image icon and shows "Refreshing…".
+
+  // Zoom + pan
+  const [scale, setScale]     = useState(1);
+  const [offset, setOffset]   = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
+  // Image load states (error recovery + loading shimmer)
+  const [imgLoading, setImgLoading]     = useState(false);
   const [imgLoadError, setImgLoadError] = useState(false);
-  const pinchRef = useRef<{ dist: number; startScale: number } | null>(null);
-  // Guard so we only call onImageError once per URL — prevents re-sign loops.
-  const hasTriedRefresh = useRef(false);
-  // Skip the loading shimmer on the very first render (image already present from initial load).
+  const [naturalSize, setNaturalSize]   = useState<{ w: number; h: number } | null>(null);
+
+  const pinchRef       = useRef<{ dist: number; startScale: number } | null>(null);
+  const dragRef        = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const singleTouchRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const hasTriedRefresh      = useRef(false);
   const isFirstVersionRender = useRef(true);
 
   const clamp = (n: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
 
-  // When the selected version (or its URL after a re-sign) changes, enter loading state.
+  // Derived state: reset zoom/pan when the selected version changes (during render avoids set-state-in-effect).
+  const [prevVersionId, setPrevVersionId] = useState<string | undefined>(current?.id);
+  if (current?.id !== prevVersionId) {
+    setPrevVersionId(current?.id);
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+    setNaturalSize(null);
+  }
+
+  // Ref mutation on version change (not allowed during render, must be in an effect).
+  useLayoutEffect(() => { dragRef.current = null; }, [current?.id]);
+
+  // Show loading shimmer when version or signed URL changes (handles re-sign case).
   useEffect(() => {
     if (!current?.signedUrl) return;
-    if (isFirstVersionRender.current) {
-      isFirstVersionRender.current = false;
-      return;
-    }
+    if (isFirstVersionRender.current) { isFirstVersionRender.current = false; return; }
     setImgLoading(true);
     setImgLoadError(false);
     hasTriedRefresh.current = false;
   }, [current?.id, current?.signedUrl]);
 
-  const handleImgLoad = useCallback(() => setImgLoading(false), []);
-
+  const handleImgLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    setImgLoading(false);
+    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+    if (w && h) setNaturalSize({ w, h });
+  }, []);
   const handleImgError = useCallback(() => {
     setImgLoading(false);
     setImgLoadError(true);
-    // Re-sign once: ask the parent to invalidate the project query so all signedUrls
-    // are refreshed. The useEffect above picks up the new signedUrl and resets the error.
     if (!hasTriedRefresh.current) {
       hasTriedRefresh.current = true;
       onImageError?.();
     }
   }, [onImageError]);
 
+  // ── Pointer drag (setPointerCapture = smooth even when cursor leaves element) ──
+  // Read offset via ref so the callback stays stable (no offset in deps).
+  const offsetRef = useRef({ x: 0, y: 0 });
+  useLayoutEffect(() => { offsetRef.current = offset; }, [offset]);
+
+  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse") return; // touch handled by onTouchStart
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offsetRef.current.x, oy: offsetRef.current.y };
+    setIsDragging(true);
+  }, []);
+
+  const onPointerMove = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse" || !dragRef.current) return;
+    setOffset({
+      x: dragRef.current.ox + e.clientX - dragRef.current.sx,
+      y: dragRef.current.oy + e.clientY - dragRef.current.sy,
+    });
+  }, []);
+
+  const onPointerUp = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    dragRef.current = null;
+    setIsDragging(false);
+  }, []);
+
+  // ── Scroll-to-zoom (cursor-aware) ─────────────────────────────────────────
+  const onWheel = useCallback((e: React.WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    // Extract from the event NOW — e.currentTarget becomes null inside the setScale updater.
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = e.clientX - rect.left - rect.width  / 2;
+    const cy = e.clientY - rect.top  - rect.height / 2;
+    setScale((s) => {
+      const next = clamp(s * factor);
+      setOffset((prev) => ({
+        x: prev.x * (next / s) + cx * (1 - next / s),
+        y: prev.y * (next / s) + cy * (1 - next / s),
+      }));
+      return next;
+    });
+  }, []);
+
+  // ── Double-click to toggle 2× zoom ────────────────────────────────────────
+  const onDoubleClick = useCallback(() => {
+    if (scale > 1) { setScale(1); setOffset({ x: 0, y: 0 }); }
+    else           { setScale(2); }
+  }, [scale]);
+
+  // ── Touch: pinch-zoom + single-finger pan when zoomed ─────────────────────
   const onTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       pinchRef.current = { dist: Math.hypot(dx, dy), startScale: scale };
+      singleTouchRef.current = null;
+    } else if (e.touches.length === 1 && scale > 1) {
+      singleTouchRef.current = {
+        sx: e.touches[0].clientX, sy: e.touches[0].clientY, ox: offset.x, oy: offset.y,
+      };
+      pinchRef.current = null;
     }
-  }, [scale]);
+  }, [scale, offset]);
 
   const onTouchMove = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length !== 2 || !pinchRef.current) return;
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    const dist = Math.hypot(dx, dy);
-    const ratio = dist / pinchRef.current.dist;
-    setScale(clamp(pinchRef.current.startScale * ratio));
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      setScale(clamp(pinchRef.current.startScale * (Math.hypot(dx, dy) / pinchRef.current.dist)));
+    } else if (e.touches.length === 1 && singleTouchRef.current) {
+      setOffset({
+        x: singleTouchRef.current.ox + e.touches[0].clientX - singleTouchRef.current.sx,
+        y: singleTouchRef.current.oy + e.touches[0].clientY - singleTouchRef.current.sy,
+      });
+    }
   }, []);
 
   const onTouchEnd = useCallback(() => {
     pinchRef.current = null;
-    if (scale < 1.05) setScale(1);
+    singleTouchRef.current = null;
+    if (scale < 1.05) { setScale(1); setOffset({ x: 0, y: 0 }); }
   }, [scale]);
 
-  // Metadata read straight off the current version (no extra fetch).
   const displayModel = shortModelName(current?.model_used);
   const score = current?.qc_score;
 
-  // Shimmer overlay is shown for: generation in progress, normal loading transition, or error recovery.
-  const showOverlay = isGenerating || imgLoading || imgLoadError;
-  // Label only for states where the user needs feedback — not for silent loading transitions.
-  const overlayLabel = isGenerating
-    ? { text: "Generating your revision…", sub: "~10–15s" }
-    : imgLoadError
-    ? { text: "Refreshing image…", sub: null }
-    : null;
+  const showOverlay  = isGenerating || imgLoading || imgLoadError;
+  const overlayLabel = isGenerating  ? { text: "Generating your revision…", sub: "~10–15s" }
+                     : imgLoadError  ? { text: "Refreshing image…", sub: null }
+                     : null;
+
+  const imgCls = `h-full w-full object-contain transition-opacity duration-200 ${
+    imgLoadError ? "opacity-0" : isGenerating ? "opacity-75" : "opacity-100"
+  }`;
+  const containerCursor = isDragging ? "cursor-grabbing" : "cursor-grab";
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 shadow-sm">
+      <div
+        className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 shadow-sm ${hasImage ? "bg-black" : "bg-neutral-100"}`}
+        style={naturalSize
+          ? { aspectRatio: `${naturalSize.w} / ${naturalSize.h}`, maxHeight: "75vh" }
+          : { minHeight: "16rem" }}
+      >
+
         {hasImage ? (
           <div
-            className="flex h-full w-full items-center justify-center overflow-hidden"
-            style={{ touchAction: "pan-y pinch-zoom" }}
+            className={`flex h-full w-full select-none items-center justify-center overflow-hidden ${containerCursor}`}
+            style={{ touchAction: scale > 1 ? "none" : "pan-y" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onWheel={onWheel}
+            onDoubleClick={onDoubleClick}
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
@@ -129,10 +215,11 @@ export function RenderViewport({
             <img
               src={current.signedUrl}
               alt="current render"
-              className={`max-h-full max-w-full object-contain transition-opacity duration-200 ${
-                imgLoadError ? "opacity-0" : isGenerating ? "opacity-75" : "opacity-100"
-              }`}
-              style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
+              className={imgCls}
+              style={{
+                transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+                transformOrigin: "center center",
+              }}
               draggable={false}
               onLoad={handleImgLoad}
               onError={handleImgError}
@@ -140,9 +227,7 @@ export function RenderViewport({
           </div>
         ) : (
           <div className="flex max-w-xs flex-col items-center gap-2 px-6 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-200/80 text-lg text-neutral-400">
-              ◻
-            </div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-neutral-200/80 text-lg text-neutral-400">◻</div>
             <p className="text-sm font-medium text-neutral-600">No render yet</p>
             <p className="text-xs leading-relaxed text-neutral-500">
               Describe a change below and hit Generate — your first version will appear here.
@@ -150,6 +235,7 @@ export function RenderViewport({
           </div>
         )}
 
+        {/* Shimmer overlay: generating / loading transition / error recovery */}
         {showOverlay && (
           <div className="pointer-events-none absolute inset-0 rounded-xl" aria-hidden>
             <div className="absolute inset-0 bg-white/25" />
@@ -158,58 +244,43 @@ export function RenderViewport({
               <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
                 <p className="text-sm font-medium text-neutral-700">
                   {overlayLabel.text}
-                  {overlayLabel.sub && (
-                    <span className="font-normal text-neutral-500"> {overlayLabel.sub}</span>
-                  )}
+                  {overlayLabel.sub && <span className="font-normal text-neutral-500"> {overlayLabel.sub}</span>}
                 </p>
               </div>
             )}
           </div>
         )}
 
-        {/* Zoom controls (work with mouse + touch) */}
+        {/* Zoom / pan controls */}
         {hasImage && !isGenerating && !imgLoadError && (
           <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 p-1 text-white backdrop-blur-sm">
-            <button
-              type="button"
-              aria-label="Zoom out"
-              onClick={() => setScale((s) => clamp(s - STEP))}
-              disabled={scale <= MIN_SCALE}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30"
-            >
-              −
-            </button>
+            <button type="button" aria-label="Zoom out"
+              onClick={() => setScale((s) => clamp(s - STEP))} disabled={scale <= MIN_SCALE}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30">−</button>
             <span className="w-9 text-center text-[11px] tabular-nums">{Math.round(scale * 100)}%</span>
-            <button
-              type="button"
-              aria-label="Zoom in"
-              onClick={() => setScale((s) => clamp(s + STEP))}
-              disabled={scale >= MAX_SCALE}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30"
-            >
-              +
-            </button>
+            <button type="button" aria-label="Zoom in"
+              onClick={() => setScale((s) => clamp(s + STEP))} disabled={scale >= MAX_SCALE}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-base leading-none transition-colors hover:bg-white/15 disabled:opacity-30">+</button>
             {scale > 1 && (
-              <button
-                type="button"
-                onClick={() => setScale(1)}
-                className="ml-0.5 rounded-full px-2 text-[11px] transition-colors hover:bg-white/15"
-              >
-                Fit
-              </button>
+              <button type="button" onClick={() => { setScale(1); setOffset({ x: 0, y: 0 }); }}
+                className="ml-0.5 rounded-full px-2 text-[11px] transition-colors hover:bg-white/15">Fit</button>
             )}
-            <a
-              href={current.signedUrl}
-              download
-              className="ml-0.5 rounded-full px-2 py-1.5 text-[11px] transition-colors hover:bg-white/15"
-            >
-              Download
-            </a>
+            <a href={current.signedUrl} download
+              className="ml-0.5 rounded-full px-2 py-1.5 text-[11px] transition-colors hover:bg-white/15">Download</a>
+          </div>
+        )}
+
+        {/* Hint shown at 100% so user discovers double-click / scroll */}
+        {hasImage && scale === 1 && !isGenerating && !showOverlay && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center" aria-hidden>
+            <span className="rounded-full bg-black/30 px-2.5 py-0.5 text-[10px] text-white/70 backdrop-blur-sm">
+              scroll or double-click to zoom · drag to pan
+            </span>
           </div>
         )}
       </div>
 
-      {/* Metadata strip — only shown when a real version is loaded */}
+      {/* Metadata strip */}
       {hasImage && current && (
         <div className="flex flex-wrap items-center gap-2 px-0.5 text-[11px] text-neutral-500">
           <span className={`rounded-full px-2 py-0.5 font-medium capitalize ${statusStyle(current.status)}`}>
@@ -221,9 +292,10 @@ export function RenderViewport({
             </span>
           )}
           {current.source === "board" && (
-            <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-700">
-              ⊞ board
-            </span>
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-700">⊞ board</span>
+          )}
+          {current.source === "final" && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">⬆ final</span>
           )}
           {displayModel && (
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{displayModel}</span>
@@ -234,7 +306,9 @@ export function RenderViewport({
           {typeof score === "number" && (
             <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">
               QC
-              <span className={score >= 0.75 ? "text-emerald-600" : score > 0 ? "text-amber-600" : "text-neutral-400"}>{score.toFixed(2)}</span>
+              <span className={score >= 0.75 ? "text-emerald-600" : score > 0 ? "text-amber-600" : "text-neutral-400"}>
+                {score.toFixed(2)}
+              </span>
             </span>
           )}
         </div>

@@ -21,6 +21,7 @@ function makeVersion(overrides: Partial<RenderVersion>): RenderVersion {
     generator_label: null,
     source: "revise" as const,
     is_winner: true,
+    title: null,
     signedUrl: "https://signed.example.com/img.png",
     ...overrides,
   };

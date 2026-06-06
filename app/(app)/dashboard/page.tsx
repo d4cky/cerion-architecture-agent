@@ -175,37 +175,43 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
   async function handleSubmit() {
     const file = fileRef.current?.files?.[0];
-    if (!title.trim() || !file) {
-      setFormError("Add a title and choose an image to continue.");
+    const needsImage = inputKind !== "text_to_image";
+    if (!title.trim() || (needsImage && !file)) {
+      setFormError(needsImage ? "Add a title and choose a source image to continue." : "Add a title to continue.");
       return;
     }
     setFormError(null);
 
     try {
-      setStep("uploading");
-      setFailedStep("sign");
+      let sourcePath: string | undefined;
 
-      const signRes = await fetch("/api/uploads/sign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name }),
-      });
-      if (!signRes.ok) throw new Error("Failed to get upload URL");
-      const { path, token } = (await signRes.json()) as { path: string; token: string };
+      if (file) {
+        setStep("uploading");
+        setFailedStep("sign");
 
-      setFailedStep("upload");
-      const supabase = createClient();
-      const { error: uploadErr } = await supabase.storage
-        .from(RENDERS_BUCKET)
-        .uploadToSignedUrl(path, token, file, { contentType: file.type });
-      if (uploadErr) throw new Error(uploadErr.message);
+        const signRes = await fetch("/api/uploads/sign", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: file.name }),
+        });
+        if (!signRes.ok) throw new Error("Failed to get upload URL");
+        const { path, token } = (await signRes.json()) as { path: string; token: string };
+
+        setFailedStep("upload");
+        const supabase = createClient();
+        const { error: uploadErr } = await supabase.storage
+          .from(RENDERS_BUCKET)
+          .uploadToSignedUrl(path, token, file, { contentType: file.type });
+        if (uploadErr) throw new Error(uploadErr.message);
+        sourcePath = path;
+      }
 
       setStep("creating");
       setFailedStep("create");
       const createRes = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), inputKind, sourcePath: path }),
+        body: JSON.stringify({ title: title.trim(), inputKind, sourcePath }),
       });
       if (!createRes.ok) throw new Error("Failed to create project");
       const { project } = (await createRes.json()) as { project: { id: string } };
@@ -239,12 +245,14 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         >
           <option value="photoreal_edit">Photoreal edit</option>
           <option value="lineart_render">Lineart render</option>
-          <option value="text_in_image">Text in image</option>
+          <option value="text_to_image">Text to image</option>
         </select>
-        <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
-          <span className="text-xs font-medium text-neutral-500">Source image</span>
-          <input ref={fileRef} type="file" accept="image/*" disabled={busy} className="text-sm" />
-        </label>
+        {inputKind !== "text_to_image" && (
+          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
+            <span className="text-xs font-medium text-neutral-500">Source image</span>
+            <input ref={fileRef} type="file" accept="image/*" disabled={busy} className="text-sm" />
+          </label>
+        )}
         {formError && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{formError}</p>
         )}

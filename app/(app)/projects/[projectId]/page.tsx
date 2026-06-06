@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
@@ -42,6 +42,25 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const generatedVersions = versions.filter((v) => !isBaseVersion(v));
   const current = versions.find((v) => v.id === currentId) ?? versions[versions.length - 1];
 
+  // Lazily fetch + cache AI-generated title for each generated version.
+  useEffect(() => {
+    if (!current || isBaseVersion(current) || current.title) return;
+    void fetch(`/api/versions/${current.id}/title`, { method: "POST" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { title: string | null } | null) => {
+        const title = data?.title ?? null;
+        if (!title) return;
+        queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(
+          ["project", projectId],
+          (old) => {
+            if (!old) return old;
+            return { ...old, versions: old.versions.map((v) => v.id === current.id ? { ...v, title } : v) };
+          },
+        );
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id]);
+
   const { generate, status, candidates, error, removeCandidate } = useGenerateLoop(
     projectId,
     data?.project.input_kind ?? "photoreal_edit",
@@ -51,7 +70,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     instruction: string,
     resolution: "draft" | "final" = "draft",
     controls?: StudioGenerateOptions,
-    overrides?: { parentVersionId?: string; sourceImageUrl?: string },
+    overrides?: { parentVersionId?: string; sourceImageUrl?: string; source?: "revise" | "board" | "compare" | "final" },
   ) {
     lastInstructionRef.current = instruction;
     lastControlsRef.current = controls;
@@ -69,6 +88,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
       generatorLabel: controls?.generatorLabel,
+      source: overrides?.source,
     });
     // Board runs (generatorId set) keep their parent stable — don't advance the viewport
     // or the version tree anchor while Generate All is running multiple cards.
@@ -97,27 +117,28 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   }
 
   async function handleRenderFinal() {
-    if (!current) return;
+    if (!current || !current.feedback_text) return;
     const modelId = current.model_used ?? undefined;
-    // Re-run from the same source and parent the draft used — final is a sibling of the draft,
-    // not a child of it. Using the draft itself as source causes generational artifact stacking.
-    const parentVersion = versions.find((v) => v.id === current.parent_id);
-    // Reproduce the original framing at max resolution.
+    // Generate from the same source image the draft used — avoids generational artifact stacking
+    // that occurs when using the draft output as input. The final appears as a child of the draft
+    // in the version tree (parentVersionId = current.id) so the hierarchy makes sense to the user.
+    const draftParent = versions.find((v) => v.id === current.parent_id);
+    const sourceImageUrl = draftParent?.signedUrl ?? current.signedUrl;
     // Seedream named presets are already full-res; only upgrade auto_2K → auto_4K.
     const storedSize = current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null;
     const finalSeedreamSize = storedSize === "auto_2K" ? "auto_4K" : (storedSize ?? "auto_4K");
     await runGenerate(
-      current.feedback_text ?? "render at final quality",
+      current.feedback_text,
       "final",
       {
-        mode: "cost",
         models: modelId ? [modelId] : undefined,
         aspectRatio: (current.aspect_ratio as import("@/lib/engine/types").AspectRatio | null) ?? undefined,
         seedreamSize: modelId?.includes("seedream") ? finalSeedreamSize : undefined,
       },
       {
-        parentVersionId: current.parent_id ?? current.id,
-        sourceImageUrl: parentVersion?.signedUrl ?? current.signedUrl,
+        parentVersionId: current.id,  // final is a child of the draft, not a sibling
+        sourceImageUrl,
+        source: "final",
       },
     );
   }
@@ -132,6 +153,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const canRenderFinal =
     !!current &&
     !isBaseVersion(current) &&
+    !!current.feedback_text &&
+    current.source !== "final" &&
     current.resolution !== "final" &&
     !isGenerating;
   const isApproved = current?.status === "approved";
@@ -174,7 +197,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             <div className="mb-4 flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-400">Image viewer</p>
-                <h1 className="text-lg font-semibold tracking-tight text-neutral-950">{data.project.title}</h1>
+                <h1 className="text-lg font-semibold tracking-tight text-neutral-950">
+                  {(current && !isBaseVersion(current) ? current.title : null) ?? data.project.title}
+                </h1>
               </div>
               <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium capitalize text-neutral-600">
                 {current?.resolution ?? "draft"}

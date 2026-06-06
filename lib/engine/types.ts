@@ -1,5 +1,5 @@
 export type Mode = "quality" | "latency" | "cost";
-export type InputType = "photoreal_edit" | "lineart_render" | "text_in_image";
+export type InputType = "photoreal_edit" | "lineart_render" | "text_to_image";
 export type Resolution = "draft" | "final";
 
 /** Nano Banana Pro `aspect_ratio` — all accepted values per fal.ai schema. */

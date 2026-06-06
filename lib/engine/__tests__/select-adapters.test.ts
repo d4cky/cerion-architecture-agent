@@ -21,17 +21,17 @@ function countingAdapter(id: string, supportsType: (t: string) => boolean, cost 
 }
 
 const allTypes = () => true;
-const notTextInImage = (t: string) => t !== "text_in_image";
-const textAndPhotoreal = (t: string) => t === "text_in_image" || t === "photoreal_edit";
+const notTextInImage = (t: string) => t !== "text_to_image";
+const textAndPhotoreal = (t: string) => t === "text_to_image" || t === "photoreal_edit";
 
 describe("selectAdapters eligibility", () => {
-  it("text_in_image excludes adapters that don't support it (seedream)", async () => {
+  it("text_to_image excludes adapters that don't support it (seedream)", async () => {
     const nano = countingAdapter("nano", allTypes);
     const gpt = countingAdapter("gpt", textAndPhotoreal);
     const seedream = countingAdapter("seedream", notTextInImage);
 
     await orchestrate(
-      { instruction: "add text", inputType: "text_in_image", mode: "quality", resolution: "draft" },
+      { instruction: "add text", inputType: "text_to_image", mode: "quality", resolution: "draft" },
       {},
       { adapters: [nano, gpt, seedream], grade: fakeGrade },
     );

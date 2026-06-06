@@ -38,21 +38,30 @@ function shortModelName(id: string | null): string {
   return id.split("/").pop() ?? id;
 }
 
-function versionLabel(v: RenderVersion, index: number) {
-  if (isBaseVersion(v)) return "Base image";
-  // Compare-run candidates: show model name so the cluster is scannable at a glance.
+function versionLabel(v: RenderVersion, index: number): string {
+  if (isBaseVersion(v)) return "Base";
+  if (v.source === "final") return `v${index} ⬆`;
   if (v.source === "compare") {
     const name = shortModelName(v.model_used);
     return v.is_winner ? `${name} ✓` : name;
   }
-  const short = v.feedback_text?.slice(0, 28);
-  return short ? `v${index} · ${short}${v.feedback_text!.length > 28 ? "…" : ""}` : `v${index}`;
+  return `v${index}`;
+}
+
+function formatDate(iso: string): string {
+  const d = new Date(iso);
+  return (
+    d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+    " · " +
+    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+  );
 }
 
 function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
   if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
   if (v.source === "compare") return "border-cyan-200 bg-cyan-50 text-neutral-800 hover:border-cyan-300";
   if (v.source === "board")   return "border-violet-200 bg-violet-50 text-neutral-800 hover:border-violet-300";
+  if (v.source === "final")   return "border-amber-200 bg-amber-50 text-neutral-800 hover:border-amber-300";
   return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400";
 }
 
@@ -69,38 +78,91 @@ function VersionChip({
   onSelect: (id: string) => void;
   compact?: boolean;
 }) {
-  const isCurrent = version.id === currentId;
+  const [showInfo, setShowInfo] = useState(false);
+  const isCurrent  = version.id === currentId;
   const isApproved = version.status === "approved";
-  const score = version.qc_score;
-  const isBase = isBaseVersion(version);
+  const score      = version.qc_score;
+  const isBase     = isBaseVersion(version);
+  const label      = versionLabel(version, index);
 
+  // Compact variant (mobile horizontal scroll): no 3-dot, just the chip.
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={() => onSelect(version.id)}
+        title={version.feedback_text ?? "original"}
+        className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] min-h-[44px] min-w-[4.5rem] ${sourceBorderCls(version, isCurrent)}`}
+      >
+        {isBase
+          ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+          : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              version.status === "approved" ? "bg-emerald-400" :
+              version.status === "failed"   ? "bg-red-400"     :
+              "bg-neutral-300"
+            }`} />
+        }
+        <span className="flex-1 truncate font-medium">{label}</span>
+        {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
+      </button>
+    );
+  }
+
+  // Desktop: chip + 3-dot detail button (shown on hover).
   return (
-    <button
-      type="button"
-      onClick={() => onSelect(version.id)}
-      title={version.feedback_text ?? "original"}
-      className={`group flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${
-        sourceBorderCls(version, isCurrent)
-      } ${compact ? "min-h-[44px] min-w-[4.5rem]" : "w-full"}`}
-    >
-      {/* Quality dot — base image is neutral; generated versions reflect QC. */}
-      {isBase ? (
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
-      ) : typeof score === "number" && (
-        <span
-          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-            score >= 0.75 ? "bg-emerald-400" : "bg-amber-400"
-          }`}
-        />
+    <div className="group">
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => onSelect(version.id)}
+          className={`flex flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${sourceBorderCls(version, isCurrent)}`}
+        >
+          {isBase
+            ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+            : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                version.status === "approved" ? "bg-emerald-400" :
+                version.status === "failed"   ? "bg-red-400"     :
+                "bg-neutral-300"
+              }`} />
+          }
+          <span className="flex-1 truncate font-medium">{label}</span>
+          {isBase     && <span className={isCurrent ? "text-sky-200"     : "text-sky-600"    }>source</span>}
+          {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
+        </button>
+
+        {/* 3-dot info button — visible on hover or when panel is open */}
+        {!isBase && (
+          <button
+            type="button"
+            onClick={() => setShowInfo((v) => !v)}
+            title="Version details"
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-600 ${
+              showInfo ? "bg-neutral-100 text-neutral-600" : "opacity-0 group-hover:opacity-100"
+            }`}
+          >
+            ···
+          </button>
+        )}
+      </div>
+
+      {/* Detail panel — expands inline below the chip */}
+      {showInfo && (
+        <div className="mb-1 mt-0.5 rounded-lg border border-neutral-100 bg-white px-3 py-2.5 text-[11px] shadow-sm">
+          <p className="mb-1.5 font-medium text-neutral-400">{formatDate(version.created_at)}</p>
+          {version.feedback_text ? (
+            <p className="break-words leading-relaxed text-neutral-700">{version.feedback_text}</p>
+          ) : (
+            <p className="italic text-neutral-400">No prompt</p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-neutral-400">
+            {version.model_used && <span>{shortModelName(version.model_used)}</span>}
+            {typeof score === "number" && <span>QC {score.toFixed(2)}</span>}
+            <span className="capitalize">{version.resolution}</span>
+            {version.source !== "revise" && <span className="capitalize">{version.source}</span>}
+          </div>
+        </div>
       )}
-      <span className="flex-1 truncate font-medium">{versionLabel(version, index)}</span>
-      {isBase && (
-        <span className={isCurrent ? "text-sky-200" : "text-sky-600"}>
-          source
-        </span>
-      )}
-      {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
-    </button>
+    </div>
   );
 }
 

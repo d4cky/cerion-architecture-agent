@@ -2,12 +2,13 @@ import { z } from "zod";
 
 export const modeSchema = z.enum(["quality", "latency", "cost"]);
 export const resolutionSchema = z.enum(["draft", "final"]);
-export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "text_in_image"]);
+export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "text_to_image"]);
 
 export const createProjectSchema = z.object({
   title: z.string().min(1),
   inputKind: inputKindSchema,
-  sourcePath: z.string().min(1),
+  // Optional for text_to_image — no source image is needed for pure text-to-image generation.
+  sourcePath: z.string().min(1).optional(),
 });
 
 // POST /api/versions: the browser already generated + QC'd; the server persists the
@@ -28,7 +29,7 @@ export const recordVersionSchema = z.object({
   // Board mode / compare mode
   batchId: z.string().uuid().optional(),
   generatorLabel: z.string().optional(),
-  source: z.enum(["revise", "board", "compare"]).default("revise"),
+  source: z.enum(["revise", "board", "compare", "final"]).default("revise"),
   isWinner: z.boolean().default(true),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;

@@ -14,16 +14,22 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
   const { title, inputKind, sourcePath } = parsed.data;
 
+  // text_to_image projects have no source image — sourcePath is null.
+  if (inputKind !== "text_to_image" && !sourcePath) {
+    return NextResponse.json({ error: "source_image_required" }, { status: 400 });
+  }
+
   const { data: project, error: pErr } = await supabase
     .from("projects")
-    .insert({ user_id: user.id, title, input_kind: inputKind, source_image_url: sourcePath })
+    .insert({ user_id: user.id, title, input_kind: inputKind, source_image_url: sourcePath ?? null })
     .select()
     .single();
   if (pErr) return NextResponse.json({ error: pErr.message }, { status: 500 });
 
+  // v0 is the base version — null image_url for text_to_image (nothing to show yet).
   const { data: v0, error: vErr } = await supabase
     .from("render_versions")
-    .insert({ project_id: project.id, image_url: sourcePath, status: "ready", resolution: "final" })
+    .insert({ project_id: project.id, image_url: sourcePath ?? null, status: "ready", resolution: "final" })
     .select()
     .single();
   if (vErr) return NextResponse.json({ error: vErr.message }, { status: 500 });

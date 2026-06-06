@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { LiveCandidate } from "@/hooks/useGenerateLoop";
 
 const SLOT_COUNT = 3;
@@ -89,13 +89,6 @@ function CandidateCard({
       )}
 
       <div className="absolute right-1.5 top-7 z-20 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-        <button
-          type="button"
-          onClick={() => onInspect(candidate)}
-          className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] text-white backdrop-blur-sm"
-        >
-          inspect
-        </button>
         <a
           href={candidate.imageUrl}
           download
@@ -107,10 +100,7 @@ function CandidateCard({
         {onDelete && (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(candidate.id);
-            }}
+            onClick={(e) => { e.stopPropagation(); onDelete(candidate.id); }}
             className="rounded-full bg-red-500/80 px-2 py-0.5 text-[10px] text-white backdrop-blur-sm"
           >
             delete
@@ -132,6 +122,9 @@ function CandidateCard({
   );
 }
 
+const INSPECTOR_MIN = 1;
+const INSPECTOR_MAX = 4;
+
 function CandidateInspector({
   candidate,
   onClose,
@@ -142,7 +135,92 @@ function CandidateInspector({
   onDelete?: (id: string) => void;
 }) {
   const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
+  const dragRef   = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const pinchRef  = useRef<{ dist: number; startScale: number } | null>(null);
+  const touchRef  = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
   const label = modelName(candidate.modelId);
+
+  const clampI = (n: number) => Math.min(INSPECTOR_MAX, Math.max(INSPECTOR_MIN, n));
+
+  const resetView = () => { setScale(1); setOffset({ x: 0, y: 0 }); };
+
+  const handleImgLoad = useCallback((e: React.SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+    if (w && h) setNaturalSize({ w, h });
+  }, []);
+
+  const offsetIRef = useRef({ x: 0, y: 0 });
+  useLayoutEffect(() => { offsetIRef.current = offset; }, [offset]);
+
+  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse") return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offsetIRef.current.x, oy: offsetIRef.current.y };
+    setIsDragging(true);
+  }, []);
+
+  const onPointerMove = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse" || !dragRef.current) return;
+    setOffset({ x: dragRef.current.ox + e.clientX - dragRef.current.sx, y: dragRef.current.oy + e.clientY - dragRef.current.sy });
+  }, []);
+
+  const onPointerUp = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType !== "mouse") return;
+    dragRef.current = null;
+    setIsDragging(false);
+  }, []);
+
+  const onWheel = useCallback((e: React.WheelEvent) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    // Extract synchronously — e.currentTarget is null inside the setScale updater.
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = e.clientX - rect.left - rect.width / 2;
+    const cy = e.clientY - rect.top - rect.height / 2;
+    setScale((s) => {
+      const next = clampI(s * factor);
+      setOffset((prev) => ({
+        x: prev.x * (next / s) + cx * (1 - next / s),
+        y: prev.y * (next / s) + cy * (1 - next / s),
+      }));
+      return next;
+    });
+  }, []);
+
+  const onDoubleClick = useCallback(() => {
+    if (scale > 1) resetView(); else setScale(2);
+  }, [scale]);
+
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchRef.current = { dist: Math.hypot(dx, dy), startScale: scale };
+      touchRef.current = null;
+    } else if (e.touches.length === 1 && scale > 1) {
+      touchRef.current = { sx: e.touches[0].clientX, sy: e.touches[0].clientY, ox: offset.x, oy: offset.y };
+      pinchRef.current = null;
+    }
+  }, [scale, offset]);
+
+  const onTouchMove = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      setScale(clampI(pinchRef.current.startScale * (Math.hypot(dx, dy) / pinchRef.current.dist)));
+    } else if (e.touches.length === 1 && touchRef.current) {
+      setOffset({ x: touchRef.current.ox + e.touches[0].clientX - touchRef.current.sx, y: touchRef.current.oy + e.touches[0].clientY - touchRef.current.sy });
+    }
+  }, []);
+
+  const onTouchEnd = useCallback(() => {
+    pinchRef.current = null; touchRef.current = null;
+    if (scale < 1.05) resetView();
+  }, [scale]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
@@ -183,40 +261,49 @@ function CandidateInspector({
           </div>
         </div>
 
-        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-black p-4">
+        <div
+          className={`relative flex select-none items-center justify-center overflow-hidden bg-black ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+          style={{
+            touchAction: scale > 1 ? "none" : "pan-y",
+            ...(naturalSize
+              ? { aspectRatio: `${naturalSize.w} / ${naturalSize.h}`, maxHeight: "72vh", width: "100%" }
+              : { minHeight: "300px", width: "100%" }),
+          }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onWheel={onWheel}
+          onDoubleClick={onDoubleClick}
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={candidate.imageUrl}
             alt={label}
-            className="max-h-[70vh] max-w-full object-contain transition-transform"
-            style={{ transform: `scale(${scale})` }}
+            className="h-full w-full object-contain"
+            style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transformOrigin: "center center" }}
             draggable={false}
+            onLoad={handleImgLoad}
           />
+          {scale === 1 && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center" aria-hidden>
+              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] text-white/50 backdrop-blur-sm">
+                scroll or double-click to zoom · drag to pan
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-center gap-2 border-t border-white/10 px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.max(0.5, s - 0.25))}
-            className="h-9 rounded-lg border border-white/10 px-3 text-sm hover:bg-white/10"
-          >
-            -
-          </button>
+          <button type="button" onClick={() => setScale((s) => clampI(s - 0.25))}
+            className="h-9 rounded-lg border border-white/10 px-3 text-sm hover:bg-white/10">−</button>
           <span className="w-16 text-center text-xs text-white/55">{Math.round(scale * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => setScale((s) => Math.min(3, s + 0.25))}
-            className="h-9 rounded-lg border border-white/10 px-3 text-sm hover:bg-white/10"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={() => setScale(1)}
-            className="h-9 rounded-lg border border-white/10 px-3 text-xs text-white/70 hover:bg-white/10"
-          >
-            Fit
-          </button>
+          <button type="button" onClick={() => setScale((s) => clampI(s + 0.25))}
+            className="h-9 rounded-lg border border-white/10 px-3 text-sm hover:bg-white/10">+</button>
+          <button type="button" onClick={resetView}
+            className="h-9 rounded-lg border border-white/10 px-3 text-xs text-white/70 hover:bg-white/10">Fit</button>
         </div>
       </div>
     </div>

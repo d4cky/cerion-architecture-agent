@@ -35,7 +35,7 @@ const SEEDREAM_SIZES: { value: SeedreamImageSize; label: string }[] = [
 ];
 
 export interface StudioGenerateOptions {
-  mode: Mode;
+  mode?: Mode;
   aspectRatio?: AspectRatio;
   seedreamSize?: SeedreamImageSize;
   models?: string[];
