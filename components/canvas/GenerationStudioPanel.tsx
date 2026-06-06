@@ -215,8 +215,8 @@ export function GenerationStudioPanel({
     try {
       const result = await onSubmit(prompt, {
         mode: generator.compareModels ? "quality" : "cost",
-        aspectRatio: isNano(generator.modelId) && !generator.compareModels ? generator.aspectRatio : undefined,
-        seedreamSize: (isSeedream(generator.modelId) || generator.compareModels) ? generator.seedreamSize : undefined,
+        aspectRatio: generator.aspectRatio,   // each adapter picks what it needs
+        seedreamSize: generator.seedreamSize,
         models: modelIds,
         generatorId: generator.id,
       });
@@ -250,8 +250,8 @@ export function GenerationStudioPanel({
           updateGenerator(g.id, { status: "running" });
           const result = await onSubmit(g.prompt.trim(), {
             mode: g.compareModels ? "quality" : "cost",
-            aspectRatio: isNano(g.modelId) && !g.compareModels ? g.aspectRatio : undefined,
-            seedreamSize: (isSeedream(g.modelId) || g.compareModels) ? g.seedreamSize : undefined,
+            aspectRatio: g.aspectRatio,   // each adapter picks what it needs
+            seedreamSize: g.seedreamSize,
             models: spec.modelIds,
             generatorId: g.id,
             batchId,

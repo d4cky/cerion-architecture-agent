@@ -51,13 +51,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     instruction: string,
     resolution: "draft" | "final" = "draft",
     controls?: StudioGenerateOptions,
+    overrides?: { parentVersionId?: string; sourceImageUrl?: string },
   ) {
     lastInstructionRef.current = instruction;
     lastControlsRef.current = controls;
     lastResolutionRef.current = resolution;
     const result = await generate({
-      parentVersionId: current?.id,
-      sourceImageUrl: current?.signedUrl,
+      parentVersionId: overrides?.parentVersionId ?? current?.id,
+      sourceImageUrl: overrides?.sourceImageUrl ?? current?.signedUrl,
       instruction,
       resolution,
       mode: controls?.mode,
@@ -98,12 +99,22 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   async function handleRenderFinal() {
     if (!current) return;
     const modelId = current.model_used ?? undefined;
-    await runGenerate(current.feedback_text ?? "render at final quality", "final", {
-      mode: "cost",
-      models: modelId ? [modelId] : [],
-      // Seedream final = auto_4K; Nano final = resolution:4K (handled by nanoResolutionParam)
-      seedreamSize: modelId?.includes("seedream") ? "auto_4K" : undefined,
-    });
+    // Re-run from the same source and parent the draft used — final is a sibling of the draft,
+    // not a child of it. Using the draft itself as source causes generational artifact stacking.
+    const parentVersion = versions.find((v) => v.id === current.parent_id);
+    await runGenerate(
+      current.feedback_text ?? "render at final quality",
+      "final",
+      {
+        mode: "cost",
+        models: modelId ? [modelId] : undefined,
+        seedreamSize: modelId?.includes("seedream") ? "auto_4K" : undefined,
+      },
+      {
+        parentVersionId: current.parent_id ?? current.id,
+        sourceImageUrl: parentVersion?.signedUrl ?? current.signedUrl,
+      },
+    );
   }
 
   function handleRetry() {

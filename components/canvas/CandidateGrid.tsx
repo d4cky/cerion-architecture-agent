@@ -5,6 +5,12 @@ import type { LiveCandidate } from "@/hooks/useGenerateLoop";
 
 const SLOT_COUNT = 3;
 
+function modelName(id: string): string {
+  if (id.includes("seedream")) return "Seedream 4.5";
+  if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
+  return id.split("/").pop() ?? id;
+}
+
 // Pick a color band for a QC score so quality is readable at a glance.
 function scoreTone(score: number): { text: string; dot: string; label: string } {
   if (score >= 0.75) return { text: "text-emerald-300", dot: "bg-emerald-400", label: "strong" };
@@ -45,7 +51,7 @@ function CandidateCard({
   onInspect: (candidate: LiveCandidate) => void;
   onDelete?: (id: string) => void;
 }) {
-  const label = candidate.modelId.split("/").pop() ?? candidate.modelId;
+  const label = modelName(candidate.modelId);
   const hasScore = candidate.score !== undefined;
   const tone = hasScore ? scoreTone(candidate.score!) : null;
 
@@ -136,7 +142,7 @@ function CandidateInspector({
   onDelete?: (id: string) => void;
 }) {
   const [scale, setScale] = useState(1);
-  const label = candidate.modelId.split("/").pop() ?? candidate.modelId;
+  const label = modelName(candidate.modelId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
