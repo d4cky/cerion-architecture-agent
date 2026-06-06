@@ -35,7 +35,7 @@ describe("createProjectSchema", () => {
   });
 
   it("accepts all three inputKind values", () => {
-    for (const kind of ["photoreal_edit", "lineart_render", "text_in_image"] as const) {
+    for (const kind of ["photoreal_edit", "lineart_render", "text_to_image"] as const) {
       expect(createProjectSchema.safeParse({ title: "t", inputKind: kind, sourcePath: "p" }).success).toBe(true);
     }
   });
