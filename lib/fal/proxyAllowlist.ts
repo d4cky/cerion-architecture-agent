@@ -12,7 +12,7 @@ export const ALLOWED_MODEL_PREFIXES = [
 // fal SDK v1.6+ routes token refresh / storage upload through rest.fal.ai — not model paths.
 export const ALLOWED_REST_PATHS = ["/tokens/", "/storage/upload/"] as const;
 
-export function isFalProxyTargetAllowed(raw: string | null): boolean {
+export function isFalProxyTargetAllowed(raw: string | null): raw is string {
   if (!raw) return false;
   try {
     const u = new URL(raw);

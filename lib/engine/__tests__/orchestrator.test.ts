@@ -19,7 +19,7 @@ function fakeAdapter(id: string, costUsd = 0.05): ModelAdapter {
   };
 }
 const gradeBy = (scores: Record<string, number>) =>
-  async (url: string, _instruction: string, _sourceUrl?: string): Promise<QcVerdict> => {
+  async (url: string): Promise<QcVerdict> => {
     const id = url.split("/").pop()!.replace(".png", "");
     const score = scores[id] ?? 0;
     return { score, pass: score >= 0.75, reasons: score < 0.75 ? ["too dark"] : [] };
