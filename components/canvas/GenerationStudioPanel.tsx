@@ -38,7 +38,7 @@ export interface StudioGenerateOptions {
   mode: Mode;
   aspectRatio?: AspectRatio;
   seedreamSize?: SeedreamImageSize;
-  models: string[];
+  models?: string[];
   appendResults?: boolean;
   generatorId?: string;
   batchId?: string;
@@ -57,6 +57,18 @@ interface ImageGenerator {
   compareModels: boolean;
   status: GeneratorStatus;
 }
+
+// Reverse map so Nano gets the matching aspect_ratio when compare mode is on.
+const SEEDREAM_TO_ASPECT: Partial<Record<SeedreamImageSize, AspectRatio>> = {
+  square_hd:     "1:1",
+  square:        "1:1",
+  portrait_4_3:  "3:4",
+  portrait_16_9: "9:16",
+  landscape_4_3: "4:3",
+  landscape_16_9:"16:9",
+  auto_2K:       "auto",
+  auto_4K:       "auto",
+};
 
 function modelLabel(id: string) {
   if (id.includes("seedream")) return "Seedream 4.5";
@@ -213,9 +225,14 @@ export function GenerationStudioPanel({
     setActiveId(generator.id);
     updateGenerator(generator.id, { status: "running" });
     try {
+      // In compare mode both Nano and Seedream run. Nano uses aspectRatio, Seedream uses
+      // seedreamSize. Derive aspectRatio from the Seedream preset so they output the same framing.
+      const effectiveAspectRatio = generator.compareModels
+        ? (SEEDREAM_TO_ASPECT[generator.seedreamSize] ?? generator.aspectRatio)
+        : generator.aspectRatio;
       const result = await onSubmit(prompt, {
         mode: generator.compareModels ? "quality" : "cost",
-        aspectRatio: generator.aspectRatio,   // each adapter picks what it needs
+        aspectRatio: effectiveAspectRatio,
         seedreamSize: generator.seedreamSize,
         models: modelIds,
         generatorId: generator.id,
@@ -248,9 +265,12 @@ export function GenerationStudioPanel({
           if (!g) return;
           setActiveId(g.id);
           updateGenerator(g.id, { status: "running" });
+          const effectiveAspectRatio = g.compareModels
+            ? (SEEDREAM_TO_ASPECT[g.seedreamSize] ?? g.aspectRatio)
+            : g.aspectRatio;
           const result = await onSubmit(g.prompt.trim(), {
             mode: g.compareModels ? "quality" : "cost",
-            aspectRatio: g.aspectRatio,   // each adapter picks what it needs
+            aspectRatio: effectiveAspectRatio,
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
             generatorId: g.id,

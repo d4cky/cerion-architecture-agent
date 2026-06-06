@@ -31,10 +31,29 @@ function buildTree(versions: RenderVersion[]): TreeNode[] {
   return roots;
 }
 
+function shortModelName(id: string | null): string {
+  if (!id) return "model";
+  if (id.includes("seedream")) return "Seedream";
+  if (id.includes("nano-banana-pro")) return "Nano";
+  return id.split("/").pop() ?? id;
+}
+
 function versionLabel(v: RenderVersion, index: number) {
   if (isBaseVersion(v)) return "Base image";
+  // Compare-run candidates: show model name so the cluster is scannable at a glance.
+  if (v.source === "compare") {
+    const name = shortModelName(v.model_used);
+    return v.is_winner ? `${name} ✓` : name;
+  }
   const short = v.feedback_text?.slice(0, 28);
   return short ? `v${index} · ${short}${v.feedback_text!.length > 28 ? "…" : ""}` : `v${index}`;
+}
+
+function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
+  if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
+  if (v.source === "compare") return "border-cyan-200 bg-cyan-50 text-neutral-800 hover:border-cyan-300";
+  if (v.source === "board")   return "border-violet-200 bg-violet-50 text-neutral-800 hover:border-violet-300";
+  return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400";
 }
 
 function VersionChip({
@@ -61,9 +80,7 @@ function VersionChip({
       onClick={() => onSelect(version.id)}
       title={version.feedback_text ?? "original"}
       className={`group flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${
-        isCurrent
-          ? "border-neutral-900 bg-neutral-900 text-white shadow-sm"
-          : "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400"
+        sourceBorderCls(version, isCurrent)
       } ${compact ? "min-h-[44px] min-w-[4.5rem]" : "w-full"}`}
     >
       {/* Quality dot — base image is neutral; generated versions reflect QC. */}
@@ -123,17 +140,23 @@ function BatchClusterBlock({
   onSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(true);
-  const bestScore = Math.max(...cluster.nodes.map((n) => n.version.qc_score ?? 0));
   const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
+  const isCompare = cluster.nodes[0]?.version.source === "compare";
+  const clusterDotCls = isCompare ? "bg-cyan-400" : "bg-violet-400";
+  const clusterBorderCls = isCompare
+    ? "border-cyan-200 bg-cyan-50/60 hover:border-cyan-300"
+    : "border-violet-200 bg-violet-50/60 hover:border-violet-300";
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-left text-[10px] font-medium text-neutral-500 hover:border-neutral-400"
+        className={`mb-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-left text-[10px] font-medium text-neutral-600 ${clusterBorderCls}`}
       >
-        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bestScore >= 0.75 ? "bg-emerald-400" : "bg-amber-400"}`} />
-        <span className="flex-1">Batch · {cluster.nodes.length} cards</span>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${clusterDotCls}`} />
+        <span className="flex-1">
+          {isCompare ? "⇄ Compare" : "⊞ Batch"} · {cluster.nodes.length} {isCompare ? "models" : "cards"}
+        </span>
         <span>{open ? "▲" : "▼"}</span>
       </button>
       {open && (

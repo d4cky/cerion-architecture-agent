@@ -102,13 +102,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     // Re-run from the same source and parent the draft used — final is a sibling of the draft,
     // not a child of it. Using the draft itself as source causes generational artifact stacking.
     const parentVersion = versions.find((v) => v.id === current.parent_id);
+    // Reproduce the original framing at max resolution.
+    // Seedream named presets are already full-res; only upgrade auto_2K → auto_4K.
+    const storedSize = current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null;
+    const finalSeedreamSize = storedSize === "auto_2K" ? "auto_4K" : (storedSize ?? "auto_4K");
     await runGenerate(
       current.feedback_text ?? "render at final quality",
       "final",
       {
         mode: "cost",
         models: modelId ? [modelId] : undefined,
-        seedreamSize: modelId?.includes("seedream") ? "auto_4K" : undefined,
+        aspectRatio: (current.aspect_ratio as import("@/lib/engine/types").AspectRatio | null) ?? undefined,
+        seedreamSize: modelId?.includes("seedream") ? finalSeedreamSize : undefined,
       },
       {
         parentVersionId: current.parent_id ?? current.id,
@@ -175,7 +180,11 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 {current?.resolution ?? "draft"}
               </span>
             </div>
-            <RenderViewport current={current} status={status} />
+            <RenderViewport
+              current={current}
+              status={status}
+              onImageError={() => { void queryClient.invalidateQueries({ queryKey: ["project", projectId] }); }}
+            />
           </div>
 
           <div className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-2xl border border-neutral-200/80 bg-white/95 p-4 shadow-sm backdrop-blur-sm lg:static lg:border-neutral-200 lg:bg-white lg:shadow-sm">

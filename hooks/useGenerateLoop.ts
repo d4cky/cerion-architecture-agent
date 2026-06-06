@@ -189,6 +189,78 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           return null;
         }
 
+        // Compare mode: multiple models both returned → persist every candidate so
+        // the compare grid survives a page refresh (non-winners are saved too, grouped
+        // under a shared batch_id so VersionTimeline can cluster them).
+        if (out.candidates.length > 1) {
+          type SaveOk  = { ok: true;  version: RenderVersion; isWinner: boolean };
+          type SaveErr = { ok: false; status: number; body: { error?: string }; isWinner: boolean };
+          type SaveOutcome = SaveOk | SaveErr;
+
+          const runBatchId = opts.batchId ?? crypto.randomUUID();
+          const runSource  = opts.batchId ? "board" : "compare";
+
+          const outcomes = await Promise.all<SaveOutcome>(
+            out.candidates.map(async (candidate): Promise<SaveOutcome> => {
+              const isWinner = candidate.modelId === out.winner!.modelId;
+              const r = await fetch("/api/versions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  projectId,
+                  parentVersionId: opts.parentVersionId,
+                  instruction: opts.instruction,
+                  modelUsed: candidate.modelId,
+                  qcScore: candidate.qc.score,
+                  falImageUrl: candidate.imageUrl,
+                  costUsd: candidate.costUsd,
+                  passedThreshold: isWinner ? (out.passedThreshold as boolean) : false,
+                  resolution: opts.resolution ?? "draft",
+                  aspectRatio: opts.aspectRatio,
+                  seedreamSize: opts.seedreamSize,
+                  batchId: runBatchId,
+                  generatorLabel: opts.generatorLabel,
+                  source: runSource,
+                  isWinner,
+                }),
+              });
+              if (!r.ok) {
+                const body = await r.json().catch(() => ({})) as { error?: string };
+                return { ok: false, status: r.status, body, isWinner };
+              }
+              return { ok: true, version: (await r.json()) as RenderVersion, isWinner };
+            }),
+          );
+
+          const winnerOutcome = outcomes.find((o) => o.isWinner);
+          if (!winnerOutcome) {
+            setStatus("error");
+            setError("save_failed");
+            return null;
+          }
+          if (!winnerOutcome.ok) {
+            setStatus("error");
+            const { status, body } = winnerOutcome as SaveErr;
+            if (body.error === "daily_spend_cap_exceeded" || status === 402) setError("daily_cap");
+            else if (body.error === "resolution_exceeded" || status === 403) setError("resolution_exceeded");
+            else setError("save_failed");
+            return null;
+          }
+
+          const savedVersions = outcomes
+            .filter((o): o is SaveOk => o.ok)
+            .map((o) => o.version);
+          queryClient.setQueryData<{ versions: RenderVersion[] }>(["project", projectId], (cur) => {
+            if (!cur) return cur;
+            const newIds = new Set(savedVersions.map((v) => v.id));
+            return { ...cur, versions: [...cur.versions.filter((v) => !newIds.has(v.id)), ...savedVersions] };
+          });
+          await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+          setStatus("done");
+          return { version: (winnerOutcome as SaveOk).version, passedThreshold: out.passedThreshold as boolean };
+        }
+
+        // Single model (or compare where only one model succeeded) — existing path.
         const res = await fetch("/api/versions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -202,6 +274,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             costUsd: out.totalCostUsd,
             passedThreshold: out.passedThreshold,
             resolution: opts.resolution ?? "draft",
+            aspectRatio: opts.aspectRatio,
+            seedreamSize: opts.seedreamSize,
             batchId: opts.batchId,
             generatorLabel: opts.generatorLabel,
             source: opts.batchId ? "board" : "revise",

@@ -22,9 +22,13 @@ export const recordVersionSchema = z.object({
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),
-  // Board mode
+  // Framing — stored so Render Final knows the ratio to reproduce
+  aspectRatio: z.string().optional(),
+  seedreamSize: z.string().optional(),
+  // Board mode / compare mode
   batchId: z.string().uuid().optional(),
   generatorLabel: z.string().optional(),
-  source: z.enum(["revise", "board"]).default("revise"),
+  source: z.enum(["revise", "board", "compare"]).default("revise"),
+  isWinner: z.boolean().default(true),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;

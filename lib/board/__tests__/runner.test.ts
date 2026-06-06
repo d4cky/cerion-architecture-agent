@@ -64,11 +64,11 @@ describe("runBatch", () => {
     // spec "a" fits (1.95+0.03=1.98 ≤ 2.00); spec "b" doesn't (1.98+0.03=2.01 > 2.00)
     const specs = [makeSpec("a"), makeSpec("b")];
 
-    let err!: BatchOverBudget;
+    let err!: InstanceType<typeof BatchOverBudget>;
     try {
       await runBatch(specs, async () => {}, () => {});
     } catch (e) {
-      err = e as BatchOverBudget;
+      err = e as InstanceType<typeof BatchOverBudget>;
     }
     expect(err.overBudgetCardIds).toContain("b");
     expect(err.overBudgetCardIds).not.toContain("a");

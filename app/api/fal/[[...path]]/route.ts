@@ -15,6 +15,13 @@ const ALLOWED_MODEL_PREFIXES = [
   "fal-ai/bytedance",       // Seedream submit + queue status/result (owner/alias)
 ];
 
+// The fal SDK (v1.6+) sometimes routes token-refresh and storage-initiate calls
+// through the proxy. These hit rest.fal.ai rather than queue.fal.run and have
+// paths like /tokens/ or /storage/upload/... that don't contain a model prefix.
+// Pass them straight through — they carry no model-specific risk, and blocking
+// them causes a 403 that the SDK does NOT retry (only 429/502/503/504 are retried).
+const ALLOWED_REST_PATHS = ["/tokens/", "/storage/upload/"];
+
 const DRAFT_MAX_PIXELS = 1024 * 1024;
 
 function targetAllowed(raw: string | null): raw is string {
@@ -22,6 +29,7 @@ function targetAllowed(raw: string | null): raw is string {
   try {
     const u = new URL(raw);
     if (!/(\.|^)fal\.(run|ai)$/.test(u.hostname)) return false;
+    if (ALLOWED_REST_PATHS.some((p) => u.pathname.startsWith(p))) return true;
     return ALLOWED_MODEL_PREFIXES.some((p) => u.pathname.includes(p));
   } catch {
     return false;
@@ -62,8 +70,10 @@ async function handler(req: NextRequest) {
 
   // 3. allowlist the fal target
   const target = req.headers.get(TARGET_HEADER);
-  if (!targetAllowed(target))
+  if (!targetAllowed(target)) {
+    console.error("[fal-proxy] forbidden_target:", target ?? "(header missing)");
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
+  }
 
   // 4. daily spend cap — checked on every generation (POST) call
   if (req.method === "POST") {
@@ -86,10 +96,22 @@ async function handler(req: NextRequest) {
     body = JSON.stringify(json);
   }
 
-  // 6. inject key + forward
+  // 6. inject key + forward; pass through fal-specific control headers from the SDK
+  const FAL_PASSTHROUGH_HEADERS = [
+    "x-fal-request-timeout",
+    "x-fal-request-timeout-type",
+    "x-fal-queue-priority",
+    "x-fal-runner-hint",
+    "x-fal-object-lifecycle",
+  ];
+  const extraHeaders: Record<string, string> = {};
+  for (const h of FAL_PASSTHROUGH_HEADERS) {
+    const v = req.headers.get(h);
+    if (v) extraHeaders[h] = v;
+  }
   const falRes = await fetch(target, {
     method: req.method,
-    headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json", ...extraHeaders },
     body,
   });
 

@@ -147,12 +147,12 @@ function CandidateInspector({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
       <div className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 text-white shadow-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-          <div>
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3">
+          <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{label}</p>
-            <p className="text-xs text-white/45">{candidate.prompt ?? "Generated candidate"}</p>
+            <p className="line-clamp-2 text-xs text-white/45">{candidate.prompt ?? "Generated candidate"}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {candidate.score !== undefined && (
               <span className="rounded-full bg-emerald-400/10 px-2 py-1 text-xs text-emerald-300">
                 QC {candidate.score.toFixed(2)}

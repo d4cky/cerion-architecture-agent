@@ -1,12 +1,19 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 3;
 const STEP = 0.25;
+
+function shortModelName(id: string | null | undefined): string {
+  if (!id) return "";
+  if (id.includes("seedream")) return "Seedream 4.5";
+  if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
+  return id.split("/").pop() ?? id;
+}
 
 // Small status pill colors keyed off the version status.
 function statusStyle(status: RenderVersion["status"]): string {
@@ -26,16 +33,51 @@ function statusStyle(status: RenderVersion["status"]): string {
 export function RenderViewport({
   current,
   status,
+  onImageError,
 }: {
   current?: RenderVersion;
   status: LoopStatus;
+  onImageError?: () => void;
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
   const [scale, setScale] = useState(1);
+  // Shimmer during version switch (normal loading transition).
+  const [imgLoading, setImgLoading] = useState(false);
+  // True after onError fires; suppresses the native broken-image icon and shows "Refreshing…".
+  const [imgLoadError, setImgLoadError] = useState(false);
   const pinchRef = useRef<{ dist: number; startScale: number } | null>(null);
+  // Guard so we only call onImageError once per URL — prevents re-sign loops.
+  const hasTriedRefresh = useRef(false);
+  // Skip the loading shimmer on the very first render (image already present from initial load).
+  const isFirstVersionRender = useRef(true);
 
   const clamp = (n: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
+
+  // When the selected version (or its URL after a re-sign) changes, enter loading state.
+  useEffect(() => {
+    if (!current?.signedUrl) return;
+    if (isFirstVersionRender.current) {
+      isFirstVersionRender.current = false;
+      return;
+    }
+    setImgLoading(true);
+    setImgLoadError(false);
+    hasTriedRefresh.current = false;
+  }, [current?.id, current?.signedUrl]);
+
+  const handleImgLoad = useCallback(() => setImgLoading(false), []);
+
+  const handleImgError = useCallback(() => {
+    setImgLoading(false);
+    setImgLoadError(true);
+    // Re-sign once: ask the parent to invalidate the project query so all signedUrls
+    // are refreshed. The useEffect above picks up the new signedUrl and resets the error.
+    if (!hasTriedRefresh.current) {
+      hasTriedRefresh.current = true;
+      onImageError?.();
+    }
+  }, [onImageError]);
 
   const onTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 2) {
@@ -60,8 +102,17 @@ export function RenderViewport({
   }, [scale]);
 
   // Metadata read straight off the current version (no extra fetch).
-  const modelLabel = current?.model_used?.split("/").pop();
+  const displayModel = shortModelName(current?.model_used);
   const score = current?.qc_score;
+
+  // Shimmer overlay is shown for: generation in progress, normal loading transition, or error recovery.
+  const showOverlay = isGenerating || imgLoading || imgLoadError;
+  // Label only for states where the user needs feedback — not for silent loading transitions.
+  const overlayLabel = isGenerating
+    ? { text: "Generating your revision…", sub: "~10–15s" }
+    : imgLoadError
+    ? { text: "Refreshing image…", sub: null }
+    : null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -79,10 +130,12 @@ export function RenderViewport({
               src={current.signedUrl}
               alt="current render"
               className={`max-h-full max-w-full object-contain transition-opacity duration-200 ${
-                isGenerating ? "opacity-75" : "opacity-100"
+                imgLoadError ? "opacity-0" : isGenerating ? "opacity-75" : "opacity-100"
               }`}
               style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
               draggable={false}
+              onLoad={handleImgLoad}
+              onError={handleImgError}
             />
           </div>
         ) : (
@@ -97,21 +150,25 @@ export function RenderViewport({
           </div>
         )}
 
-        {isGenerating && (
+        {showOverlay && (
           <div className="pointer-events-none absolute inset-0 rounded-xl" aria-hidden>
             <div className="absolute inset-0 bg-white/25" />
-            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent bg-[length:200%_100%] animate-shimmer" />
-            <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
-              <p className="text-sm font-medium text-neutral-700">
-                Generating your revision…
-                <span className="font-normal text-neutral-500"> ~10–15s</span>
-              </p>
-            </div>
+            <div className="absolute inset-0 animate-shimmer bg-gradient-to-r from-transparent via-white/50 to-transparent bg-[length:200%_100%]" />
+            {overlayLabel && (
+              <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
+                <p className="text-sm font-medium text-neutral-700">
+                  {overlayLabel.text}
+                  {overlayLabel.sub && (
+                    <span className="font-normal text-neutral-500"> {overlayLabel.sub}</span>
+                  )}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
         {/* Zoom controls (work with mouse + touch) */}
-        {hasImage && !isGenerating && (
+        {hasImage && !isGenerating && !imgLoadError && (
           <div className="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-black/55 p-1 text-white backdrop-blur-sm">
             <button
               type="button"
@@ -158,8 +215,18 @@ export function RenderViewport({
           <span className={`rounded-full px-2 py-0.5 font-medium capitalize ${statusStyle(current.status)}`}>
             {current.status}
           </span>
-          {modelLabel && (
-            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{modelLabel}</span>
+          {current.source === "compare" && (
+            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-cyan-100 text-cyan-700" : "bg-neutral-100 text-neutral-500"}`}>
+              ⇄ compare{current.is_winner ? " · winner" : ""}
+            </span>
+          )}
+          {current.source === "board" && (
+            <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-700">
+              ⊞ board
+            </span>
+          )}
+          {displayModel && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{displayModel}</span>
           )}
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 capitalize text-neutral-600">
             {current.resolution}
@@ -167,7 +234,7 @@ export function RenderViewport({
           {typeof score === "number" && (
             <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">
               QC
-              <span className={score >= 0.75 ? "text-emerald-600" : "text-amber-600"}>{score.toFixed(2)}</span>
+              <span className={score >= 0.75 ? "text-emerald-600" : score > 0 ? "text-amber-600" : "text-neutral-400"}>{score.toFixed(2)}</span>
             </span>
           )}
         </div>

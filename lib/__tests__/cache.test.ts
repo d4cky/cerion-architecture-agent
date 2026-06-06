@@ -15,6 +15,12 @@ function makeVersion(overrides: Partial<RenderVersion>): RenderVersion {
     resolution: "draft",
     cost_usd: 0.15,
     created_at: new Date().toISOString(),
+    aspect_ratio: null,
+    seedream_size: null,
+    batch_id: null,
+    generator_label: null,
+    source: "revise" as const,
+    is_winner: true,
     signedUrl: "https://signed.example.com/img.png",
     ...overrides,
   };

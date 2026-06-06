@@ -23,9 +23,13 @@ export interface RenderVersion {
   resolution: Resolution;
   cost_usd: number;
   created_at: string;
-  // Board mode fields
+  // Framing — persisted so Render Final reproduces the original ratio at 4K
+  aspect_ratio: string | null;   // Nano: "16:9", "1:1", etc.
+  seedream_size: string | null;  // Seedream: "landscape_16_9", "auto_2K", etc.
+  // Board mode / compare mode fields
   batch_id: string | null;
   generator_label: string | null;
-  source: "revise" | "board";
+  source: "revise" | "board" | "compare";
+  is_winner: boolean;
   signedUrl?: string; // attached at read time
 }
