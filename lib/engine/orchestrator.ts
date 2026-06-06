@@ -19,12 +19,13 @@ export interface OrchestrateDeps {
 }
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
+  const hasSource = !!input.sourceImageUrl;
   // Explicit model list overrides mode — use exactly those IDs (intersected with known adapters).
   if (input.models && input.models.length > 0) {
-    const pinned = all.filter((a) => input.models!.includes(a.id));
-    return pinned.length > 0 ? pinned : all.slice(0, 1); // safety fallback
+    const pinned = all.filter((a) => input.models!.includes(a.id) && a.supports(input.inputType, hasSource));
+    return pinned.length > 0 ? pinned : all.filter((a) => a.supports(input.inputType, hasSource)).slice(0, 1);
   }
-  const eligible = all.filter((a) => a.supports(input.inputType));
+  const eligible = all.filter((a) => a.supports(input.inputType, hasSource));
   if (input.mode === "cost")
     return [...eligible]
       .sort((a, b) => a.estimateCostUsd(input.resolution) - b.estimateCostUsd(input.resolution))

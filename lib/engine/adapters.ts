@@ -6,20 +6,36 @@ const MODELS = {
   nanoBananaProText: "fal-ai/nano-banana-pro",
   nanoBananaPro: "fal-ai/nano-banana-pro/edit",
   seedream45: "fal-ai/bytedance/seedream/v4.5/edit",
-  // TODO: re-add GPT Image 2 once slug confirmed (see CC-G)
+  ideogramV2: "fal-ai/ideogram/v2",
 } as const;
 
 const MODEL_TIMEOUT_MS = Number(process.env.NEXT_PUBLIC_MODEL_TIMEOUT_MS ?? 90_000);
 
 export interface ModelAdapter {
   id: string;
-  supports: (t: InputType) => boolean;
+  /** hasSourceImage: true when the generation has an existing image as input. */
+  supports: (t: InputType, hasSourceImage?: boolean) => boolean;
   estimateCostUsd: (r: Resolution) => number;
   generate: (
     input: GenerationInput,
     onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
   ) => Promise<ModelResult>;
 }
+
+// Ideogram v2 accepts a subset of ratios — map our internal values to the closest supported one.
+const ASPECT_TO_IDEOGRAM: Record<AspectRatio, string> = {
+  "auto":  "1:1",
+  "1:1":   "1:1",
+  "5:4":   "4:3",
+  "4:5":   "3:4",
+  "4:3":   "4:3",
+  "3:4":   "3:4",
+  "3:2":   "3:2",
+  "2:3":   "2:3",
+  "16:9":  "16:9",
+  "9:16":  "9:16",
+  "21:9":  "16:10",
+};
 
 function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
   return r ? { aspect_ratio: r } : {};
@@ -58,6 +74,16 @@ export function buildModelInput(
   modelId: string,
   input: GenerationInput,
 ): Record<string, unknown> {
+  // Ideogram v2: text-to-image only, different schema — no image_urls, no num_images.
+  if (modelId === MODELS.ideogramV2) {
+    return {
+      prompt: input.instruction,
+      aspect_ratio: input.aspectRatio ? ASPECT_TO_IDEOGRAM[input.aspectRatio] : "1:1",
+      style: "realistic",
+      expand_prompt: false, // use exact prompt — precision matters for architectural briefs
+    };
+  }
+
   const base: Record<string, unknown> = {
     prompt: input.instruction,
     num_images: 1,
@@ -153,13 +179,24 @@ export const nanoBananaPro: ModelAdapter = {
 
 export const seedream45: ModelAdapter = {
   id: MODELS.seedream45,
-  supports: (t) => t !== "text_to_image",
+  // Excluded from pure text-to-image (no source). Once a source image exists (post-first-gen
+  // in text_to_image, or always in edit modes) it's fully eligible.
+  supports: (t, hasSource) => t !== "text_to_image" || !!hasSource,
   estimateCostUsd: () => 0.03,
   generate: (i, onProgress) => run(MODELS.seedream45, i, 0.03, onProgress),
 };
 
+export const ideogramV2: ModelAdapter = {
+  id: MODELS.ideogramV2,
+  // Only for the initial text-to-image step (no source image). Once a source image exists,
+  // Ideogram gives way to edit-capable models (Nano, Seedream).
+  supports: (t, hasSource) => t === "text_to_image" && !hasSource,
+  estimateCostUsd: () => 0.08,
+  generate: (i, onProgress) => run(MODELS.ideogramV2, i, 0.08, onProgress),
+};
+
 // Add or swap models HERE only. The orchestrator never changes.
-export const ALL_ADAPTERS: ModelAdapter[] = [nanoBananaPro, seedream45];
+export const ALL_ADAPTERS: ModelAdapter[] = [nanoBananaPro, seedream45, ideogramV2];
 
 /** Estimate the cost of one loop iteration across the given model IDs. */
 export function estimateLoopCost(opts: {

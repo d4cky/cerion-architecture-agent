@@ -6,7 +6,7 @@ import type { ModelResult, QcVerdict } from "../types";
 const pass: QcVerdict = { score: 0.9, pass: true, reasons: [] };
 const fakeGrade = async (): Promise<QcVerdict> => pass;
 
-const [nanoId, seedreamId] = ALL_ADAPTERS.map((a) => a.id);
+const [nanoId, seedreamId, ideogramId] = ALL_ADAPTERS.map((a) => a.id);
 
 // ── buildModelInput ────────────────────────────────────────────────────────────
 
@@ -141,6 +141,37 @@ describe("buildModelInput — aspect ratio params", () => {
       });
       expect(p.image_size).toBe(expected);
     }
+  });
+});
+
+describe("buildModelInput — Ideogram v2", () => {
+  it("emits text-to-image schema without image_urls or num_images", () => {
+    const p = buildModelInput(ideogramId, {
+      instruction: "modern glass tower at dusk",
+      inputType: "text_to_image",
+      mode: "cost",
+      resolution: "draft",
+      aspectRatio: "16:9",
+    });
+    expect(p).toEqual({
+      prompt: "modern glass tower at dusk",
+      aspect_ratio: "16:9",
+      style: "realistic",
+      expand_prompt: false,
+    });
+    expect(p.image_urls).toBeUndefined();
+    expect(p.num_images).toBeUndefined();
+  });
+
+  it("maps unsupported aspect ratios to closest Ideogram preset", () => {
+    const p = buildModelInput(ideogramId, {
+      instruction: "x",
+      inputType: "text_to_image",
+      mode: "cost",
+      resolution: "draft",
+      aspectRatio: "21:9",
+    });
+    expect(p.aspect_ratio).toBe("16:10");
   });
 });
 

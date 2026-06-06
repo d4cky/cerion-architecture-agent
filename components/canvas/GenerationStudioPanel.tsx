@@ -73,11 +73,13 @@ const SEEDREAM_TO_ASPECT: Partial<Record<SeedreamImageSize, AspectRatio>> = {
 function modelLabel(id: string) {
   if (id.includes("seedream")) return "Seedream 4.5";
   if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
+  if (id.includes("ideogram")) return "Ideogram v2";
   return id.split("/").pop() ?? id;
 }
 
 function isNano(id: string) { return id.includes("nano-banana-pro"); }
 function isSeedream(id: string) { return id.includes("seedream"); }
+function isIdeogram(id: string) { return id.includes("ideogram"); }
 
 function formatSeconds(ms?: number) {
   if (ms === undefined) return "";
@@ -136,6 +138,7 @@ function ProgressLog({ status, candidates }: { status: LoopStatus; candidates: L
 export function GenerationStudioPanel({
   disabled,
   inputKind,
+  hasSourceImage,
   candidates,
   status,
   currentPrompt,
@@ -144,6 +147,8 @@ export function GenerationStudioPanel({
 }: {
   disabled: boolean;
   inputKind: InputType;
+  /** True once the current version has a generated image — switches available models. */
+  hasSourceImage?: boolean;
   candidates: LiveCandidate[];
   status: LoopStatus;
   currentPrompt?: string | null;
@@ -151,10 +156,13 @@ export function GenerationStudioPanel({
   onSubmit: (instruction: string, opts: StudioGenerateOptions) => Promise<unknown> | unknown;
 }) {
   const supportedModels = useMemo(
-    () => ALL_ADAPTERS.filter((a) => a.supports(inputKind)),
-    [inputKind],
+    () => ALL_ADAPTERS.filter((a) => a.supports(inputKind, hasSourceImage ?? false)),
+    [inputKind, hasSourceImage],
   );
-  const defaultModel = supportedModels.find((a) => isSeedream(a.id)) ?? supportedModels[0];
+  // Prefer Ideogram for initial text-to-image (no source), Seedream for everything else.
+  const defaultModel = supportedModels.find((a) =>
+    inputKind === "text_to_image" && !hasSourceImage ? a.id.includes("ideogram") : isSeedream(a.id),
+  ) ?? supportedModels[0];
 
   const makeGenerator = (index: number, prompt = ""): ImageGenerator => ({
     id: `generator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -173,8 +181,15 @@ export function GenerationStudioPanel({
   const [cardStatuses, setCardStatuses] = useState<Record<string, CardStatus>>({});
   const [batchError, setBatchError] = useState<BatchOverBudget | null>(null);
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
+  // If a generator still holds a model that's no longer eligible (e.g. Ideogram after
+  // the first text-to-image generation), fall back to the current default silently.
+  const resolveModelId = (generator: ImageGenerator) =>
+    supportedModels.some((m) => m.id === generator.modelId)
+      ? generator.modelId
+      : (defaultModel?.id ?? "");
+
   const getGeneratorModelIds = (generator: ImageGenerator) =>
-    generator.compareModels ? supportedModels.map((m) => m.id) : [generator.modelId].filter(Boolean);
+    generator.compareModels ? supportedModels.map((m) => m.id) : [resolveModelId(generator)].filter(Boolean);
   const estimatedCost = generators.reduce((sum, generator) => {
     const modelIdsForGenerator = getGeneratorModelIds(generator);
     return sum + estimateLoopCost({ modelIds: modelIdsForGenerator, resolution: "draft" as Resolution });
@@ -219,7 +234,7 @@ export function GenerationStudioPanel({
     if (!prompt || (isBusy && !opts.fromBoardRun)) return;
     const modelIds = generator.compareModels
       ? supportedModels.map((m) => m.id)
-      : [generator.modelId].filter(Boolean);
+      : [resolveModelId(generator)].filter(Boolean);
     if (modelIds.length === 0) return;
 
     setActiveId(generator.id);
@@ -379,9 +394,13 @@ export function GenerationStudioPanel({
       <div className="mt-5 grid gap-4">
         {generators.map((generator, index) => {
           const isActive = generator.id === activeGenerator?.id;
+          const effectiveModelId = resolveModelId(generator);
           const generatorModelIds = getGeneratorModelIds(generator);
           const generatorCost = estimateLoopCost({ modelIds: generatorModelIds, resolution: "draft" });
-          const showNanoPicker = !generator.compareModels && isNano(generator.modelId);
+          // Ideogram has its own aspect ratio mapping — use the Nano picker for it too
+          // since both accept our AspectRatio values (we map to Ideogram's internally).
+          const showNanoPicker = !generator.compareModels && (isNano(effectiveModelId) || isIdeogram(effectiveModelId));
+          const showSeedreamPicker = !generator.compareModels && isSeedream(effectiveModelId);
 
           return (
             <div
@@ -430,7 +449,7 @@ export function GenerationStudioPanel({
                   </p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <select
-                      value={generator.modelId}
+                      value={effectiveModelId}
                       onChange={(e) => updateGenerator(generator.id, { modelId: e.target.value })}
                       disabled={isBusy || generator.compareModels}
                       className="h-10 rounded-xl border border-white/10 bg-neutral-900 px-3 text-xs text-white outline-none disabled:opacity-45"
@@ -448,7 +467,7 @@ export function GenerationStudioPanel({
                       >
                         {NANO_RATIOS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                       </select>
-                    ) : (
+                    ) : showSeedreamPicker ? (
                       <select
                         value={generator.seedreamSize}
                         onChange={(e) => updateGenerator(generator.id, { seedreamSize: e.target.value as SeedreamImageSize })}
@@ -457,7 +476,7 @@ export function GenerationStudioPanel({
                       >
                         {SEEDREAM_SIZES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                       </select>
-                    )}
+                    ) : null}
                   </div>
 
                   <button
@@ -517,7 +536,7 @@ export function GenerationStudioPanel({
                   </div>
 
                   <p className="text-[10px] text-white/35">
-                    ≈ ${generatorCost.toFixed(2)} · {generator.compareModels ? `${generatorModelIds.length} models` : modelLabel(generator.modelId)}
+                    ≈ ${generatorCost.toFixed(2)} · {generator.compareModels ? `${generatorModelIds.length} models` : modelLabel(effectiveModelId)}
                   </p>
                 </section>
               </div>

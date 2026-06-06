@@ -1,40 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { sumTodayCostUsd } from "@/lib/spend";
 
 const TARGET_HEADER = "x-fal-target-url";
 
-// NOTE: the fal queue truncates endpoint ids to <owner>/<alias> for status/result
-// polling. Seedream's submit URL is `fal-ai/bytedance/seedream/v4.5/edit`, but its
-// status/result URLs are `fal-ai/bytedance/requests/<id>...` (the `seedream/...` path
-// is dropped). So we must allow the `fal-ai/bytedance` owner/alias, or every status
-// poll 403s and the browser never receives the finished image.
-const ALLOWED_MODEL_PREFIXES = [
-  "fal-ai/nano-banana-pro", // covers /edit submit + queue status/result
-  "fal-ai/bytedance",       // Seedream submit + queue status/result (owner/alias)
-];
-
-// The fal SDK (v1.6+) sometimes routes token-refresh and storage-initiate calls
-// through the proxy. These hit rest.fal.ai rather than queue.fal.run and have
-// paths like /tokens/ or /storage/upload/... that don't contain a model prefix.
-// Pass them straight through — they carry no model-specific risk, and blocking
-// them causes a 403 that the SDK does NOT retry (only 429/502/503/504 are retried).
-const ALLOWED_REST_PATHS = ["/tokens/", "/storage/upload/"];
-
 const DRAFT_MAX_PIXELS = 1024 * 1024;
-
-function targetAllowed(raw: string | null): raw is string {
-  if (!raw) return false;
-  try {
-    const u = new URL(raw);
-    if (!/(\.|^)fal\.(run|ai)$/.test(u.hostname)) return false;
-    if (ALLOWED_REST_PATHS.some((p) => u.pathname.startsWith(p))) return true;
-    return ALLOWED_MODEL_PREFIXES.some((p) => u.pathname.includes(p));
-  } catch {
-    return false;
-  }
-}
 
 // Free-tier gate. Aligns with the FE draft/final split:
 //  - Nano Banana Pro sends a `resolution` tier (1K/2K/4K) -> draft allows only 1K.
@@ -70,7 +42,7 @@ async function handler(req: NextRequest) {
 
   // 3. allowlist the fal target
   const target = req.headers.get(TARGET_HEADER);
-  if (!targetAllowed(target)) {
+  if (!isFalProxyTargetAllowed(target)) {
     console.error("[fal-proxy] forbidden_target:", target ?? "(header missing)");
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
   }

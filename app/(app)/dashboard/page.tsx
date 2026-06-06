@@ -151,7 +151,7 @@ export default function DashboardPage() {
   );
 }
 
-function uploadErrorMessage(err: unknown, step: string): string {
+function uploadErrorMessage(err: unknown, step: string, hadFile: boolean): string {
   const raw = err instanceof Error ? err.message : "";
   if (step === "sign" || raw.includes("upload URL")) {
     return "We couldn't prepare the upload. Try again in a moment.";
@@ -159,8 +159,13 @@ function uploadErrorMessage(err: unknown, step: string): string {
   if (raw.includes("storage") || raw.includes("Upload")) {
     return "The image didn't upload fully. Check your connection and pick the file again.";
   }
-  if (raw.includes("create project") || raw.includes("Failed to create")) {
-    return "Upload worked, but the project couldn't be created. Try once more.";
+  if (raw.includes("enum") || raw.includes("not-null") || raw.includes("violates")) {
+    return "Database schema is out of date — a migration needs to be applied. Contact support.";
+  }
+  if (raw.includes("create project") || raw.includes("Failed to create") || step === "create") {
+    return hadFile
+      ? "Upload worked, but the project couldn't be created. Try once more."
+      : "The project couldn't be created. Try once more.";
   }
   return "Something went wrong — give it another try.";
 }
@@ -213,12 +218,15 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: title.trim(), inputKind, sourcePath }),
       });
-      if (!createRes.ok) throw new Error("Failed to create project");
+      if (!createRes.ok) {
+        const body = await createRes.json().catch(() => ({})) as { error?: string };
+        throw new Error(body.error ?? "Failed to create project");
+      }
       const { project } = (await createRes.json()) as { project: { id: string } };
 
       onCreated(project.id);
     } catch (e) {
-      setFormError(uploadErrorMessage(e, failedStep));
+      setFormError(uploadErrorMessage(e, failedStep, !!file));
       setStep("form");
     }
   }

@@ -274,6 +274,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           <GenerationStudioPanel
             disabled={isGenerating}
             inputKind={data.project.input_kind}
+            hasSourceImage={!!current?.signedUrl}
             candidates={candidates}
             status={status}
             currentPrompt={current?.feedback_text}
