@@ -18,11 +18,12 @@ function fakeAdapter(id: string, costUsd = 0.05): ModelAdapter {
     generate: async () => ({ modelId: id, imageUrl: `https://x/${id}.png`, latencyMs: 5, costUsd }),
   };
 }
-const gradeBy = (scores: Record<string, number>) => async (url: string): Promise<QcVerdict> => {
-  const id = url.split("/").pop()!.replace(".png", "");
-  const score = scores[id] ?? 0;
-  return { score, pass: score >= 0.75, reasons: score < 0.75 ? ["too dark"] : [] };
-};
+const gradeBy = (scores: Record<string, number>) =>
+  async (url: string, _instruction: string, _sourceUrl?: string): Promise<QcVerdict> => {
+    const id = url.split("/").pop()!.replace(".png", "");
+    const score = scores[id] ?? 0;
+    return { score, pass: score >= 0.75, reasons: score < 0.75 ? ["too dark"] : [] };
+  };
 
 describe("orchestrate", () => {
   it("returns the highest-scoring passing candidate", async () => {

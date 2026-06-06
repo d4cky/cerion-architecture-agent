@@ -1,8 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 
-type TreeNode = { version: RenderVersion; children: TreeNode[] };
+type TreeNode = { version: RenderVersion; children: TreeNode[] }
+
+// When N siblings share a batch_id, collapse them under a cluster label.
+interface BatchCluster {
+  batchId: string;
+  nodes: TreeNode[];
+};
 
 function isBaseVersion(version: RenderVersion) {
   return version.parent_id === null && version.feedback_text === null;
@@ -80,6 +87,74 @@ function VersionChip({
   );
 }
 
+// Group sibling nodes by batch_id; non-batch nodes returned as-is.
+function groupSiblings(nodes: TreeNode[]): Array<TreeNode | BatchCluster> {
+  const result: Array<TreeNode | BatchCluster> = [];
+  const seen = new Map<string, BatchCluster>();
+  for (const node of nodes) {
+    const bid = node.version.batch_id;
+    if (bid) {
+      const cluster = seen.get(bid);
+      if (cluster) {
+        cluster.nodes.push(node);
+      } else {
+        const c: BatchCluster = { batchId: bid, nodes: [node] };
+        seen.set(bid, c);
+        result.push(c);
+      }
+    } else {
+      result.push(node);
+    }
+  }
+  return result;
+}
+
+function BatchClusterBlock({
+  cluster,
+  depth,
+  indexById,
+  currentId,
+  onSelect,
+}: {
+  cluster: BatchCluster;
+  depth: number;
+  indexById: Map<string, number>;
+  currentId?: string;
+  onSelect: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const bestScore = Math.max(...cluster.nodes.map((n) => n.version.qc_score ?? 0));
+  const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
+  return (
+    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="mb-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-left text-[10px] font-medium text-neutral-500 hover:border-neutral-400"
+      >
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${bestScore >= 0.75 ? "bg-emerald-400" : "bg-amber-400"}`} />
+        <span className="flex-1">Batch · {cluster.nodes.length} cards</span>
+        <span>{open ? "▲" : "▼"}</span>
+      </button>
+      {open && (
+        <ul className="space-y-1">
+          {cluster.nodes.map((node) => (
+            <TreeBranch
+              key={node.version.id}
+              node={node}
+              depth={depth + 1}
+              indexById={indexById}
+              currentId={currentId}
+              onSelect={onSelect}
+            />
+          ))}
+          {hasChildren && null /* children rendered inside each TreeBranch */}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function TreeBranch({
   node,
   depth,
@@ -94,21 +169,33 @@ function TreeBranch({
   onSelect: (id: string) => void;
 }) {
   const idx = indexById.get(node.version.id) ?? 0;
+  const grouped = groupSiblings(node.children);
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
       <VersionChip version={node.version} index={idx} currentId={currentId} onSelect={onSelect} />
-      {node.children.length > 0 && (
+      {grouped.length > 0 && (
         <ul className="mt-1 space-y-1">
-          {node.children.map((child) => (
-            <TreeBranch
-              key={child.version.id}
-              node={child}
-              depth={depth + 1}
-              indexById={indexById}
-              currentId={currentId}
-              onSelect={onSelect}
-            />
-          ))}
+          {grouped.map((item) =>
+            "batchId" in item ? (
+              <BatchClusterBlock
+                key={item.batchId}
+                cluster={item}
+                depth={depth + 1}
+                indexById={indexById}
+                currentId={currentId}
+                onSelect={onSelect}
+              />
+            ) : (
+              <TreeBranch
+                key={item.version.id}
+                node={item}
+                depth={depth + 1}
+                indexById={indexById}
+                currentId={currentId}
+                onSelect={onSelect}
+              />
+            ),
+          )}
         </ul>
       )}
     </li>
@@ -161,16 +248,27 @@ export function VersionTimeline({
 
       {/* Desktop: branch tree */}
       <ul className="hidden space-y-1 lg:block">
-        {tree.map((node) => (
-          <TreeBranch
-            key={node.version.id}
-            node={node}
-            depth={0}
-            indexById={indexById}
-            currentId={currentId}
-            onSelect={onSelect}
-          />
-        ))}
+        {groupSiblings(tree).map((item) =>
+          "batchId" in item ? (
+            <BatchClusterBlock
+              key={item.batchId}
+              cluster={item}
+              depth={0}
+              indexById={indexById}
+              currentId={currentId}
+              onSelect={onSelect}
+            />
+          ) : (
+            <TreeBranch
+              key={item.version.id}
+              node={item}
+              depth={0}
+              indexById={indexById}
+              currentId={currentId}
+              onSelect={onSelect}
+            />
+          ),
+        )}
       </ul>
     </div>
   );

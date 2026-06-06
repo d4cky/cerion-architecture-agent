@@ -45,6 +45,9 @@ export async function POST(req: NextRequest) {
       status: "ready",
       resolution: b.resolution,
       cost_usd: b.costUsd,
+      batch_id: b.batchId ?? null,
+      generator_label: b.generatorLabel ?? null,
+      source: b.source,
     })
     .select()
     .single();

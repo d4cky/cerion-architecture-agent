@@ -15,7 +15,7 @@ const QC_COST_USD = 0.002;
 // Injectable deps make the orchestrator unit-testable with zero network/mocks.
 export interface OrchestrateDeps {
   adapters?: ModelAdapter[];
-  grade?: (imageUrl: string, instruction: string) => Promise<QcVerdict>;
+  grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string) => Promise<QcVerdict>;
 }
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
@@ -81,7 +81,7 @@ export async function orchestrate(
         // Grading is best-effort: a QC failure (key missing, image fetch, 5xx, etc.)
         // must NOT throw away a successfully generated image. Keep it as a soft draft.
         try {
-          const qc = await grade(r.imageUrl, input.instruction);
+          const qc = await grade(r.imageUrl, input.instruction, input.sourceImageUrl);
           totalCost += QC_COST_USD;
           const g: GradedResult = { ...r, qc };
           cb.onGraded?.(g);

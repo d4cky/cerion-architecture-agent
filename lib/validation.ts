@@ -22,5 +22,9 @@ export const recordVersionSchema = z.object({
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),
+  // Board mode
+  batchId: z.string().uuid().optional(),
+  generatorLabel: z.string().optional(),
+  source: z.enum(["revise", "board"]).default("revise"),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;

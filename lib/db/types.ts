@@ -23,5 +23,9 @@ export interface RenderVersion {
   resolution: Resolution;
   cost_usd: number;
   created_at: string;
+  // Board mode fields
+  batch_id: string | null;
+  generator_label: string | null;
+  source: "revise" | "board";
   signedUrl?: string; // attached at read time
 }

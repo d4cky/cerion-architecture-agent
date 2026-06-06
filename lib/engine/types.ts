@@ -43,10 +43,19 @@ export interface ModelResult {
   costUsd: number;
 }
 
+export interface QcDimensions {
+  adherence: number;     // did the output make the requested change?
+  consistency: number;   // geometry/layout/identity preserved vs source (1.0 when N/A)
+  realism: number;       // believable materials, lighting, perspective
+  artifact_free: number; // no warping, duplicate objects, garbled text
+  format: number;        // frame fills cleanly, no bad crop
+}
+
 export interface QcVerdict {
-  score: number; // 0..1
+  score: number; // 0..1 — weighted aggregate with veto gate
   pass: boolean;
   reasons: string[];
+  dimensions?: QcDimensions; // present when decomposed scoring was used
 }
 
 export interface GradedResult extends ModelResult {

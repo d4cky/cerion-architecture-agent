@@ -68,6 +68,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       models?: string[];
       appendResults?: boolean;
       generatorId?: string;
+      batchId?: string;
+      generatorLabel?: string;
     }) => {
       setStatus("generating");
       if (opts.generatorId) {
@@ -200,6 +202,9 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             costUsd: out.totalCostUsd,
             passedThreshold: out.passedThreshold,
             resolution: opts.resolution ?? "draft",
+            batchId: opts.batchId,
+            generatorLabel: opts.generatorLabel,
+            source: opts.batchId ? "board" : "revise",
           }),
         });
 

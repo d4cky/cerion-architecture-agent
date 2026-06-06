@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
+import { runBatch, BatchOverBudget } from "@/lib/board/runner";
+import type { CardStatus } from "@/lib/board/runner";
 import { CandidateGrid } from "./CandidateGrid";
 
 // All accepted values per fal.ai schema
@@ -39,6 +41,8 @@ export interface StudioGenerateOptions {
   models: string[];
   appendResults?: boolean;
   generatorId?: string;
+  batchId?: string;
+  generatorLabel?: string;
 }
 
 type GeneratorStatus = "idle" | "running" | "done" | "error";
@@ -154,6 +158,8 @@ export function GenerationStudioPanel({
   const [generators, setGenerators] = useState<ImageGenerator[]>(() => [makeGenerator(1)]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [runningAll, setRunningAll] = useState(false);
+  const [cardStatuses, setCardStatuses] = useState<Record<string, CardStatus>>({});
+  const [batchError, setBatchError] = useState<BatchOverBudget | null>(null);
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const getGeneratorModelIds = (generator: ImageGenerator) =>
     generator.compareModels ? supportedModels.map((m) => m.id) : [generator.modelId].filter(Boolean);
@@ -223,13 +229,51 @@ export function GenerationStudioPanel({
   async function runAllGenerators() {
     const runnable = generators.filter((g) => g.prompt.trim());
     if (runnable.length === 0) return;
+    setBatchError(null);
     setRunningAll(true);
+
+    const batchId = crypto.randomUUID();
+    const specs = runnable.map((g) => ({
+      id: g.id,
+      label: g.name,
+      modelIds: getGeneratorModelIds(g),
+      resolution: "draft" as Resolution,
+    }));
+
     try {
-      for (const generator of runnable) {
-        await runGenerator(generator, { fromBoardRun: true });
+      await runBatch(
+        specs,
+        async (spec) => {
+          const g = generators.find((x) => x.id === spec.id);
+          if (!g) return;
+          setActiveId(g.id);
+          updateGenerator(g.id, { status: "running" });
+          const result = await onSubmit(g.prompt.trim(), {
+            mode: g.compareModels ? "quality" : "cost",
+            aspectRatio: isNano(g.modelId) && !g.compareModels ? g.aspectRatio : undefined,
+            seedreamSize: (isSeedream(g.modelId) || g.compareModels) ? g.seedreamSize : undefined,
+            models: spec.modelIds,
+            generatorId: g.id,
+            batchId,
+            generatorLabel: g.name,
+          });
+          updateGenerator(g.id, { status: result === null ? "error" : "done" });
+        },
+        ({ cardId, status }) => {
+          setCardStatuses((prev) => ({ ...prev, [cardId]: status }));
+          if (status === "queued" || status === "generating") {
+            updateGenerator(cardId, { status: "running" });
+          }
+        },
+      );
+    } catch (e) {
+      if (e instanceof BatchOverBudget) {
+        setBatchError(e);
+        for (const g of runnable) updateGenerator(g.id, { status: "idle" });
       }
     } finally {
       setRunningAll(false);
+      setCardStatuses({});
     }
   }
 
@@ -280,6 +324,15 @@ export function GenerationStudioPanel({
         </button>
       </div>
 
+      {batchError && (
+        <div className="mb-3 rounded-xl border border-red-400/30 bg-red-400/10 p-3 text-xs text-red-200">
+          <p className="font-medium">Budget limit — reduce {batchError.overBudgetCardIds.length} card(s)</p>
+          <p className="mt-1 text-red-300/70">
+            Batch ≈${batchError.batchEstimate.toFixed(2)} · spent today ${batchError.todaySpend.toFixed(2)} · cap ${batchError.cap.toFixed(2)}
+          </p>
+        </div>
+      )}
+
       {currentPrompt && (
         <button
           type="button"
@@ -325,8 +378,14 @@ export function GenerationStudioPanel({
                 >
                   {generator.name || `Image ${index + 1}`}
                 </button>
-                <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-white/45">
-                  {generator.status}
+                <span className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  cardStatuses[generator.id] === "queued"     ? "bg-amber-400/20 text-amber-200" :
+                  cardStatuses[generator.id] === "generating" ? "bg-cyan-400/20 text-cyan-200 animate-pulse" :
+                  cardStatuses[generator.id] === "done"       ? "bg-emerald-400/20 text-emerald-200" :
+                  cardStatuses[generator.id] === "failed"     ? "bg-red-400/20 text-red-200" :
+                  "bg-white/5 text-white/45"
+                }`}>
+                  {cardStatuses[generator.id] ?? generator.status}
                 </span>
               </div>
 

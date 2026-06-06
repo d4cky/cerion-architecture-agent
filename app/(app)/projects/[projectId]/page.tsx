@@ -66,6 +66,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       models: controls?.models,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
+      batchId: controls?.batchId,
+      generatorLabel: controls?.generatorLabel,
     });
     // Board runs (generatorId set) keep their parent stable — don't advance the viewport
     // or the version tree anchor while Generate All is running multiple cards.
