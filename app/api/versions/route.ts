@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { recordVersionSchema } from "@/lib/validation";
 import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
 import { logEvent } from "@/lib/events";
+import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
 // Records a finished, browser-generated version: persists the winning fal image
 // (one image, a few seconds) and inserts the row. No model calls happen here.
@@ -65,5 +66,12 @@ export async function POST(req: NextRequest) {
   });
 
   const signedUrl = await signDownload(service, path);
-  return NextResponse.json({ ...version, signedUrl, passedThreshold: b.passedThreshold });
+  const responseBody = { ...version, signedUrl, passedThreshold: b.passedThreshold };
+
+  // Generate AI title in the background so the viewer updates even if the client effect misses.
+  void generateAndPersistVersionTitle(supabase, versionId, b.instruction).catch((err) => {
+    console.error("[versions] title generation failed:", err instanceof Error ? err.message : err);
+  });
+
+  return NextResponse.json(responseBody);
 }

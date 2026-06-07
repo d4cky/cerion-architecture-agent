@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
-
-function cleanEnv(v?: string) {
-  return v?.replace(/\s+#.*$/, "").replace(/\\+$/, "").trim() || undefined;
-}
+import { resolveGeminiAuth } from "@/lib/gemini/auth";
+import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ versionId: string }> }) {
   const { versionId } = await ctx.params;
@@ -12,40 +9,40 @@ export async function POST(_req: Request, ctx: { params: Promise<{ versionId: st
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { data: version } = await supabase
+  // Select * so this still works if migration 0006 hasn't been applied yet (no title column).
+  const { data: version, error: loadError } = await supabase
     .from("render_versions")
-    .select("id, feedback_text, title")
+    .select("*")
     .eq("id", versionId)
     .single();
 
-  if (!version) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  // Return cached title immediately — no regeneration needed.
-  if (version.title) return NextResponse.json({ title: version.title });
+  if (loadError || !version) return NextResponse.json({ error: "not_found" }, { status: 404 });
+
+  const cachedTitle = (version as { title?: string | null }).title;
+  if (cachedTitle) return NextResponse.json({ title: cachedTitle });
   if (!version.feedback_text) return NextResponse.json({ title: null });
 
-  const apiKey = cleanEnv(process.env.GOOGLE_API_KEY) ?? cleanEnv(process.env.GEMINI_API_KEY);
-  if (!apiKey) return NextResponse.json({ title: null });
+  if (resolveGeminiAuth().mode === "unavailable") {
+    return NextResponse.json({ error: "title_unavailable", detail: "GEMINI_API_KEY not set" }, { status: 503 });
+  }
 
-  const ai = new GoogleGenAI({ apiKey });
-  let title: string | null = null;
   try {
-    const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
-      contents:
-        `You are naming architectural visualization renders. Given this render instruction, generate a concise 2–5 word evocative title. ` +
-        `Instruction: "${version.feedback_text}". ` +
-        `Reply with ONLY the title — no quotes, no period, no explanation.`,
-    });
-    const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    title = raw.trim().replace(/^["']+|["']+$/g, "").replace(/\.$/, "") || null;
-  } catch {
-    // Rate limit or transient error — return null, client will retry on next view.
-    return NextResponse.json({ title: null });
+    const title = await generateAndPersistVersionTitle(supabase, versionId, version.feedback_text);
+    if (!title) {
+      return NextResponse.json({ error: "title_generation_failed" }, { status: 502 });
+    }
+    return NextResponse.json({ title });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    const schemaMissing = /column.*title.*does not exist/i.test(message);
+    return NextResponse.json(
+      {
+        error: schemaMissing ? "schema_outdated" : "title_generation_failed",
+        detail: schemaMissing
+          ? "Run supabase/migrations/0006_version_title.sql on your Supabase project"
+          : message,
+      },
+      { status: schemaMissing ? 503 : 502 },
+    );
   }
-
-  if (title) {
-    await supabase.from("render_versions").update({ title }).eq("id", versionId);
-  }
-
-  return NextResponse.json({ title });
 }

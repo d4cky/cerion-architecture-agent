@@ -10,6 +10,7 @@ import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
 import { BUILD_SHA_SHORT } from "@/lib/buildInfo";
+import { fetchVersionTitle } from "@/lib/title/fetchVersionTitle";
 import type { Project, RenderVersion } from "@/lib/db/types";
 
 async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[] }> {
@@ -20,6 +21,24 @@ async function fetchProject(id: string): Promise<{ project: Project; versions: R
 
 function isBaseVersion(version: RenderVersion) {
   return version.parent_id === null && version.feedback_text === null;
+}
+
+function patchVersionTitle(
+  queryClient: ReturnType<typeof useQueryClient>,
+  projectId: string,
+  versionId: string,
+  title: string,
+) {
+  queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(
+    ["project", projectId],
+    (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        versions: old.versions.map((v) => (v.id === versionId ? { ...v, title } : v)),
+      };
+    },
+  );
 }
 
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
@@ -43,24 +62,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const generatedVersions = versions.filter((v) => !isBaseVersion(v));
   const current = versions.find((v) => v.id === currentId) ?? versions[versions.length - 1];
 
-  // Lazily fetch + cache AI-generated title for each generated version.
+  // Fetch AI title for the current version (retries while server generates in background).
   useEffect(() => {
     if (!current || isBaseVersion(current) || current.title) return;
-    void fetch(`/api/versions/${current.id}/title`, { method: "POST" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { title: string | null } | null) => {
-        const title = data?.title ?? null;
-        if (!title) return;
-        queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(
-          ["project", projectId],
-          (old) => {
-            if (!old) return old;
-            return { ...old, versions: old.versions.map((v) => v.id === current.id ? { ...v, title } : v) };
-          },
-        );
-      });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.id]);
+    let cancelled = false;
+    void (async () => {
+      const title = await fetchVersionTitle(current.id);
+      if (!cancelled && title) patchVersionTitle(queryClient, projectId, current.id, title);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [current?.id, current?.title, projectId, queryClient]);
 
   const { generate, status, candidates, error, removeCandidate } = useGenerateLoop(
     projectId,
@@ -97,6 +110,10 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       setCurrentId(result.version.id);
       if (result.passedThreshold === false) setQcWarnVersionId(result.version.id);
       else if (result.passedThreshold === true) setQcWarnVersionId(null);
+      // Title generates server-side after save; poll until it lands in the cache.
+      void fetchVersionTitle(result.version.id, { retries: 5 }).then((title) => {
+        if (title) patchVersionTitle(queryClient, projectId, result.version!.id, title);
+      });
     }
     return result;
   }
