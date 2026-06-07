@@ -7,8 +7,9 @@ export interface Project {
   user_id: string;
   title: string;
   input_kind: InputType;
-  source_image_url: string;
+  source_image_url: string | null;
   created_at: string;
+  deleted_at: string | null;
 }
 
 export interface RenderVersion {

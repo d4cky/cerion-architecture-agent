@@ -19,9 +19,13 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
   const b = parsed.data;
 
-  // Ownership check (RLS returns null if not owned).
-  const { data: project } = await supabase.from("projects").select("id").eq("id", b.projectId).single();
-  if (!project) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Ownership check (RLS returns null if not owned). Block writes on trashed projects.
+  const { data: project } = await supabase
+    .from("projects")
+    .select("id, deleted_at")
+    .eq("id", b.projectId)
+    .single();
+  if (!project || project.deleted_at) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const versionId = crypto.randomUUID();
   const service = createServiceClient();

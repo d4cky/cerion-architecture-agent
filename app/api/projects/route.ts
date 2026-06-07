@@ -38,17 +38,22 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ project, v0 });
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const { data, error } = await supabase
+  const trash = req.nextUrl.searchParams.get("trash") === "1";
+  let query = supabase
     .from("projects")
     .select("*, render_versions(count)")
-    .order("created_at", { ascending: false });
+    .order(trash ? "deleted_at" : "created_at", { ascending: false });
+
+  query = trash ? query.not("deleted_at", "is", null) : query.is("deleted_at", null);
+
+  const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ projects: data });
 }

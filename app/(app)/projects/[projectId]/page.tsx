@@ -3,6 +3,9 @@
 import { use, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
+import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
 import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/canvas/GenerationStudioPanel";
@@ -43,6 +46,7 @@ function patchVersionTitle(
 
 export default function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
   const { projectId } = use(params);
+  const router = useRouter();
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["project", projectId],
@@ -50,8 +54,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   });
 
   const [currentId, setCurrentId] = useState<string | undefined>();
+  const [sidebarTab, setSidebarTab] = useState<"create" | "history">("create");
   const [approving, setApproving] = useState(false);
   const [qcWarnVersionId, setQcWarnVersionId] = useState<string | null>(null);
+  const [projectActionBusy, setProjectActionBusy] = useState(false);
+  const [projectActionError, setProjectActionError] = useState<string | null>(null);
+  const [confirmPermanentDelete, setConfirmPermanentDelete] = useState(false);
   const lastInstructionRef = useRef<string>("");
   // Remember the exact controls + resolution of the last run so "Try again" retries
   // the SAME generator/model, not the default cheapest one.
@@ -108,6 +116,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     // or the version tree anchor while Generate All is running multiple cards.
     if (result?.version?.id && !controls?.generatorId) {
       setCurrentId(result.version.id);
+      setSidebarTab("history");
       if (result.passedThreshold === false) setQcWarnVersionId(result.version.id);
       else if (result.passedThreshold === true) setQcWarnVersionId(null);
       // Title generates server-side after save; poll until it lands in the cache.
@@ -166,9 +175,11 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     if (instruction) void runGenerate(instruction, lastResolutionRef.current, lastControlsRef.current);
   }
 
+  const isTrashed = !!data?.project.deleted_at;
   const isGenerating = status === "generating";
-  const canApprove = !!current && current.status !== "approved" && !isGenerating;
+  const canApprove = !isTrashed && !!current && current.status !== "approved" && !isGenerating;
   const canRenderFinal =
+    !isTrashed &&
     !!current &&
     !isBaseVersion(current) &&
     !!current.feedback_text &&
@@ -177,8 +188,36 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     !isGenerating;
   const isApproved = current?.status === "approved";
   const showQcBanner = !!current && qcWarnVersionId === current.id;
-  const currentScore = typeof current?.qc_score === "number" ? current.qc_score.toFixed(2) : "—";
-  const currentModel = current?.model_used?.split("/").pop() ?? "source";
+  const [showPrompt, setShowPrompt] = useState(false);
+
+  async function handleRestoreFromTrash() {
+    setProjectActionBusy(true);
+    setProjectActionError(null);
+    try {
+      await restoreProject(projectId);
+      await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch {
+      setProjectActionError("Could not restore project.");
+    } finally {
+      setProjectActionBusy(false);
+    }
+  }
+
+  async function handlePermanentDelete() {
+    setProjectActionBusy(true);
+    setProjectActionError(null);
+    try {
+      await deleteProjectPermanent(projectId);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+      router.push("/dashboard?tab=trash");
+    } catch {
+      setProjectActionError("Could not delete project permanently.");
+    } finally {
+      setProjectActionBusy(false);
+      setConfirmPermanentDelete(false);
+    }
+  }
 
   if (isLoading || !data) return <ProjectCanvasSkeleton />;
 
@@ -186,19 +225,39 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     <main className="min-h-screen animate-fade-scale-in bg-neutral-50">
       <nav className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/dashboard"
-              className="rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-neutral-700 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
+              className="shrink-0 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm font-medium text-neutral-700 transition-colors hover:border-neutral-300 hover:bg-neutral-50"
             >
               ← Dashboard
             </Link>
-            <div>
-              <p className="text-sm font-semibold text-neutral-950">{data.project.title}</p>
-              <p className="text-xs capitalize text-neutral-500">{data.project.input_kind.replace(/_/g, " ")}</p>
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-neutral-950">{data.project.title}</p>
+                <p className="text-xs capitalize text-neutral-500">{data.project.input_kind.replace(/_/g, " ")}</p>
+              </div>
+              {!isTrashed && (
+                <ProjectActionsMenu
+                  projectId={projectId}
+                  title={data.project.title}
+                  disabled={projectActionBusy}
+                  onRenamed={(nextTitle) => {
+                    queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(
+                      ["project", projectId],
+                      (old) => (old ? { ...old, project: { ...old.project, title: nextTitle } } : old),
+                    );
+                    void queryClient.invalidateQueries({ queryKey: ["projects"] });
+                  }}
+                  onTrashed={() => {
+                    void queryClient.invalidateQueries({ queryKey: ["projects"] });
+                    router.push("/dashboard?tab=trash");
+                  }}
+                />
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex shrink-0 items-center gap-2 text-xs">
             <span className="hidden rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1.5 font-medium text-cyan-700 sm:inline-flex">
               172 mock credits
             </span>
@@ -215,19 +274,73 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         </div>
       </nav>
 
-      <div className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_560px] lg:items-start lg:gap-6 lg:px-8">
-        <section className="flex min-w-0 flex-col gap-5">
+      {isTrashed && (
+        <div className="border-b border-amber-200 bg-amber-50">
+          <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+            <p className="text-sm text-amber-900">
+              This project is in trash. Restore it to keep editing, or delete it permanently.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={projectActionBusy}
+                onClick={() => void handleRestoreFromTrash()}
+                className="min-h-[36px] rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+              >
+                Restore
+              </button>
+              {!confirmPermanentDelete ? (
+                <button
+                  type="button"
+                  disabled={projectActionBusy}
+                  onClick={() => setConfirmPermanentDelete(true)}
+                  className="min-h-[36px] rounded-lg border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-40"
+                >
+                  Delete permanently
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={projectActionBusy}
+                  onClick={() => void handlePermanentDelete()}
+                  className="min-h-[36px] rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                >
+                  Confirm delete forever
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {projectActionError && (
+        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-center text-sm text-red-800 sm:px-6 lg:px-8">
+          {projectActionError}
+        </div>
+      )}
+
+      <div className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
+        <section className="flex min-w-0 flex-col gap-4">
           <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-            <div className="mb-4 flex items-center justify-between gap-4">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-400">Image viewer</p>
-                <h1 className="text-lg font-semibold tracking-tight text-neutral-950">
-                  {(current && !isBaseVersion(current) ? current.title : null) ?? data.project.title}
-                </h1>
-              </div>
-              <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium capitalize text-neutral-600">
-                {current?.resolution ?? "draft"}
-              </span>
+            <div className="mb-4 min-w-0">
+              <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-400">Preview</p>
+              <h1 className="truncate text-lg font-semibold tracking-tight text-neutral-950">
+                {(current && !isBaseVersion(current) ? current.title : null) ?? data.project.title}
+              </h1>
+              {current?.feedback_text && !isBaseVersion(current) && (
+                <div className="mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowPrompt((v) => !v)}
+                    className="text-left text-xs font-medium text-neutral-400 transition-colors hover:text-neutral-600"
+                  >
+                    {showPrompt ? "Hide instruction" : "Show instruction"}
+                  </button>
+                  {showPrompt && (
+                    <p className="mt-1 text-sm leading-relaxed text-neutral-500">{current.feedback_text}</p>
+                  )}
+                </div>
+              )}
             </div>
             <RenderViewport
               current={current}
@@ -236,75 +349,93 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             />
           </div>
 
-          <div className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-2xl border border-neutral-200/80 bg-white/95 p-4 shadow-sm backdrop-blur-sm lg:static lg:border-neutral-200 lg:bg-white lg:shadow-sm">
+          <GenerationAlerts status={status} error={error} onRetry={handleRetry} />
+          <QcSoftBanner show={showQcBanner} />
+
+          <div className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm lg:static">
+            <p className="text-xs font-medium text-neutral-500">
+              {isTrashed
+                ? "Restore this project from trash to approve drafts or generate new versions."
+                : isApproved
+                  ? "Approved — render a final high-res version when ready."
+                  : "Happy with the preview? Approve it, or switch to Create to revise."}
+            </p>
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
                 disabled={!canApprove || approving}
                 onClick={handleApprove}
-                className="min-h-[44px] flex-1 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-medium transition-colors hover:border-neutral-400 active:scale-[0.98] disabled:opacity-40"
+                className="min-h-[44px] flex-1 rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm font-medium transition-colors hover:border-neutral-400 active:scale-[0.98] disabled:opacity-40"
               >
-                {approving ? "Approving…" : isApproved ? "Approved ✓" : "Approve"}
+                {approving ? "Approving…" : isApproved ? "Approved ✓" : "Approve draft"}
               </button>
               <button
                 type="button"
                 disabled={!canRenderFinal || isGenerating}
                 onClick={handleRenderFinal}
-                className="min-h-[44px] flex-1 rounded-lg bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
+                className="min-h-[44px] flex-1 rounded-xl bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
               >
-                Render Final
+                Render final (4K)
               </button>
-            </div>
-            <p className="text-center text-[11px] text-neutral-500 lg:text-left">
-              Happy with this draft? Approve it, or describe changes in Revise.
-            </p>
-          </div>
-
-          <GenerationAlerts status={status} error={error} onRetry={handleRetry} />
-          <QcSoftBanner show={showQcBanner} />
-
-          <div className="grid gap-3 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-neutral-400">Generated</p>
-              <p className="mt-1 text-sm font-semibold text-neutral-900">{generatedVersions.length}</p>
-              <p className="mt-0.5 text-[10px] text-neutral-400">base not counted</p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-neutral-400">Current</p>
-              <p className="mt-1 text-sm font-semibold capitalize text-neutral-900">
-                {current && isBaseVersion(current) ? "base" : current?.status ?? "empty"}
-              </p>
-              <p className="mt-0.5 text-[10px] text-neutral-400">
-                {current && isBaseVersion(current) ? "source image" : "revision"}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-neutral-400">Model</p>
-              <p className="mt-1 truncate text-sm font-semibold text-neutral-900">{currentModel}</p>
-              <p className="mt-0.5 text-[10px] text-neutral-400">selected render</p>
-            </div>
-            <div>
-              <p className="text-[11px] uppercase tracking-[0.14em] text-neutral-400">QC</p>
-              <p className="mt-1 text-sm font-semibold text-neutral-900">{currentScore}</p>
-              <p className="mt-0.5 text-[10px] text-neutral-400">match score</p>
             </div>
           </div>
         </section>
 
-        <aside className="flex min-w-0 flex-col gap-5 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-y-auto lg:pr-1">
-          <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-            <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
+        <aside className="flex min-w-0 flex-col gap-0 lg:max-h-[calc(100vh-5.5rem)] lg:overflow-hidden">
+          <div className="mb-4 flex rounded-xl border border-neutral-200 bg-neutral-100 p-1">
+            <button
+              type="button"
+              onClick={() => setSidebarTab("create")}
+              className={`min-h-[40px] flex-1 rounded-lg text-sm font-medium transition-colors ${
+                sidebarTab === "create"
+                  ? "bg-white text-neutral-900 shadow-sm"
+                  : "text-neutral-500 hover:text-neutral-700"
+              }`}
+            >
+              Create
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("history")}
+              className={`min-h-[40px] flex-1 rounded-lg text-sm font-medium transition-colors ${
+                sidebarTab === "history"
+                  ? "bg-white text-neutral-900 shadow-sm"
+                  : "text-neutral-500 hover:text-neutral-700"
+              }`}
+            >
+              History
+              {generatedVersions.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-neutral-200 px-1.5 py-0.5 text-[10px] font-semibold">
+                  {generatedVersions.length}
+                </span>
+              )}
+            </button>
           </div>
-          <GenerationStudioPanel
-            disabled={isGenerating}
-            inputKind={data.project.input_kind}
-            hasSourceImage={!!current?.signedUrl}
-            candidates={candidates}
-            status={status}
-            currentPrompt={current?.feedback_text}
-            onDeleteCandidate={removeCandidate}
-            onSubmit={handleGenerate}
-          />
+
+          <div className="flex-1 overflow-y-auto lg:pr-1">
+            {sidebarTab === "create" ? (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
+                <GenerationStudioPanel
+                  disabled={isGenerating || isTrashed}
+                  inputKind={data.project.input_kind}
+                  hasSourceImage={!!current?.signedUrl}
+                  candidates={candidates}
+                  status={status}
+                  currentPrompt={current?.feedback_text}
+                  suggestedModelId={current?.model_used}
+                  onDeleteCandidate={removeCandidate}
+                  onSubmit={handleGenerate}
+                />
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
+                <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
+                <p className="mt-4 text-center text-[11px] text-neutral-400">
+                  Select a version to preview it on the left
+                </p>
+              </div>
+            )}
+          </div>
         </aside>
       </div>
     </main>

@@ -3,18 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
+import { resolutionLabel, shortModelName } from "@/lib/ui/modelLabel";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
 const STEP = 0.25;
-
-function shortModelName(id: string | null | undefined): string {
-  if (!id) return "";
-  if (id.includes("seedream")) return "Seedream 4.5";
-  if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
-  if (id.includes("ideogram")) return "Ideogram v2";
-  return id.split("/").pop() ?? id;
-}
 
 function statusStyle(status: RenderVersion["status"]): string {
   switch (status) {
@@ -301,8 +294,8 @@ export function RenderViewport({
           {displayModel && (
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{displayModel}</span>
           )}
-          <span className="rounded-full bg-neutral-100 px-2 py-0.5 capitalize text-neutral-600">
-            {current.resolution}
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">
+            {resolutionLabel(current.resolution)}
           </span>
           {typeof score === "number" && (
             <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">

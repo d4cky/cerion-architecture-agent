@@ -33,3 +33,9 @@ export const recordVersionSchema = z.object({
   isWinner: z.boolean().default(true),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;
+
+export const projectActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("trash") }),
+  z.object({ action: z.literal("restore") }),
+  z.object({ action: z.literal("rename"), title: z.string().min(1).max(120) }),
+]);

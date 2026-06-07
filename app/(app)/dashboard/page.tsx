@@ -2,9 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
+import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import type { InputType } from "@/lib/engine/types";
 
 const RENDERS_BUCKET = "renders";
@@ -14,13 +16,15 @@ interface ProjectRow {
   title: string;
   input_kind: InputType;
   created_at: string;
+  deleted_at?: string | null;
   render_versions: [{ count: number }] | [];
-  /** Present when API attaches a signed v0 preview */
   thumbnailUrl?: string;
 }
 
-async function fetchProjects(): Promise<ProjectRow[]> {
-  const res = await fetch("/api/projects");
+type DashboardTab = "active" | "trash";
+
+async function fetchProjects(trash: boolean): Promise<ProjectRow[]> {
+  const res = await fetch(`/api/projects${trash ? "?trash=1" : ""}`);
   if (!res.ok) throw new Error("failed to load projects");
   const data = (await res.json()) as { projects: ProjectRow[] };
   return data.projects;
@@ -34,11 +38,7 @@ function ProjectThumbnail({ project }: { project: ProjectRow }) {
   if (project.thumbnailUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={project.thumbnailUrl}
-        alt=""
-        className="aspect-[4/3] w-full object-cover"
-      />
+      <img src={project.thumbnailUrl} alt="" className="aspect-[4/3] w-full object-cover" />
     );
   }
   const initial = project.title.trim().charAt(0).toUpperCase() || "?";
@@ -51,31 +51,98 @@ function ProjectThumbnail({ project }: { project: ProjectRow }) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const initialTab = searchParams.get("tab") === "trash" ? "trash" : "active";
+  const [tab, setTab] = useState<DashboardTab>(initialTab);
+  const [showForm, setShowForm] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const { data: projects, isLoading, error } = useQuery({
-    queryKey: ["projects"],
-    queryFn: fetchProjects,
+    queryKey: ["projects", tab],
+    queryFn: () => fetchProjects(tab === "trash"),
   });
 
-  const [showForm, setShowForm] = useState(false);
+  function switchTab(next: DashboardTab) {
+    setTab(next);
+    setActionError(null);
+    setConfirmDeleteId(null);
+    router.replace(next === "trash" ? "/dashboard?tab=trash" : "/dashboard");
+  }
+
+  async function handleRestore(projectId: string) {
+    setBusyId(projectId);
+    setActionError(null);
+    try {
+      await restoreProject(projectId);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch {
+      setActionError("Could not restore project. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handlePermanentDelete(projectId: string) {
+    setBusyId(projectId);
+    setActionError(null);
+    try {
+      await deleteProjectPermanent(projectId);
+      setConfirmDeleteId(null);
+      await queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch {
+      setActionError("Could not delete project permanently. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <main className="mx-auto max-w-5xl animate-fade-scale-in p-4 sm:p-6">
-      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
           <p className="mt-1 text-sm text-neutral-500">Your revision loops and renders</p>
         </div>
+        {tab === "active" && (
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
+          >
+            New project
+          </button>
+        )}
+      </div>
+
+      <div className="mb-6 flex rounded-xl border border-neutral-200 bg-neutral-100 p-1">
         <button
           type="button"
-          onClick={() => setShowForm(true)}
-          className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
+          onClick={() => switchTab("active")}
+          className={`min-h-[40px] flex-1 rounded-lg text-sm font-medium transition-colors ${
+            tab === "active" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"
+          }`}
         >
-          New project
+          All projects
+        </button>
+        <button
+          type="button"
+          onClick={() => switchTab("trash")}
+          className={`min-h-[40px] flex-1 rounded-lg text-sm font-medium transition-colors ${
+            tab === "trash" ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"
+          }`}
+        >
+          Trash
         </button>
       </div>
 
-      {showForm && (
+      {actionError && (
+        <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{actionError}</p>
+      )}
+
+      {showForm && tab === "active" && (
         <NewProjectForm
           onCancel={() => setShowForm(false)}
           onCreated={(id) => {
@@ -99,7 +166,7 @@ export default function DashboardPage() {
         </p>
       )}
 
-      {projects && projects.length === 0 && !showForm && (
+      {projects && projects.length === 0 && !showForm && tab === "active" && (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">
             ⌂
@@ -118,31 +185,114 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {projects && projects.length === 0 && tab === "trash" && (
+        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-12 text-center text-sm text-neutral-500">
+          Trash is empty. Projects you delete will appear here until you remove them permanently.
+        </div>
+      )}
+
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {projects?.map((p) => {
           const count = p.render_versions[0]?.count ?? 0;
-          const updated = formatDate(p.created_at);
+          const dateLabel = tab === "trash" && p.deleted_at
+            ? `Deleted ${formatDate(p.deleted_at)}`
+            : `Updated ${formatDate(p.created_at)}`;
+          const busy = busyId === p.id;
+
+          if (tab === "trash") {
+            return (
+              <li key={p.id} className="flex flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm">
+                <ProjectThumbnail project={p} />
+                <div className="flex flex-1 flex-col gap-3 p-4">
+                  <div>
+                    <p className="font-medium text-neutral-900">{p.title}</p>
+                    <p className="mt-1 text-xs text-neutral-500">{dateLabel}</p>
+                    <p className="mt-1 text-[11px] capitalize text-neutral-400">{p.input_kind.replace(/_/g, " ")}</p>
+                  </div>
+                  <div className="mt-auto flex flex-col gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleRestore(p.id)}
+                      className="min-h-[40px] rounded-lg border border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
+                    >
+                      {busy ? "Working…" : "Restore"}
+                    </button>
+                    {confirmDeleteId === p.id ? (
+                      <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                        <p className="text-xs text-red-800">Delete forever? Images and versions cannot be recovered.</p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handlePermanentDelete(p.id)}
+                            className="min-h-[36px] flex-1 rounded-lg bg-red-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                          >
+                            Delete permanently
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[36px] rounded-lg border border-red-200 px-2 py-1.5 text-xs text-red-700"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        className="min-h-[40px] rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+                      >
+                        Delete permanently
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          }
+
           return (
-            <li key={p.id}>
+            <li
+              key={p.id}
+              className="relative flex flex-col overflow-visible rounded-xl border border-neutral-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
+            >
               <button
                 type="button"
                 onClick={() => router.push(`/projects/${p.id}`)}
-                className="group flex w-full flex-col overflow-hidden rounded-xl border border-neutral-200 bg-white text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md active:scale-[0.99]"
+                className="block w-full overflow-hidden rounded-t-xl text-left active:scale-[0.99]"
               >
                 <ProjectThumbnail project={p} />
-                <div className="flex flex-col gap-2 p-4">
-                  <p className="font-medium text-neutral-900 group-hover:text-neutral-950">{p.title}</p>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-                    <span>Updated {updated}</span>
+              </button>
+              <div className="relative flex items-start gap-1 overflow-visible p-4 pt-3">
+                <button
+                  type="button"
+                  onClick={() => router.push(`/projects/${p.id}`)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="font-medium text-neutral-900">{p.title}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                    <span>{dateLabel}</span>
                     <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-600">
                       {count} version{count !== 1 ? "s" : ""}
                     </span>
                   </div>
-                  <span className="text-[11px] capitalize text-neutral-400">
+                  <span className="mt-1 block text-[11px] capitalize text-neutral-400">
                     {p.input_kind.replace(/_/g, " ")}
                   </span>
-                </div>
-              </button>
+                </button>
+                <ProjectActionsMenu
+                  projectId={p.id}
+                  title={p.title}
+                  placement="above"
+                  onRenamed={() => { void queryClient.invalidateQueries({ queryKey: ["projects"] }); }}
+                  onTrashed={() => { void queryClient.invalidateQueries({ queryKey: ["projects"] }); }}
+                />
+              </div>
             </li>
           );
         })}
