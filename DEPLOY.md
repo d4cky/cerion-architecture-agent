@@ -15,6 +15,52 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    - Add your production URL to **Site URL**: `https://your-app.vercel.app`
    - Add to **Redirect URLs**: `https://your-app.vercel.app/auth/callback`
 
+5. **Production auth email (custom SMTP)** — *do this before any demo.* Supabase's
+   built-in email sender is for testing only and is hard-capped at **2 magic links per
+   hour**; past that, sign-in returns `429 over_email_send_rate_limit` and the login
+   simply stops working mid-demo. A custom SMTP provider removes that cap and sends from
+   your own domain. **This is dashboard configuration only — no app code or env changes;
+   the SMTP credentials live in Supabase, never in the app.**
+
+   **a. Pick a provider and get SMTP credentials** (any standard SMTP works):
+
+   | Provider | SMTP host | Port | Username | Password | Free tier |
+   |---|---|---|---|---|---|
+   | **Resend** (recommended) | `smtp.resend.com` | `465` | `resend` | your Resend API key | 3,000/mo, 100/day |
+   | AWS SES | `email-smtp.<region>.amazonaws.com` | `587` | SES SMTP user | SES SMTP password | 3,000/mo (in sandbox: verified recipients only) |
+   | SendGrid | `smtp.sendgrid.net` | `587` | `apikey` | your SendGrid API key | 100/day |
+   | Postmark | `smtp.postmarkapp.com` | `587` | server API token | same token | 100/mo |
+
+   **b. Verify your sender domain** (required — unverified senders are rejected or land in
+   spam). Using Resend as the example:
+   1. Provider dashboard → **Domains → Add Domain** → `yourdomain.com`.
+   2. Add the DNS records it shows to your DNS host (TTL can stay default):
+      - **SPF** (`TXT` on the sending subdomain, e.g. `send`): `v=spf1 include:amazonses.com ~all`
+      - **DKIM** (`TXT`, e.g. `resend._domainkey`): the long key the provider gives you
+      - **MX** on the sending subdomain (Resend/SES bounce handling): as provided
+      - **DMARC** (`TXT` on `_dmarc`, recommended): `v=DMARC1; p=none;`
+   3. Wait for the provider to show the domain **Verified** (usually minutes; DNS can take longer).
+
+   **c. Enable it in Supabase** → **Authentication → Emails → SMTP Settings** →
+   toggle **Enable Custom SMTP** and fill:
+   - **Sender email**: `noreply@yourdomain.com` (must be on the verified domain)
+   - **Sender name**: `Architect Loop`
+   - **Host / Port / Username / Password**: from the table above
+   - Save. Send yourself a test magic link and confirm it arrives **from your domain**.
+
+6. **Authentication → Rate Limits** — once custom SMTP is enabled, raise the email cap
+   (the built-in 2/hour ceiling no longer applies). Values set for this project:
+
+   | Setting | Built-in default | Set to | Why |
+   |---|---|---|---|
+   | **Rate limit for sending emails** | 2 / hour | **30 / hour** | Survives a demo with retries/multiple testers; stays well under provider limits |
+   | Token verifications (per 5 min) | 30 | 30 (unchanged) | Default is fine |
+   | Sign-ups & sign-ins (per 5 min) | 30 | 30 (unchanged) | Default is fine |
+
+   > The **Rate limit for sending emails** field only takes effect with custom SMTP
+   > configured — leaving the built-in sender in place keeps the hard 2/hour cap no matter
+   > what you type here.
+
 ---
 
 ## 2. fal.ai setup
@@ -62,7 +108,8 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 After the first deploy succeeds:
 
 - [ ] Visit `https://your-app.vercel.app/login` — magic-link login form loads
-- [ ] Send a magic link to your email — click it — lands on `/dashboard`
+- [ ] Send a magic link to your email — it arrives **from your custom SMTP domain** (not `supabase.io`) — click it — lands on `/dashboard`
+- [ ] Send **3+ magic links in a row** — none return `429 over_email_send_rate_limit` (confirms custom SMTP + raised email rate limit from §1.5–1.6)
 - [ ] Create a project (upload an image) — lands on canvas
 - [ ] Type feedback and hit **Generate** — images appear progressively
 - [ ] Approve a version — timeline shows ✓
