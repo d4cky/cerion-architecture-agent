@@ -18,7 +18,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "no-auth", testMatch: /(no-auth|bundle-secrets)\.spec\.ts/ },
+    { name: "no-auth", testMatch: /(no-auth|bundle-secrets|auth-pkce)\.spec\.ts/ },
     {
       name: "authenticated",
       testMatch: /(authenticated|live-gen)\.spec\.ts/,

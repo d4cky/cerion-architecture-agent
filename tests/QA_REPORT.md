@@ -28,8 +28,8 @@ Suite: [tests/e2e/](e2e/) (`npm run qa:e2e`) · Generated on branch `chore/qa-au
 
 | ID | Status | Reason / assertion used |
 |---|---|---|
-| A1 | AUTO-SKIP | `authenticated.spec.ts` — /dashboard renders with saved session, survives `page.reload()`; re-saves refreshed cookies. First capture needs one magic-link login |
-| A2 | NEEDS-MANUAL | Real callback requires a live emailed code; bogus-code path is covered by A6 |
+| A1 | AUTO-SKIP + AUTO-PASS | `authenticated.spec.ts` — /dashboard renders with saved session, survives `page.reload()`. PKCE cookie write path now guarded by `auth-pkce.spec.ts` (verifier cookie persisted with `base64-` value, `path=/`, `SameSite=Lax`). Final email-click confirmation is manual |
+| A2 | AUTO-PASS (mechanism) | `auth-pkce.spec.ts` read path — a present verifier is read at `/auth/callback` (exchange proceeds past the verifier check); missing verifier yields an actionable message. Real emailed-code confirmation is manual |
 | A3 | AUTO-PASS | `no-auth.spec.ts` — GET /dashboard, `maxRedirects:0` → 307, `location` path `/login` |
 | A4 | AUTO-PASS | `no-auth.spec.ts` — POST /api/versions, /api/qc, /api/fal, /api/uploads/sign, /api/projects + GET /api/spend, /api/projects → all 401 |
 | A5 | NEEDS-MANUAL | Idle-session refresh timing not automatable headlessly; A1's reload + cookie-refresh partially covers it |
@@ -125,7 +125,19 @@ QA_LIVE_GEN=1 npm run qa:e2e   # + the single $0.03 Seedream run (D1/C2/J6/D4)
 
 Copy-paste before a demo; everything else above is automated or accepted.
 
-- [ ] **A2** Request a magic link, click it → lands on /dashboard with no `?error=` in the URL
+### A1/A2 — magic-link end-to-end (the PKCE flow)
+
+> **Prerequisite (the actual fix for "code verifier not found"):** in Supabase →
+> Authentication → URL Configuration, **Site URL** = the prod origin and **Redirect URLs**
+> lists `https://architect-loop.vercel.app/**` AND `http://localhost:3000/**`. If the
+> origin you land on isn't allowlisted, Supabase redirects to the Site URL — a different
+> origin without the verifier cookie — and the exchange fails even in the same browser.
+> See DEPLOY.md §1. The cookie write/read mechanism itself is covered automatically by
+> `auth-pkce.spec.ts`; only the live email click below needs a human.
+
+- [ ] **A1/A2 (localhost)** `npm run dev` → /login → request a link with a real inbox → open the
+      link **in the same browser** → lands on /dashboard, no `?error=`, and a refresh stays logged in
+- [ ] **A1/A2 (prod)** Same on `https://architect-loop.vercel.app` after this PR deploys
 - [ ] **A5** Leave a tab idle >1h, navigate → still logged in, no flicker-logout
 - [ ] **B1** Brand-new account → dashboard shows empty state + "New Project"
 - [ ] **B6** Dashboard with ≥1 project → cards show thumbnail/placeholder, version count, date
