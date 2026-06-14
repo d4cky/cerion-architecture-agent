@@ -11,9 +11,19 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    - `supabase/migrations/0001_init.sql`
    - `supabase/migrations/0002_rls.sql`
 3. Go to **Storage → Buckets → New bucket**. Name it exactly `renders`, set it to **Private**.
-4. Go to **Authentication → URL Configuration**:
-   - Add your production URL to **Site URL**: `https://your-app.vercel.app`
-   - Add to **Redirect URLs**: `https://your-app.vercel.app/auth/callback`
+4. Go to **Authentication → URL Configuration** (this controls the magic-link PKCE flow):
+   - **Site URL**: `https://your-app.vercel.app` — the canonical production origin.
+   - **Redirect URLs** — add **every** origin the app is opened from, each as a wildcard:
+     - `https://your-app.vercel.app/**` (production)
+     - `http://localhost:3000/**` (local dev)
+     - any other custom domain / Vercel alias you actually use
+
+   > **Why this matters (PKCE).** The magic link's code verifier is stored in a cookie
+   > on the origin that requested the link. Supabase only redirects back to origins in
+   > the Redirect URLs allowlist; if the landing origin isn't listed, it falls back to
+   > the Site URL — a *different* origin where that cookie doesn't exist — and the
+   > callback fails with **"PKCE code verifier not found in storage"** even in the same
+   > browser. List localhost AND prod so the origin always matches.
 
 ---
 
