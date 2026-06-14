@@ -1,11 +1,15 @@
 import { z } from "zod";
 
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
+export const ALLOWED_UPLOAD_MIME_TYPES = ["text/plain"] as const;
+
 export const modeSchema = z.enum(["quality", "latency", "cost"]);
 export const resolutionSchema = z.enum(["draft", "final"]);
 export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "text_to_image"]);
 
 export const createProjectSchema = z.object({
-  title: z.string().min(1),
+  title: z.string().trim().min(1).max(120),
   inputKind: inputKindSchema,
   // Optional for text_to_image — no source image is needed for pure text-to-image generation.
   sourcePath: z.string().min(1).optional(),
@@ -16,7 +20,7 @@ export const createProjectSchema = z.object({
 export const recordVersionSchema = z.object({
   projectId: z.string().uuid(),
   parentVersionId: z.string().uuid().optional(),
-  instruction: z.string().min(1),
+  instruction: z.string().trim().min(1).max(2000),
   modelUsed: z.string(),
   qcScore: z.number().min(0).max(1),
   falImageUrl: z.string().url(),
@@ -33,6 +37,24 @@ export const recordVersionSchema = z.object({
   isWinner: z.boolean().default(true),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;
+
+export const enhanceVersionSchema = z.object({
+  projectId: z.string().uuid(),
+});
+
+export const uploadSignSchema = z.object({
+  filename: z.string().trim().min(1).max(180).default("upload.png"),
+  contentType: z.string().trim().min(1),
+  size: z.number().int().positive().max(MAX_UPLOAD_BYTES),
+});
+
+export function sanitizeFilename(filename: string) {
+  return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180) || "upload.png";
+}
+
+export const uploadSignedDownloadSchema = z.object({
+  path: z.string().min(1),
+});
 
 export const projectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash") }),

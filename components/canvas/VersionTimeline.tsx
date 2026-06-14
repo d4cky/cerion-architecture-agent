@@ -40,6 +40,7 @@ function shortModelName(id: string | null): string {
 
 function versionLabel(v: RenderVersion, index: number): string {
   if (isBaseVersion(v)) return "Base";
+  if (v.title) return v.title;
   if (v.source === "final") return `v${index} ⬆`;
   if (v.source === "compare") {
     const name = shortModelName(v.model_used);
@@ -59,8 +60,8 @@ function formatDate(iso: string): string {
 
 function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
   if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
-  if (v.source === "compare") return "border-cyan-200 bg-cyan-50 text-neutral-800 hover:border-cyan-300";
-  if (v.source === "board")   return "border-violet-200 bg-violet-50 text-neutral-800 hover:border-violet-300";
+  if (v.source === "compare") return "border-blue-200 bg-blue-50 text-neutral-800 hover:border-blue-300";
+  if (v.source === "board")   return "border-neutral-200 bg-neutral-50 text-neutral-800 hover:border-neutral-300";
   if (v.source === "final")   return "border-amber-200 bg-amber-50 text-neutral-800 hover:border-amber-300";
   return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400";
 }
@@ -166,6 +167,143 @@ function VersionChip({
   );
 }
 
+function ComparePanel({
+  versions,
+  currentId,
+}: {
+  versions: RenderVersion[];
+  currentId?: string;
+}) {
+  const comparable = versions.filter((v) => v.signedUrl && !isBaseVersion(v));
+  const currentComparable = comparable.find((v) => v.id === currentId);
+  const [leftId, setLeftId] = useState(currentComparable?.id ?? comparable[0]?.id ?? "");
+  const [rightId, setRightId] = useState(comparable.find((v) => v.id !== (currentComparable?.id ?? comparable[0]?.id))?.id ?? comparable[0]?.id ?? "");
+  const [position, setPosition] = useState(50);
+  if (comparable.length < 2) return null;
+
+  const left = comparable.find((v) => v.id === leftId) ?? comparable[0];
+  const right = comparable.find((v) => v.id === rightId) ?? comparable[1] ?? comparable[0];
+  const labelFor = (v: RenderVersion) => versionLabel(v, versions.findIndex((x) => x.id === v.id));
+
+  return (
+    <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+      <div className="mb-3 space-y-3">
+        <p className="text-xs font-medium text-neutral-600">Compare two versions</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="min-w-0">
+            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.12em] text-neutral-400">
+              Left
+            </span>
+            <select
+              value={left.id}
+              onChange={(e) => setLeftId(e.target.value)}
+              className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900"
+              aria-label="Left version"
+            >
+              {comparable.map((v) => <option key={v.id} value={v.id}>{labelFor(v)}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0">
+            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.12em] text-neutral-400">
+              Right
+            </span>
+            <select
+              value={right.id}
+              onChange={(e) => setRightId(e.target.value)}
+              className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-neutral-900"
+              aria-label="Right version"
+            >
+              {comparable.map((v) => <option key={v.id} value={v.id}>{labelFor(v)}</option>)}
+            </select>
+          </label>
+        </div>
+        {currentComparable && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setLeftId(currentComparable.id)}
+              className="min-h-[32px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+            >
+              Put current on left
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightId(currentComparable.id)}
+              className="min-h-[32px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-600 hover:bg-neutral-100"
+            >
+              Put current on right
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+        <div className="relative aspect-video select-none bg-neutral-100">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={right.signedUrl}
+            alt={labelFor(right)}
+            className="absolute inset-0 h-full w-full object-contain"
+            draggable={false}
+          />
+          <div
+            className="absolute inset-0 overflow-hidden"
+            style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={left.signedUrl}
+              alt={labelFor(left)}
+              className="h-full w-full object-contain"
+              draggable={false}
+            />
+          </div>
+          <span className="absolute left-2 top-2 rounded bg-white/85 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-neutral-700 shadow-sm">
+            Left
+          </span>
+          <span className="absolute right-2 top-2 rounded bg-white/85 px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-neutral-700 shadow-sm">
+            Right
+          </span>
+          <div
+            className="pointer-events-none absolute inset-y-0 w-px bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+            style={{ left: `${position}%` }}
+          />
+          <div
+            className="pointer-events-none absolute top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-neutral-950 text-xs font-semibold text-white shadow"
+            style={{ left: `${position}%` }}
+          >
+            ⇄
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={position}
+            onChange={(e) => setPosition(Number(e.target.value))}
+            aria-label="Compare image split"
+            className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+          />
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-neutral-800">{labelFor(left)}</p>
+          <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-neutral-500">
+            {left.feedback_text ?? "No prompt"}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-neutral-800">{labelFor(right)}</p>
+          <p className="mt-1 line-clamp-3 text-[11px] leading-relaxed text-neutral-500">
+            {right.feedback_text ?? "No prompt"}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Group sibling nodes by batch_id; non-batch nodes returned as-is.
 function groupSiblings(nodes: TreeNode[]): Array<TreeNode | BatchCluster> {
   const result: Array<TreeNode | BatchCluster> = [];
@@ -204,10 +342,10 @@ function BatchClusterBlock({
   const [open, setOpen] = useState(true);
   const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
   const isCompare = cluster.nodes[0]?.version.source === "compare";
-  const clusterDotCls = isCompare ? "bg-cyan-400" : "bg-violet-400";
+  const clusterDotCls = isCompare ? "bg-blue-500" : "bg-neutral-400";
   const clusterBorderCls = isCompare
-    ? "border-cyan-200 bg-cyan-50/60 hover:border-cyan-300"
-    : "border-violet-200 bg-violet-50/60 hover:border-violet-300";
+    ? "border-blue-200 bg-blue-50/60 hover:border-blue-300"
+    : "border-neutral-200 bg-neutral-50/80 hover:border-neutral-300";
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
       <button
@@ -355,6 +493,8 @@ export function VersionTimeline({
           ),
         )}
       </ul>
+
+      <ComparePanel versions={versions} currentId={currentId} />
     </div>
   );
 }

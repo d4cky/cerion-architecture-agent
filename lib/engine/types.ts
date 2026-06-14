@@ -34,6 +34,8 @@ export interface GenerationInput {
   seedreamSize?: SeedreamImageSize;
   /** If set, use exactly these adapter IDs instead of mode-based selection. */
   models?: string[];
+  /** Additional reference images for edit-capable models. */
+  referenceImageUrls?: string[];
 }
 
 export interface ModelResult {

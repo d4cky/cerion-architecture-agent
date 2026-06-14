@@ -281,12 +281,12 @@ export function RenderViewport({
             {current.status}
           </span>
           {current.source === "compare" && (
-            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-cyan-100 text-cyan-700" : "bg-neutral-100 text-neutral-500"}`}>
+            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-blue-100 text-blue-700" : "bg-neutral-100 text-neutral-500"}`}>
               ⇄ compare{current.is_winner ? " · winner" : ""}
             </span>
           )}
           {current.source === "board" && (
-            <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-700">⊞ board</span>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700">⊞ board</span>
           )}
           {current.source === "final" && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">⬆ final</span>

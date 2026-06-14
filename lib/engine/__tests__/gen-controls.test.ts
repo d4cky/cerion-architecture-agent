@@ -33,6 +33,22 @@ describe("buildModelInput — base payload", () => {
     expect(p.image_urls).toEqual(["https://example.com/src.png"]);
   });
 
+  it("includes source image followed by reference images", () => {
+    const p = buildModelInput(nanoId, {
+      instruction: "x",
+      inputType: "photoreal_edit",
+      mode: "cost",
+      resolution: "draft",
+      sourceImageUrl: "https://example.com/src.png",
+      referenceImageUrls: ["https://example.com/ref-a.png", "https://example.com/ref-b.png"],
+    });
+    expect(p.image_urls).toEqual([
+      "https://example.com/src.png",
+      "https://example.com/ref-a.png",
+      "https://example.com/ref-b.png",
+    ]);
+  });
+
   it("omits image_urls when sourceImageUrl is absent", () => {
     const p = buildModelInput(nanoId, {
       instruction: "x",
@@ -331,5 +347,29 @@ describe("orchestrate — explicit models selection", () => {
 
     // cost mode picks 1; empty models array means fall through to mode
     expect(called).toHaveLength(1);
+  });
+});
+
+describe("orchestrate — mode-aware prompting", () => {
+  it("prepends the lineart rendering preamble before model generation", async () => {
+    let seenInstruction = "";
+    const adapter = {
+      id: "seedream",
+      supports: () => true,
+      estimateCostUsd: () => 0.1,
+      generate: async (input: import("../types").GenerationInput): Promise<ModelResult> => {
+        seenInstruction = input.instruction;
+        return { modelId: "seedream", imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
+      },
+    };
+
+    await orchestrate(
+      { instruction: "warm timber facade", inputType: "lineart_render", mode: "cost", resolution: "draft" },
+      {},
+      { adapters: [adapter], grade: fakeGrade },
+    );
+
+    expect(seenInstruction).toContain("Architectural lineart-to-render");
+    expect(seenInstruction).toContain("User instruction: warm timber facade");
   });
 });
