@@ -131,6 +131,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     return await runGenerate(instruction, "draft", controls);
   }
 
+  async function handleRenameVersion(versionId: string, title: string) {
+    const res = await fetch(`/api/versions/${versionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) throw new Error("rename failed");
+    patchVersionTitle(queryClient, projectId, versionId, title);
+  }
+
   async function handleApprove() {
     if (!current) return;
     setApproving(true);
@@ -429,7 +439,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               </div>
             ) : (
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-                <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} />
+                <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} onRenameVersion={handleRenameVersion} />
                 <p className="mt-4 text-center text-[11px] text-neutral-400">
                   Select a version to preview it on the left
                 </p>
