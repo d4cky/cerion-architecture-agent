@@ -524,6 +524,15 @@ export function GenerationStudioPanel({
                 <span className="text-neutral-400">— keep the building&apos;s geometry, change only what you describe</span>
               </label>
             )}
+
+            {(generator.prompt.trim() || generator.brief.length > 0) && (
+              <div className="mt-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2">
+                <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Final prompt sent</p>
+                <p className="break-words text-[11px] leading-relaxed text-neutral-600">
+                  {composeBrief(generator.prompt, generator.brief) || "—"}
+                </p>
+              </div>
+            )}
           </div>
 
           <div>
