@@ -42,6 +42,10 @@ export const enhanceVersionSchema = z.object({
   projectId: z.string().uuid(),
 });
 
+export const renameVersionSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+});
+
 export const uploadSignSchema = z.object({
   filename: z.string().trim().min(1).max(180).default("upload.png"),
   contentType: z.string().trim().min(1),

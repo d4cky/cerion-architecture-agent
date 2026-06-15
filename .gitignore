@@ -10,3 +10,8 @@ next-env.d.ts
 *.tsbuildinfo
 .claude
 .vercel
+
+# Playwright
+playwright-report/
+test-results/
+tests/e2e/.auth/

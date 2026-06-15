@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
+import { composeInstruction } from "@/lib/engine/orchestrator";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
@@ -179,6 +180,7 @@ export function GenerationStudioPanel({
   const [runningAll, setRunningAll] = useState(false);
   const [cardStatuses, setCardStatuses] = useState<Record<string, CardStatus>>({});
   const [batchError, setBatchError] = useState<BatchOverBudget | null>(null);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
 
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const resolvedActiveId = activeGenerator?.id ?? generators[0]?.id;
@@ -307,8 +309,9 @@ export function GenerationStudioPanel({
   }
 
   async function runGenerator(generator: ImageGenerator, opts: { fromBoardRun?: boolean } = {}) {
+    // Require a typed prompt — a .txt attachment alone must never become the whole prompt.
+    if (!generator.prompt.trim() || (isBusy && !opts.fromBoardRun)) return;
     const prompt = promptWithTextAttachments(generator);
-    if (!prompt || (isBusy && !opts.fromBoardRun)) return;
     const modelIds = getGeneratorModelIds(generator);
     if (modelIds.length === 0) return;
 
@@ -454,6 +457,28 @@ export function GenerationStudioPanel({
               placeholder="e.g. Modern glass tower at golden hour, warm marble lobby, soft overcast light…"
               className="w-full resize-y rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 disabled:opacity-50"
             />
+            <button
+              type="button"
+              onClick={() => setShowPromptPreview((v) => !v)}
+              className="mt-1.5 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
+            >
+              {showPromptPreview ? "Hide" : "Preview"} exact prompt sent to model
+            </button>
+            {showPromptPreview && (
+              <div className="mt-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-2.5">
+                <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-neutral-400">
+                  Prompt sent to {shortModelName(effectiveModelId)}
+                </p>
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-neutral-700">
+                  {composeInstruction(inputKind, promptWithTextAttachments(generator)) || "(empty — type a prompt above)"}
+                </pre>
+                {generator.attachments.some((a) => a.kind === "image" && a.url) && (
+                  <p className="mt-1.5 text-[10px] text-neutral-400">
+                    + {generator.attachments.filter((a) => a.kind === "image" && a.url).length} reference image(s) attached
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

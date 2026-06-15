@@ -18,7 +18,7 @@ export interface OrchestrateDeps {
   grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string, inputType?: GenerationInput["inputType"]) => Promise<QcVerdict>;
 }
 
-const INPUT_PREAMBLES: Record<GenerationInput["inputType"], string> = {
+export const INPUT_PREAMBLES: Record<GenerationInput["inputType"], string> = {
   photoreal_edit:
     "Photoreal architectural edit. Preserve the existing building geometry, camera angle, layout, openings, and identity. Change only what the instruction requests.",
   lineart_render:
@@ -26,6 +26,17 @@ const INPUT_PREAMBLES: Record<GenerationInput["inputType"], string> = {
   text_to_image:
     "Architectural text-to-image concept generation. Create a coherent, realistic architectural image from the brief with strong composition and plausible materials.",
 };
+
+/**
+ * The exact prompt string sent to the model: a fixed architectural preamble followed by
+ * the user's instruction. Shared so the UI can preview precisely what fal receives.
+ */
+export function composeInstruction(
+  inputType: GenerationInput["inputType"],
+  instruction: string,
+): string {
+  return `${INPUT_PREAMBLES[inputType]}\n\nUser instruction: ${instruction}`;
+}
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
   const hasSource = !!input.sourceImageUrl;
@@ -54,7 +65,7 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
 function prepareInput(input: GenerationInput): GenerationInput {
   return {
     ...input,
-    instruction: `${INPUT_PREAMBLES[input.inputType]}\n\nUser instruction: ${input.instruction}`,
+    instruction: composeInstruction(input.inputType, input.instruction),
   };
 }
 

@@ -1,6 +1,7 @@
 import { fal } from "@/lib/falClient";
 import type { AspectRatio, GenerationInput, InputType, ModelQueueStatus, ModelResult, Resolution, SeedreamImageSize } from "./types";
 import type { QueueStatus } from "@fal-ai/client";
+import { readImageSize } from "./imageSize";
 
 const MODELS = {
   nanoBananaProText: "fal-ai/nano-banana-pro",
@@ -110,14 +111,28 @@ export function buildModelInput(
   return { ...base, ...sizeParams };
 }
 
+// clarity-upscaler rejects outputs above 32 megapixels (px / 1024²). Pick the
+// largest factor (capped at 2×) that keeps the result under that ceiling, so the
+// enhance step never 422s on already-large renders. 0.97 leaves rounding headroom.
+const UPSCALE_MAX_MEGAPIXELS = 32;
+const UPSCALE_MAX_FACTOR = 2;
+
+export function safeUpscaleFactor(size: { w: number; h: number } | null): number {
+  if (!size || size.w <= 0 || size.h <= 0) return UPSCALE_MAX_FACTOR;
+  const maxPixels = UPSCALE_MAX_MEGAPIXELS * 1024 * 1024;
+  const fitFactor = Math.sqrt(maxPixels / (size.w * size.h)) * 0.97;
+  return Math.max(1, Math.min(UPSCALE_MAX_FACTOR, fitFactor));
+}
+
 export async function upscaleImage(
   imageUrl: string,
   onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
 ): Promise<UpscaleResult> {
   const startedAt = Date.now();
   const modelId = MODELS.clarityUpscaler;
+  const upscaleFactor = safeUpscaleFactor(await readImageSize(imageUrl));
   const request = fal.subscribe(modelId, {
-    input: { image_url: imageUrl },
+    input: { image_url: imageUrl, upscale_factor: upscaleFactor },
     startTimeout: Math.round(MODEL_TIMEOUT_MS / 1000),
     onQueueUpdate: (update: QueueStatus) => {
       if (update.status === "IN_QUEUE") {
