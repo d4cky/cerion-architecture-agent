@@ -139,6 +139,32 @@ export function CompareSlider({
   );
 }
 
+type Vec = { x: number; y: number };
+
+function ZoomBar({
+  label,
+  scale,
+  onZoom,
+  onReset,
+  className,
+}: {
+  label?: string;
+  scale: number;
+  onZoom: (delta: number) => void;
+  onReset: () => void;
+  className: string;
+}) {
+  return (
+    <div className={`absolute z-50 flex items-center gap-0.5 rounded-full bg-black/55 p-0.5 text-white backdrop-blur-sm ${className}`}>
+      {label && <span className="pl-1 text-[9px] font-semibold text-white/50">{label}</span>}
+      <button type="button" aria-label={`Zoom out ${label ?? ""}`} onClick={() => onZoom(-ZOOM_STEP)} disabled={scale <= MIN_SCALE} className="flex h-7 w-7 items-center justify-center rounded-full text-sm hover:bg-white/15 disabled:opacity-30">−</button>
+      <span className="w-8 text-center text-[10px] tabular-nums">{Math.round(scale * 100)}%</span>
+      <button type="button" aria-label={`Zoom in ${label ?? ""}`} onClick={() => onZoom(ZOOM_STEP)} disabled={scale >= MAX_SCALE} className="flex h-7 w-7 items-center justify-center rounded-full text-sm hover:bg-white/15 disabled:opacity-30">+</button>
+      {scale > 1 && <button type="button" onClick={onReset} className="rounded-full px-1.5 text-[10px] hover:bg-white/15">Fit</button>}
+    </div>
+  );
+}
+
 // Slider overlay mode — used only when aspect ratios match, so both images fill the same
 // frame and the wipe is a true 1:1 comparison.
 function SliderCompare({
@@ -164,23 +190,40 @@ function SliderCompare({
   className: string;
   zoomable: boolean;
 }) {
+  const linked = zoomMode === "linked";
+
   const [leftReady, setLeftReady] = useState(() => !!(left.signedUrl && probeCached(left.signedUrl)));
   const [rightReady, setRightReady] = useState(() => !!(right.signedUrl && probeCached(right.signedUrl)));
-  const [scale, setScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+  // Per-side zoom for independent mode; a single shared transform for linked mode.
+  const [linkedScale, setLinkedScale] = useState(1);
+  const [linkedOffset, setLinkedOffset] = useState<Vec>({ x: 0, y: 0 });
+  const [leftScale, setLeftScale] = useState(1);
+  const [leftOffset, setLeftOffset] = useState<Vec>({ x: 0, y: 0 });
+  const [rightScale, setRightScale] = useState(1);
+  const [rightOffset, setRightOffset] = useState<Vec>({ x: 0, y: 0 });
+
   const [isSliderDragging, setIsSliderDragging] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
 
-  const offsetRef = useRef({ x: 0, y: 0 });
-  const dragRef = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const linkedOffsetRef = useRef<Vec>({ x: 0, y: 0 });
+  const leftOffsetRef = useRef<Vec>({ x: 0, y: 0 });
+  const rightOffsetRef = useRef<Vec>({ x: 0, y: 0 });
+  const dragRef = useRef<{ side: "left" | "right" | "linked"; sx: number; sy: number; ox: number; oy: number } | null>(null);
   const sliderRef = useRef<{ startX: number; startPos: number; rectW: number } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
 
   const clamp = (n: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
 
-  useLayoutEffect(() => { offsetRef.current = offset; }, [offset]);
+  useLayoutEffect(() => { linkedOffsetRef.current = linkedOffset; }, [linkedOffset]);
+  useLayoutEffect(() => { leftOffsetRef.current = leftOffset; }, [leftOffset]);
+  useLayoutEffect(() => { rightOffsetRef.current = rightOffset; }, [rightOffset]);
 
-  const reset = useCallback(() => { setScale(1); setOffset({ x: 0, y: 0 }); }, []);
+  const reset = useCallback(() => {
+    setLinkedScale(1); setLinkedOffset({ x: 0, y: 0 });
+    setLeftScale(1); setLeftOffset({ x: 0, y: 0 });
+    setRightScale(1); setRightOffset({ x: 0, y: 0 });
+  }, []);
   useEffect(() => { reset(); }, [left.id, right.id, zoomMode, reset]);
 
   useLayoutEffect(() => {
@@ -204,40 +247,83 @@ function SliderCompare({
     setRightReady(true);
   }, [right.id]);
 
-  const layerTransform: React.CSSProperties | undefined =
-    zoomable ? { transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transformOrigin: "center center" } : undefined;
+  // Which half of the split the pointer is over — drives independent zoom/pan.
+  const sideAt = (clientX: number): "left" | "right" => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return "left";
+    return ((clientX - rect.left) / rect.width) * 100 < position ? "left" : "right";
+  };
+  const settersFor = (side: "left" | "right" | "linked") =>
+    side === "linked"
+      ? { setScale: setLinkedScale, setOffset: setLinkedOffset, ref: linkedOffsetRef }
+      : side === "left"
+        ? { setScale: setLeftScale, setOffset: setLeftOffset, ref: leftOffsetRef }
+        : { setScale: setRightScale, setOffset: setRightOffset, ref: rightOffsetRef };
+  const scaleFor = (side: "left" | "right" | "linked") =>
+    side === "linked" ? linkedScale : side === "left" ? leftScale : rightScale;
 
-  const onWheel = useCallback((e: React.WheelEvent) => {
-    if (!zoomable) return;
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cx = e.clientX - rect.left - rect.width / 2;
-    const cy = e.clientY - rect.top - rect.height / 2;
+  const applyZoom = (side: "left" | "right" | "linked", factor: number, cx: number, cy: number) => {
+    const { setScale, setOffset } = settersFor(side);
     setScale((s) => {
       const next = clamp(s * factor);
       const ratio = next / s;
       setOffset((prev) => ({ x: prev.x * ratio + cx * (1 - ratio), y: prev.y * ratio + cy * (1 - ratio) }));
       return next;
     });
-  }, [zoomable]);
+  };
 
-  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (!zoomable || e.pointerType !== "mouse" || isSliderDragging || scale <= 1) return;
+  // +/- button zoom: additive step around center, resetting pan once back to fit.
+  const stepZoom = (side: "left" | "right" | "linked", delta: number) => {
+    const { setScale, setOffset } = settersFor(side);
+    setScale((s) => {
+      const next = clamp(s + delta);
+      if (next <= 1) setOffset({ x: 0, y: 0 });
+      return next;
+    });
+  };
+
+  const transformFor = (scale: number, offset: Vec): React.CSSProperties | undefined =>
+    zoomable ? { transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, transformOrigin: "center center" } : undefined;
+  const leftTransform = linked ? transformFor(linkedScale, linkedOffset) : transformFor(leftScale, leftOffset);
+  const rightTransform = linked ? transformFor(linkedScale, linkedOffset) : transformFor(rightScale, rightOffset);
+
+  const onWheel = (e: React.WheelEvent) => {
+    if (!zoomable) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = e.clientX - rect.left - rect.width / 2;
+    const cy = e.clientY - rect.top - rect.height / 2;
+    applyZoom(linked ? "linked" : sideAt(e.clientX), factor, cx, cy);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!zoomable || e.pointerType !== "mouse" || isSliderDragging) return;
+    const side = linked ? "linked" : sideAt(e.clientX);
+    if (scaleFor(side) <= 1) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: offsetRef.current.x, oy: offsetRef.current.y };
+    const { ref } = settersFor(side);
+    dragRef.current = { side, sx: e.clientX, sy: e.clientY, ox: ref.current.x, oy: ref.current.y };
     setIsPanning(true);
-  }, [zoomable, isSliderDragging, scale]);
+  };
 
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
+  const onPointerMove = (e: React.PointerEvent) => {
     if (!dragRef.current) return;
-    setOffset({ x: dragRef.current.ox + e.clientX - dragRef.current.sx, y: dragRef.current.oy + e.clientY - dragRef.current.sy });
-  }, []);
+    const d = dragRef.current;
+    settersFor(d.side).setOffset({ x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy });
+  };
 
-  const onPointerUp = useCallback(() => { dragRef.current = null; setIsPanning(false); }, []);
+  const onPointerUp = () => { dragRef.current = null; setIsPanning(false); };
 
-  const onSliderPointerDown = useCallback((e: React.PointerEvent) => {
+  const onDoubleClick = (e: React.MouseEvent) => {
+    if (!zoomable) return;
+    const side = linked ? "linked" : sideAt(e.clientX);
+    const { setScale, setOffset } = settersFor(side);
+    if (scaleFor(side) > 1) { setScale(1); setOffset({ x: 0, y: 0 }); } else setScale(2);
+  };
+
+  const onSliderPointerDown = (e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -245,18 +331,18 @@ function SliderCompare({
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     sliderRef.current = { startX: e.clientX, startPos: position, rectW: rect.width };
     setIsSliderDragging(true);
-  }, [position]);
+  };
 
-  const onSliderPointerMove = useCallback((e: React.PointerEvent) => {
+  const onSliderPointerMove = (e: React.PointerEvent) => {
     if (!sliderRef.current) return;
     const delta = ((e.clientX - sliderRef.current.startX) / sliderRef.current.rectW) * 100;
     onPositionChange(Math.min(100, Math.max(0, sliderRef.current.startPos + delta)));
-  }, [onPositionChange]);
+  };
 
-  const onSliderPointerUp = useCallback(() => { sliderRef.current = null; setIsSliderDragging(false); }, []);
+  const onSliderPointerUp = () => { sliderRef.current = null; setIsSliderDragging(false); };
 
-  const zoomed = scale > 1;
-  const cursorCls = isSliderDragging ? "cursor-ew-resize" : isPanning ? "cursor-grabbing" : zoomable && zoomed ? "cursor-grab" : "";
+  const anyZoomed = linked ? linkedScale > 1 : leftScale > 1 || rightScale > 1;
+  const cursorCls = isSliderDragging ? "cursor-ew-resize" : isPanning ? "cursor-grabbing" : zoomable && anyZoomed ? "cursor-grab" : "";
   const canUseSlider = leftReady || rightReady;
 
   const imgStyle: React.CSSProperties = { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain" };
@@ -266,12 +352,12 @@ function SliderCompare({
       <div
         ref={viewportRef}
         className={`relative h-full w-full max-h-full select-none overflow-hidden rounded-xl bg-neutral-950 ${cursorCls} ${fillContainer ? "max-w-full" : ""}`}
-        style={{ touchAction: zoomable && zoomed ? "none" : "pan-y", width: "100%", height: "100%", maxHeight: "100%", maxWidth: "100%" }}
+        style={{ touchAction: zoomable && anyZoomed ? "none" : "pan-y", width: "100%", height: "100%", maxHeight: "100%", maxWidth: "100%" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onWheel={onWheel}
-        onDoubleClick={() => (zoomed ? reset() : setScale(2))}
+        onDoubleClick={onDoubleClick}
       >
         <div className="relative h-full w-full">
           {right.signedUrl && (
@@ -281,7 +367,7 @@ function SliderCompare({
               alt={rightLabel}
               decoding="async"
               className={`transition-opacity duration-100 ${rightReady ? "opacity-100" : "opacity-0"}`}
-              style={{ ...imgStyle, ...layerTransform }}
+              style={{ ...imgStyle, ...rightTransform }}
               draggable={false}
               onLoad={onRightLoad}
             />
@@ -294,7 +380,7 @@ function SliderCompare({
                 alt={leftLabel}
                 decoding="async"
                 className={`transition-opacity duration-100 ${leftReady ? "opacity-100" : "opacity-0"}`}
-                style={{ ...imgStyle, ...layerTransform }}
+                style={{ ...imgStyle, ...leftTransform }}
                 draggable={false}
                 onLoad={onLeftLoad}
               />
@@ -327,17 +413,38 @@ function SliderCompare({
         {!rightReady && <div className="pointer-events-none absolute right-3 bottom-3 z-40 rounded bg-black/60 px-2 py-1 text-[10px] text-white/70">Loading right…</div>}
 
         {zoomable && (leftReady || rightReady) && (
-          <div className="absolute right-2 top-2 z-50 flex items-center gap-0.5 rounded-full bg-black/55 p-0.5 text-white backdrop-blur-sm">
-            <button type="button" aria-label="Zoom out" onClick={() => setScale((s) => clamp(s - ZOOM_STEP))} disabled={scale <= MIN_SCALE} className="flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-white/15 disabled:opacity-30">−</button>
-            <span className="w-9 text-center text-[11px] tabular-nums">{Math.round(scale * 100)}%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => setScale((s) => clamp(s + ZOOM_STEP))} disabled={scale >= MAX_SCALE} className="flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-white/15 disabled:opacity-30">+</button>
-            {zoomed && <button type="button" onClick={reset} className="ml-0.5 rounded-full px-2 text-[11px] hover:bg-white/15">Fit</button>}
-          </div>
+          linked ? (
+            <ZoomBar
+              className="right-2 top-2"
+              scale={linkedScale}
+              onZoom={(d) => stepZoom("linked", d)}
+              onReset={() => { setLinkedScale(1); setLinkedOffset({ x: 0, y: 0 }); }}
+            />
+          ) : (
+            <>
+              <ZoomBar
+                label="L"
+                className="left-2 bottom-2"
+                scale={leftScale}
+                onZoom={(d) => stepZoom("left", d)}
+                onReset={() => { setLeftScale(1); setLeftOffset({ x: 0, y: 0 }); }}
+              />
+              <ZoomBar
+                label="R"
+                className="right-2 bottom-2"
+                scale={rightScale}
+                onZoom={(d) => stepZoom("right", d)}
+                onReset={() => { setRightScale(1); setRightOffset({ x: 0, y: 0 }); }}
+              />
+            </>
+          )
         )}
 
-        {zoomable && !zoomed && (leftReady || rightReady) && (
+        {zoomable && !anyZoomed && (leftReady || rightReady) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center" aria-hidden>
-            <span className="rounded-full bg-black/40 px-2.5 py-0.5 text-[10px] text-white/65 backdrop-blur-sm">scroll or double-click to zoom · drag ⇄ to compare</span>
+            <span className="rounded-full bg-black/40 px-2.5 py-0.5 text-[10px] text-white/65 backdrop-blur-sm">
+              {linked ? "scroll or double-click to zoom · drag ⇄ to compare" : "scroll on a side to zoom it independently · drag ⇄ to compare"}
+            </span>
           </div>
         )}
       </div>
