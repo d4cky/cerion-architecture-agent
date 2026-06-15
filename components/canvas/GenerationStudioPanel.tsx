@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
+import { OUTPUT_PRESETS, matchOutputPreset } from "@/lib/studio/outputPresets";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
@@ -365,6 +366,31 @@ export function GenerationStudioPanel({
                 <span className="text-neutral-400">— keep the building&apos;s geometry, change only what you describe</span>
               </label>
             )}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-neutral-700">Output</label>
+            <div className="flex flex-wrap gap-1.5">
+              {OUTPUT_PRESETS.map((p) => {
+                const active = matchOutputPreset(generator.aspectRatio, generator.seedreamSize) === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={p.hint}
+                    disabled={isBusy}
+                    onClick={() => updateGenerator(generator.id, { aspectRatio: p.aspectRatio, seedreamSize: p.seedreamSize })}
+                    className={`min-h-[36px] rounded-lg px-2.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                      active
+                        ? "bg-neutral-900 text-white"
+                        : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
