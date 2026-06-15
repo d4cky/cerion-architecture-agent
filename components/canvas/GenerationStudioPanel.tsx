@@ -6,7 +6,7 @@ import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
 import { BRIEF_CHIP_GROUPS, appendBriefPhrase } from "@/lib/studio/briefChips";
-import { loadStyles, persistStyles, addStyle, removeStyle, type SavedStyle } from "@/lib/studio/styleLibrary";
+import { loadStyles, persistStyles, addStyle, removeStyle, updateStyle, type SavedStyle } from "@/lib/studio/styleLibrary";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
@@ -187,6 +187,12 @@ export function GenerationStudioPanel({
   const [styles, setStyles] = useState<SavedStyle[]>([]);
   const [savingStyle, setSavingStyle] = useState(false);
   const [styleName, setStyleName] = useState("");
+  const [styleNote, setStyleNote] = useState("");
+  // Inline editor for an existing style (customization).
+  const [editingStyleId, setEditingStyleId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editLock, setEditLock] = useState(true);
 
   useEffect(() => { setStyles(loadStyles()); }, []);
 
@@ -204,9 +210,30 @@ export function GenerationStudioPanel({
       aspectRatio: generator.aspectRatio,
       seedreamSize: generator.seedreamSize,
       geometryLock,
+      note: styleNote.trim() || undefined,
     }));
     setStyleName("");
+    setStyleNote("");
     setSavingStyle(false);
+  }
+
+  function startEditStyle(style: SavedStyle) {
+    setEditingStyleId(style.id);
+    setEditName(style.name);
+    setEditNote(style.note ?? "");
+    setEditLock(style.geometryLock);
+    setSavingStyle(false);
+  }
+
+  function saveEditStyle(generator: ImageGenerator, recaptureFraming: boolean) {
+    if (!editingStyleId || !editName.trim()) return;
+    persist(updateStyle(styles, editingStyleId, {
+      name: editName.trim(),
+      note: editNote.trim() || undefined,
+      geometryLock: editLock,
+      ...(recaptureFraming ? { aspectRatio: generator.aspectRatio, seedreamSize: generator.seedreamSize } : {}),
+    }));
+    setEditingStyleId(null);
   }
 
   function applyStyle(generator: ImageGenerator, style: SavedStyle) {
@@ -565,40 +592,80 @@ export function GenerationStudioPanel({
           <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
             <div className="mb-2 flex items-center justify-between">
               <p className="text-xs font-medium text-neutral-700">Styles</p>
-              {savingStyle ? (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    autoFocus
-                    value={styleName}
-                    onChange={(e) => setStyleName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") saveCurrentStyle(generator); if (e.key === "Escape") { setSavingStyle(false); setStyleName(""); } }}
-                    placeholder="Style name"
-                    maxLength={40}
-                    className="h-8 w-28 rounded-lg border border-neutral-200 bg-white px-2 text-xs outline-none focus:border-neutral-400"
-                  />
-                  <button type="button" onClick={() => saveCurrentStyle(generator)} disabled={!styleName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
-                  <button type="button" onClick={() => { setSavingStyle(false); setStyleName(""); }} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">✕</button>
-                </div>
-              ) : (
-                <button type="button" onClick={() => setSavingStyle(true)} className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">
+              {!savingStyle && !editingStyleId && (
+                <button type="button" onClick={() => { setSavingStyle(true); setStyleName(""); setStyleNote(""); }} className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">
                   + Save current
                 </button>
               )}
             </div>
-            {styles.length === 0 ? (
-              <p className="text-[11px] text-neutral-400">Save the current framing &amp; geometry lock as a reusable style.</p>
+
+            {savingStyle && (
+              <div className="mb-2 space-y-1.5 rounded-lg border border-neutral-200 bg-white p-2">
+                <input
+                  autoFocus
+                  value={styleName}
+                  onChange={(e) => setStyleName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveCurrentStyle(generator); if (e.key === "Escape") setSavingStyle(false); }}
+                  placeholder="Style name"
+                  maxLength={40}
+                  className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                />
+                <input
+                  value={styleNote}
+                  onChange={(e) => setStyleNote(e.target.value)}
+                  placeholder="Optional brief to add (e.g. exposed concrete, golden hour)"
+                  maxLength={160}
+                  className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                />
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => saveCurrentStyle(generator)} disabled={!styleName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save style</button>
+                  <button type="button" onClick={() => setSavingStyle(false)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
+                  <span className="ml-auto text-[10px] text-neutral-400">captures current output + geometry</span>
+                </div>
+              </div>
+            )}
+
+            {styles.length === 0 && !savingStyle ? (
+              <p className="text-[11px] text-neutral-400">Save the current framing, geometry lock &amp; brief as a reusable style.</p>
             ) : (
               <div className="flex flex-wrap gap-1.5">
-                {styles.map((s) => (
-                  <span key={s.id} className="group inline-flex items-center overflow-hidden rounded-lg border border-neutral-200 bg-white">
-                    <button type="button" disabled={isBusy} onClick={() => applyStyle(generator, s)} title="Apply style" className="min-h-[30px] px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-900 hover:text-white disabled:opacity-50">
-                      {s.name}
-                    </button>
-                    <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} className="px-1.5 text-[11px] text-neutral-300 hover:text-red-500">
-                      ✕
-                    </button>
-                  </span>
-                ))}
+                {styles.map((s) =>
+                  editingStyleId === s.id ? (
+                    <div key={s.id} className="w-full space-y-1.5 rounded-lg border border-neutral-300 bg-white p-2">
+                      <input
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder="Style name"
+                        maxLength={40}
+                        className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                      />
+                      <input
+                        value={editNote}
+                        onChange={(e) => setEditNote(e.target.value)}
+                        placeholder="Brief to add on apply (optional)"
+                        maxLength={160}
+                        className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                      />
+                      <label className="flex items-center gap-2 text-[11px] text-neutral-600">
+                        <input type="checkbox" checked={editLock} onChange={(e) => setEditLock(e.target.checked)} className="h-3.5 w-3.5 rounded border-neutral-300 accent-neutral-900" />
+                        Lock layout &amp; proportions
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button type="button" onClick={() => saveEditStyle(generator, false)} disabled={!editName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
+                        <button type="button" onClick={() => saveEditStyle(generator, true)} disabled={!editName.trim()} title="Also overwrite the framing with the current output preset" className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-40">Save + update framing</button>
+                        <button type="button" onClick={() => setEditingStyleId(null)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <span key={s.id} className="group inline-flex items-center overflow-hidden rounded-lg border border-neutral-200 bg-white">
+                      <button type="button" disabled={isBusy} onClick={() => applyStyle(generator, s)} title={s.note ? `Apply · ${s.note}` : "Apply style"} className="min-h-[30px] px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-900 hover:text-white disabled:opacity-50">
+                        {s.name}
+                      </button>
+                      <button type="button" onClick={() => startEditStyle(s)} aria-label={`Edit ${s.name}`} title="Edit" className="px-1 text-[11px] text-neutral-300 hover:text-neutral-700">✎</button>
+                      <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} title="Delete" className="px-1.5 text-[11px] text-neutral-300 hover:text-red-500">✕</button>
+                    </span>
+                  ),
+                )}
               </div>
             )}
           </div>

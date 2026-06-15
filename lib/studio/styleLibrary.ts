@@ -27,6 +27,11 @@ export function removeStyle(list: SavedStyle[], id: string): SavedStyle[] {
   return list.filter((s) => s.id !== id);
 }
 
+/** Patch a style in place (for editing name/note/framing/geometry). */
+export function updateStyle(list: SavedStyle[], id: string, patch: Partial<Omit<SavedStyle, "id">>): SavedStyle[] {
+  return list.map((s) => (s.id === id ? { ...s, ...patch } : s));
+}
+
 // ── localStorage I/O (thin, SSR-safe) ────────────────────────────────────────
 export function loadStyles(): SavedStyle[] {
   if (typeof window === "undefined") return [];

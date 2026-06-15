@@ -50,4 +50,29 @@ describe("output params reach each model correctly", () => {
     const out = buildModelInput(NANO_EDIT, { ...input(OUTPUT_PRESETS[0], true), resolution: "final" });
     expect(out.resolution).toBe("4K");
   });
+
+  describe('"auto" aspect ratio', () => {
+    const autoInput = (withSource: boolean): GenerationInput => ({
+      instruction: "x",
+      inputType: withSource ? "photoreal_edit" : "text_to_image",
+      mode: "cost",
+      resolution: "draft",
+      aspectRatio: "auto",
+      seedreamSize: "auto_2K",
+      sourceImageUrl: withSource ? "https://example.com/s.png" : undefined,
+    });
+
+    it("Nano omits aspect_ratio for auto (no invalid 'auto' value sent)", () => {
+      const out = buildModelInput(NANO_EDIT, autoInput(true));
+      expect(out.aspect_ratio).toBeUndefined();
+    });
+
+    it("Seedream maps auto to a valid auto size", () => {
+      expect(buildModelInput(SEEDREAM, autoInput(true)).image_size).toBe("auto_2K");
+    });
+
+    it("Ideogram maps auto to a valid ratio", () => {
+      expect(buildModelInput(IDEOGRAM, autoInput(false)).aspect_ratio).toBe("1:1");
+    });
+  });
 });
