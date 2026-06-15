@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
+import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSort";
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 
@@ -60,11 +61,18 @@ export default function DashboardPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ProjectSort>("newest");
 
   const { data: projects, isLoading, error } = useQuery({
     queryKey: ["projects", tab],
     queryFn: () => fetchProjects(tab === "trash"),
   });
+
+  const visibleProjects = useMemo(
+    () => filterAndSortProjects(projects ?? [], search, sort),
+    [projects, search, sort],
+  );
 
   function switchTab(next: DashboardTab) {
     setTab(next);
@@ -139,6 +147,31 @@ export default function DashboardPage() {
         </button>
       </div>
 
+      {projects && projects.length > 0 && (
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">⌕</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Search ${tab === "trash" ? "trash" : "projects"}…`}
+              className="min-h-[42px] w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5"
+            />
+          </div>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as ProjectSort)}
+            aria-label="Sort projects"
+            className="min-h-[42px] rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
+        </div>
+      )}
+
       {actionError && (
         <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{actionError}</p>
       )}
@@ -192,8 +225,14 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {projects && projects.length > 0 && visibleProjects.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-10 text-center text-sm text-neutral-500">
+          No projects match “{search}”.
+        </div>
+      )}
+
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects?.map((p) => {
+        {visibleProjects.map((p) => {
           const count = p.render_versions[0]?.count ?? 0;
           const dateLabel = tab === "trash" && p.deleted_at
             ? `Deleted ${formatDate(p.deleted_at)}`
@@ -298,7 +337,46 @@ export default function DashboardPage() {
           );
         })}
       </ul>
+
+      {tab === "active" && !isLoading && <ComingSoonSection />}
     </main>
+  );
+}
+
+const COMING_SOON: { icon: string; title: string; desc: string }[] = [
+  { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
+  { icon: "⧉", title: "Style library", desc: "Save material, lighting & camera recipes and reuse them across projects." },
+  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
+  { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
+];
+
+function ComingSoonSection() {
+  return (
+    <section className="mt-10">
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-sm font-semibold text-neutral-700">More tools</h2>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+          Coming soon
+        </span>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {COMING_SOON.map((t) => (
+          <button
+            key={t.title}
+            type="button"
+            disabled
+            title="Coming soon"
+            className="flex cursor-not-allowed flex-col gap-2 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 p-4 text-left"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-lg text-neutral-400 shadow-sm">
+              {t.icon}
+            </span>
+            <span className="text-sm font-medium text-neutral-600">{t.title}</span>
+            <span className="text-[11px] leading-snug text-neutral-400">{t.desc}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
