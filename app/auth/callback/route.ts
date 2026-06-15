@@ -2,6 +2,15 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Magic-link callback: exchange ?code= for a session and write auth cookies on the redirect.
+//
+// PKCE note: the code verifier is a cookie written by the browser client at
+// link-request time (sb-<ref>-auth-token-code-verifier). It is read back here by
+// the server client bound to THIS request's cookies. The exchange therefore only
+// succeeds when the user lands on the SAME origin that requested the link — which
+// requires the Supabase Auth "Redirect URLs" allowlist + "Site URL" to match the
+// app origin (localhost AND prod). A mismatch makes Supabase redirect to a
+// different origin where the verifier cookie does not exist, surfacing as
+// "PKCE code verifier not found in storage". See DEPLOY.md §1.
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
@@ -33,8 +42,16 @@ export async function GET(request: NextRequest) {
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
-    const msg = encodeURIComponent(error.message);
-    return NextResponse.redirect(new URL(`/login?error=${msg}`, origin));
+    // The verifier cookie was absent on this origin — almost always a redirect-URL
+    // / origin-mismatch config issue, not a transient failure. Give an actionable
+    // message instead of leaking the raw SDK string.
+    const verifierMissing = /code verifier/i.test(error.message);
+    const msg = verifierMissing
+      ? "Sign-in link could not be verified on this device. Open the link in the same browser " +
+        "you requested it from, and make sure this site's URL is listed under Supabase " +
+        "Authentication → Redirect URLs."
+      : error.message;
+    return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(msg)}`, origin));
   }
 
   return response;
