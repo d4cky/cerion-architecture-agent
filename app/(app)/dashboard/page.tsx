@@ -345,7 +345,7 @@ export default function DashboardPage() {
 
 const COMING_SOON: { icon: string; title: string; desc: string }[] = [
   { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
-  { icon: "⧉", title: "Style library", desc: "Save material, lighting & camera recipes and reuse them across projects." },
+  { icon: "⧉", title: "Shared library", desc: "Sync your saved styles & references across devices and your team." },
   { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
   { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
 ];

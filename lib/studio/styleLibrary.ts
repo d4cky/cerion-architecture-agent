@@ -1,0 +1,48 @@
+import type { AspectRatio, SeedreamImageSize } from "@/lib/engine/types";
+
+/**
+ * A reusable "style" — the framing + treatment a render should adopt. Saved locally so an
+ * architect can capture a look once and re-apply it to any generator.
+ */
+export interface SavedStyle {
+  id: string;
+  name: string;
+  aspectRatio: AspectRatio;
+  seedreamSize: SeedreamImageSize;
+  geometryLock: boolean;
+  /** Optional brief text appended to the prompt when applied (materials, lighting, camera…). */
+  note?: string;
+}
+
+const STORAGE_KEY = "architect.savedStyles.v1";
+
+// ── Pure reducers (unit-tested) ──────────────────────────────────────────────
+/** Add a style, replacing any existing one with the same name (case-insensitive). Newest first. */
+export function addStyle(list: SavedStyle[], style: SavedStyle): SavedStyle[] {
+  const without = list.filter((s) => s.name.trim().toLowerCase() !== style.name.trim().toLowerCase());
+  return [style, ...without];
+}
+
+export function removeStyle(list: SavedStyle[], id: string): SavedStyle[] {
+  return list.filter((s) => s.id !== id);
+}
+
+// ── localStorage I/O (thin, SSR-safe) ────────────────────────────────────────
+export function loadStyles(): SavedStyle[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
+    return Array.isArray(parsed) ? (parsed as SavedStyle[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function persistStyles(list: SavedStyle[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  } catch {
+    // storage full / disabled — styles simply won't persist this session.
+  }
+}
