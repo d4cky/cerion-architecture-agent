@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
+import { BRIEF_CHIP_GROUPS, appendBriefPhrase } from "@/lib/studio/briefChips";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
@@ -180,6 +181,7 @@ export function GenerationStudioPanel({
   // Geometry Lock applies wherever there's existing geometry to preserve (any image edit).
   const showGeometryLock = inputKind !== "text_to_image" || !!hasSourceImage;
   const [geometryLock, setGeometryLock] = useState(true);
+  const [briefOpen, setBriefOpen] = useState(false);
 
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const resolvedActiveId = activeGenerator?.id ?? generators[0]?.id;
@@ -365,6 +367,36 @@ export function GenerationStudioPanel({
               placeholder="e.g. Modern glass tower at golden hour, warm marble lobby, soft overcast light…"
               className="w-full resize-y rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 disabled:opacity-50"
             />
+
+            <button
+              type="button"
+              onClick={() => setBriefOpen((v) => !v)}
+              className="mt-1.5 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
+            >
+              {briefOpen ? "Hide" : "Add"} brief details (material, light, camera…)
+            </button>
+            {briefOpen && (
+              <div className="mt-2 space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
+                {BRIEF_CHIP_GROUPS.map((group) => (
+                  <div key={group.id}>
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">{group.label}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.options.map((phrase) => (
+                        <button
+                          key={phrase}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => updateGenerator(generator.id, { prompt: appendBriefPhrase(generator.prompt, phrase) })}
+                          className="min-h-[30px] rounded-lg border border-neutral-200 bg-white px-2.5 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white disabled:opacity-50"
+                        >
+                          + {phrase}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
             {showGeometryLock && (
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-neutral-600">
                 <input
