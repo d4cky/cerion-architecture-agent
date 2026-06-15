@@ -160,7 +160,7 @@ export function CompareViewer({
           </button>
         </div>
 
-        <div className="shrink-0 space-y-2 border-b border-white/10 px-4 py-2.5">
+        <div className="relative z-[60] shrink-0 space-y-2 border-b border-white/10 bg-black px-4 py-2.5">
           <div className="grid gap-2 sm:grid-cols-2">
             <CompareVersionPicker side="left" value={leftId} options={pickerOptions} onChange={onLeftChange} />
             <CompareVersionPicker side="right" value={rightId} options={pickerOptions} onChange={onRightChange} />
