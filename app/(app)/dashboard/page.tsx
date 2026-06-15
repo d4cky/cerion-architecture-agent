@@ -8,6 +8,7 @@ import { SkeletonCard } from "@/components/ui/Skeleton";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import type { InputType } from "@/lib/engine/types";
+import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 
 const RENDERS_BUCKET = "renders";
 
@@ -330,12 +331,14 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
   async function handleSubmit() {
     const file = fileRef.current?.files?.[0];
-    const needsImage = inputKind !== "text_to_image";
-    if (!title.trim() || (needsImage && !file)) {
-      setFormError(needsImage ? "Add a title and choose a source image to continue." : "Add a title to continue.");
+    const needsImage = workflowNeedsImage(inputKind);
+    if (needsImage && !file) {
+      setFormError("Add a source image to continue.");
       return;
     }
     setFormError(null);
+    // Title is optional — default it so creation is never blocked on a name.
+    const finalTitle = title.trim() || `Untitled ${WORKFLOW_MODES[inputKind].label.toLowerCase()}`;
 
     try {
       let sourcePath: string | undefined;
@@ -366,7 +369,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
       const createRes = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), inputKind, sourcePath }),
+        body: JSON.stringify({ title: finalTitle, inputKind, sourcePath }),
       });
       if (!createRes.ok) {
         const body = await createRes.json().catch(() => ({})) as { error?: string };
@@ -383,34 +386,73 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
   const busy = step !== "form";
 
+  const needsImage = workflowNeedsImage(inputKind);
+
   return (
     <div className="mb-8 animate-fade-scale-in rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 text-sm font-semibold">New project</h2>
-      <div className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold">New project</h2>
+      <p className="mt-0.5 mb-4 text-xs text-neutral-500">Pick a workflow, or just upload an image and we&apos;ll set it for you.</p>
+
+      <div className="flex flex-col gap-4">
+        {/* Workflow selector — architect-facing labels, descriptions inline */}
+        <div role="radiogroup" aria-label="Workflow" className="grid gap-2 sm:grid-cols-3">
+          {WORKFLOW_ORDER.map((kind) => {
+            const mode = WORKFLOW_MODES[kind];
+            const active = inputKind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setInputKind(kind)}
+                disabled={busy}
+                className={`flex min-h-[44px] flex-col gap-1 rounded-xl border p-3 text-left transition-colors disabled:opacity-50 ${
+                  active
+                    ? "border-neutral-900 bg-neutral-900 text-white shadow-sm"
+                    : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400"
+                }`}
+              >
+                <span className="text-sm font-semibold">{mode.label}</span>
+                <span className={`text-[11px] leading-snug ${active ? "text-white/70" : "text-neutral-500"}`}>
+                  {mode.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {needsImage && (
+          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
+            <span className="text-xs font-medium text-neutral-500">
+              {inputKind === "lineart_render" ? "Sketch / line drawing" : "Source image"}
+            </span>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={(e) => {
+                // Auto-pick a workflow from the upload only while on the default — never override
+                // an explicit Render-a-sketch choice.
+                if (inputKind === "text_to_image" && e.target.files?.length) {
+                  setInputKind(deriveInputKind({ hasImage: true }));
+                }
+              }}
+              className="text-sm"
+            />
+          </label>
+        )}
+
         <input
           type="text"
-          placeholder="Project title"
+          placeholder="Project name (optional)"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={busy}
           className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
         />
-        <select
-          value={inputKind}
-          onChange={(e) => setInputKind(e.target.value as InputType)}
-          disabled={busy}
-          className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
-        >
-          <option value="photoreal_edit">Photoreal edit</option>
-          <option value="lineart_render">Lineart render</option>
-          <option value="text_to_image">Text to image</option>
-        </select>
-        {inputKind !== "text_to_image" && (
-          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
-            <span className="text-xs font-medium text-neutral-500">Source image</span>
-            <input ref={fileRef} type="file" accept="image/*" disabled={busy} className="text-sm" />
-          </label>
-        )}
+
         {formError && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{formError}</p>
         )}
