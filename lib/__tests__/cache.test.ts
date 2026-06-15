@@ -90,4 +90,19 @@ describe("findCachedVersion", () => {
   it("returns null for empty versions array", () => {
     expect(findCachedVersion({ parentId: "pid", instruction: "test", versions: [] })).toBeNull();
   });
+
+  it("never reuses a cached render when reference images are attached", () => {
+    const v = makeVersion({ parent_id: "pid", feedback_text: "swap the chair" });
+    expect(
+      findCachedVersion({ parentId: "pid", instruction: "swap the chair", versions: [v] })?.id,
+    ).toBe("v1");
+    expect(
+      findCachedVersion({
+        parentId: "pid",
+        instruction: "swap the chair",
+        versions: [v],
+        referenceImageUrls: ["https://example.com/chair.png"],
+      }),
+    ).toBeNull();
+  });
 });

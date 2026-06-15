@@ -66,6 +66,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       aspectRatio?: AspectRatio;
       seedreamSize?: SeedreamImageSize;
       models?: string[];
+      referenceImageUrls?: string[];
       appendResults?: boolean;
       generatorId?: string;
       batchId?: string;
@@ -84,6 +85,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       setError(null);
 
       // Cache check: reuse an existing ready version with same parent + instruction.
+      // (Reference-image edits bypass this — see findCachedVersion.)
       const cachedVersions =
         queryClient.getQueryData<{ versions: RenderVersion[] }>(["project", projectId])
           ?.versions ?? [];
@@ -92,6 +94,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         instruction: opts.instruction,
         resolution: opts.resolution ?? "draft",
         versions: cachedVersions,
+        referenceImageUrls: opts.referenceImageUrls,
       });
       if (cached) {
         // Surface the cached render as a candidate so the studio card shows a result
@@ -136,6 +139,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             aspectRatio: opts.aspectRatio,
             seedreamSize: opts.seedreamSize,
             models: opts.models,
+            referenceImageUrls: opts.referenceImageUrls,
           },
           {
             onModelProgress: (modelId, status, queuePosition) => {

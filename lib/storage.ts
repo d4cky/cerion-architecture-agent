@@ -7,10 +7,26 @@ export function renderPath(userId: string, projectId: string, versionId: string)
 }
 
 // Server-side: download an ephemeral fal image and store it permanently. One image,
-// a few seconds — comfortably inside the Hobby function limit.
+// a few seconds — comfortably inside the Hobby function limit. The fetch is retried once
+// because a single transient hiccup here surfaces as "Couldn't save this version" even
+// though the render succeeded.
+export async function fetchWithRetry(url: string, attempts = 2, delayMs = 400): Promise<Response> {
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return res;
+      lastErr = new Error(`fetch failed ${res.status}`);
+    } catch (e) {
+      lastErr = e;
+    }
+    if (i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+  }
+  throw new Error(`persistFromUrl: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
+}
+
 export async function persistFromUrl(sb: SupabaseClient, path: string, url: string) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`persistFromUrl: fetch failed ${res.status}`);
+  const res = await fetchWithRetry(url);
   const buf = Buffer.from(await res.arrayBuffer());
   const { error } = await sb.storage
     .from(RENDERS_BUCKET)

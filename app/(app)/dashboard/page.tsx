@@ -347,7 +347,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         const signRes = await fetch("/api/uploads/sign", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: file.name }),
+          body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
         });
         if (!signRes.ok) throw new Error("Failed to get upload URL");
         const { path, token } = (await signRes.json()) as { path: string; token: string };

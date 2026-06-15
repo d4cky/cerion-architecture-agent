@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
+import { CompareViewer } from "@/components/canvas/CompareViewer";
+import { VersionNameEditor } from "@/components/canvas/VersionNameEditor";
+import { useAspectMismatch, type CompareFitMode, type CompareZoomMode } from "@/components/canvas/CompareSlider";
 
 type TreeNode = { version: RenderVersion; children: TreeNode[] }
 
@@ -40,6 +43,7 @@ function shortModelName(id: string | null): string {
 
 function versionLabel(v: RenderVersion, index: number): string {
   if (isBaseVersion(v)) return "Base";
+  if (v.title) return v.title;
   if (v.source === "final") return `v${index} ⬆`;
   if (v.source === "compare") {
     const name = shortModelName(v.model_used);
@@ -59,8 +63,8 @@ function formatDate(iso: string): string {
 
 function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
   if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
-  if (v.source === "compare") return "border-cyan-200 bg-cyan-50 text-neutral-800 hover:border-cyan-300";
-  if (v.source === "board")   return "border-violet-200 bg-violet-50 text-neutral-800 hover:border-violet-300";
+  if (v.source === "compare") return "border-blue-200 bg-blue-50 text-neutral-800 hover:border-blue-300";
+  if (v.source === "board")   return "border-neutral-200 bg-neutral-50 text-neutral-800 hover:border-neutral-300";
   if (v.source === "final")   return "border-amber-200 bg-amber-50 text-neutral-800 hover:border-amber-300";
   return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400";
 }
@@ -70,12 +74,14 @@ function VersionChip({
   index,
   currentId,
   onSelect,
+  onRenameVersion,
   compact,
 }: {
   version: RenderVersion;
   index: number;
   currentId?: string;
   onSelect: (id: string) => void;
+  onRenameVersion?: (versionId: string, title: string) => Promise<void>;
   compact?: boolean;
 }) {
   const [showInfo, setShowInfo] = useState(false);
@@ -148,9 +154,21 @@ function VersionChip({
       {/* Detail panel — expands inline below the chip */}
       {showInfo && (
         <div className="mb-1 mt-0.5 rounded-lg border border-neutral-100 bg-white px-3 py-2.5 text-[11px] shadow-sm">
+          {onRenameVersion && (
+            <div className="mb-2.5">
+              <VersionNameEditor
+                versionId={version.id}
+                title={version.title}
+                fallback={label}
+                onRename={onRenameVersion}
+              />
+            </div>
+          )}
           <p className="mb-1.5 font-medium text-neutral-400">{formatDate(version.created_at)}</p>
           {version.feedback_text ? (
-            <p className="break-words leading-relaxed text-neutral-700">{version.feedback_text}</p>
+            <p className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed text-neutral-700">
+              {version.feedback_text}
+            </p>
           ) : (
             <p className="italic text-neutral-400">No prompt</p>
           )}
@@ -161,6 +179,131 @@ function VersionChip({
             {version.source !== "revise" && <span className="capitalize">{version.source}</span>}
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+function compareOptionLabel(v: RenderVersion, index: number): string {
+  const model = shortModelName(v.model_used);
+  const qc = typeof v.qc_score === "number" ? ` · QC ${v.qc_score.toFixed(2)}` : "";
+  if (v.source === "compare") return `${model}${v.is_winner ? " ✓" : ""}${qc}`;
+  if (v.title) return `${v.title} · ${model}${qc}`;
+  return `v${index}${qc}`;
+}
+
+function defaultComparePair(
+  comparable: RenderVersion[],
+  currentId?: string,
+): { leftId: string; rightId: string } {
+  const current = comparable.find((v) => v.id === currentId) ?? comparable[comparable.length - 1];
+  const parent = current.parent_id ? comparable.find((v) => v.id === current.parent_id) : undefined;
+  const fallback = comparable.find((v) => v.id !== current.id) ?? comparable[0];
+  return { leftId: current.id, rightId: (parent ?? fallback).id };
+}
+
+function ComparePanel({
+  versions,
+  currentId,
+  onRenameVersion,
+}: {
+  versions: RenderVersion[];
+  currentId?: string;
+  onRenameVersion: (versionId: string, title: string) => Promise<void>;
+}) {
+  const comparable = useMemo(() => versions.filter((v) => v.signedUrl && !isBaseVersion(v)), [versions]);
+  const defaults = useMemo(() => defaultComparePair(comparable, currentId), [comparable, currentId]);
+  const [leftId, setLeftId] = useState(defaults.leftId);
+  const [rightId, setRightId] = useState(defaults.rightId);
+  const [position, setPosition] = useState(50);
+  const [fitMode, setFitMode] = useState<CompareFitMode>("contain");
+  const [zoomMode, setZoomMode] = useState<CompareZoomMode>("independent");
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const userPickedFit = useRef(false);
+
+  const indexById = useMemo(() => new Map(versions.map((v, i) => [v.id, i])), [versions]);
+  const pickerOptions = useMemo(
+    () => comparable.map((v) => ({ id: v.id, label: compareOptionLabel(v, indexById.get(v.id) ?? 0) })),
+    [comparable, indexById],
+  );
+
+  const left = comparable.find((v) => v.id === leftId) ?? comparable[0];
+  const right = comparable.find((v) => v.id === rightId) ?? comparable[1] ?? comparable[0];
+  const aspectMismatch = useAspectMismatch(left?.id ?? "", left?.signedUrl, right?.id ?? "", right?.signedUrl);
+
+  // Reset compare pair when the active version changes; defaults also heal missing ids.
+  useEffect(() => {
+    setLeftId(defaults.leftId);
+    setRightId(defaults.rightId);
+  }, [currentId, defaults.leftId, defaults.rightId]);
+
+  // Slider only works for matching aspect ratios; different ratios always go side by side.
+  useEffect(() => {
+    if (aspectMismatch) {
+      setFitMode("side-by-side");
+      return;
+    }
+    if (userPickedFit.current) return;
+    setFitMode("contain");
+  }, [leftId, rightId, aspectMismatch]);
+
+  if (comparable.length < 2 || !left || !right) return null;
+
+  const previewUrl =
+    comparable.find((v) => v.id === currentId)?.signedUrl ??
+    comparable[comparable.length - 1]?.signedUrl;
+
+  return (
+    <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+      <p className="mb-2 text-xs font-medium text-neutral-600">Compare versions</p>
+
+      <button
+        type="button"
+        onClick={() => setViewerOpen(true)}
+        className="group relative w-full overflow-hidden rounded-xl border border-neutral-200 bg-neutral-900 text-left transition-colors hover:border-neutral-300 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
+        aria-label="Open compare viewer"
+      >
+        {previewUrl ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={previewUrl}
+            alt=""
+            decoding="async"
+            className="h-24 w-full object-cover opacity-50 transition-opacity group-hover:opacity-40"
+            draggable={false}
+          />
+        ) : (
+          <div className="flex h-24 items-center justify-center bg-neutral-800 text-2xl text-white/30">⇄</div>
+        )}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35 transition-colors group-hover:bg-black/45">
+          <span className="text-lg text-white/90">⇄</span>
+          <span className="rounded-full bg-black/55 px-3 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+            Open compare viewer
+          </span>
+        </div>
+      </button>
+
+      {viewerOpen && (
+        <CompareViewer
+          left={left}
+          right={right}
+          pickerOptions={pickerOptions}
+          leftId={leftId}
+          rightId={rightId}
+          onLeftChange={setLeftId}
+          onRightChange={setRightId}
+          position={position}
+          onPositionChange={setPosition}
+          fitMode={fitMode}
+          onFitModeChange={(m) => { userPickedFit.current = true; setFitMode(m); }}
+          zoomMode={zoomMode}
+          onZoomModeChange={setZoomMode}
+          aspectMismatch={aspectMismatch}
+          leftNameFallback={`v${indexById.get(left.id) ?? 0}`}
+          rightNameFallback={`v${indexById.get(right.id) ?? 0}`}
+          onRenameVersion={onRenameVersion}
+          onClose={() => setViewerOpen(false)}
+        />
       )}
     </div>
   );
@@ -194,20 +337,22 @@ function BatchClusterBlock({
   indexById,
   currentId,
   onSelect,
+  onRenameVersion,
 }: {
   cluster: BatchCluster;
   depth: number;
   indexById: Map<string, number>;
   currentId?: string;
   onSelect: (id: string) => void;
+  onRenameVersion?: (versionId: string, title: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(true);
   const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
   const isCompare = cluster.nodes[0]?.version.source === "compare";
-  const clusterDotCls = isCompare ? "bg-cyan-400" : "bg-violet-400";
+  const clusterDotCls = isCompare ? "bg-blue-500" : "bg-neutral-400";
   const clusterBorderCls = isCompare
-    ? "border-cyan-200 bg-cyan-50/60 hover:border-cyan-300"
-    : "border-violet-200 bg-violet-50/60 hover:border-violet-300";
+    ? "border-blue-200 bg-blue-50/60 hover:border-blue-300"
+    : "border-neutral-200 bg-neutral-50/80 hover:border-neutral-300";
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
       <button
@@ -231,6 +376,7 @@ function BatchClusterBlock({
               indexById={indexById}
               currentId={currentId}
               onSelect={onSelect}
+              onRenameVersion={onRenameVersion}
             />
           ))}
           {hasChildren && null /* children rendered inside each TreeBranch */}
@@ -246,18 +392,20 @@ function TreeBranch({
   indexById,
   currentId,
   onSelect,
+  onRenameVersion,
 }: {
   node: TreeNode;
   depth: number;
   indexById: Map<string, number>;
   currentId?: string;
   onSelect: (id: string) => void;
+  onRenameVersion?: (versionId: string, title: string) => Promise<void>;
 }) {
   const idx = indexById.get(node.version.id) ?? 0;
   const grouped = groupSiblings(node.children);
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
-      <VersionChip version={node.version} index={idx} currentId={currentId} onSelect={onSelect} />
+      <VersionChip version={node.version} index={idx} currentId={currentId} onSelect={onSelect} onRenameVersion={onRenameVersion} />
       {grouped.length > 0 && (
         <ul className="mt-1 space-y-1">
           {grouped.map((item) =>
@@ -269,6 +417,7 @@ function TreeBranch({
                 indexById={indexById}
                 currentId={currentId}
                 onSelect={onSelect}
+                onRenameVersion={onRenameVersion}
               />
             ) : (
               <TreeBranch
@@ -278,6 +427,7 @@ function TreeBranch({
                 indexById={indexById}
                 currentId={currentId}
                 onSelect={onSelect}
+                onRenameVersion={onRenameVersion}
               />
             ),
           )}
@@ -292,10 +442,12 @@ export function VersionTimeline({
   versions,
   currentId,
   onSelect,
+  onRenameVersion,
 }: {
   versions: RenderVersion[];
   currentId?: string;
   onSelect: (id: string) => void;
+  onRenameVersion: (versionId: string, title: string) => Promise<void>;
 }) {
   if (versions.length === 0) return null;
 
@@ -342,6 +494,7 @@ export function VersionTimeline({
               indexById={indexById}
               currentId={currentId}
               onSelect={onSelect}
+              onRenameVersion={onRenameVersion}
             />
           ) : (
             <TreeBranch
@@ -351,10 +504,13 @@ export function VersionTimeline({
               indexById={indexById}
               currentId={currentId}
               onSelect={onSelect}
+              onRenameVersion={onRenameVersion}
             />
           ),
         )}
       </ul>
+
+      <ComparePanel versions={versions} currentId={currentId} onRenameVersion={onRenameVersion} />
     </div>
   );
 }

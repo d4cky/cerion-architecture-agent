@@ -5,11 +5,13 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { parseDimensions, computeQcScore } from "@/lib/engine/qc";
 import type { QcDimensions } from "@/lib/engine/types";
+import { inputKindSchema } from "@/lib/validation";
 
 const bodySchema = z.object({
   imageUrl: z.string().url(),
   sourceImageUrl: z.string().url().optional(), // source for consistency scoring; absent on text-to-image
   instruction: z.string().min(1),
+  inputType: inputKindSchema.default("photoreal_edit"),
 });
 
 // Prompt when we have both before+after images.
@@ -62,7 +64,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
-  const { imageUrl, sourceImageUrl, instruction } = parsed.data;
+  const { imageUrl, sourceImageUrl, instruction, inputType } = parsed.data;
 
   const key = cacheKey(sourceImageUrl, imageUrl, instruction);
   const hit = qcCache.get(key);
@@ -106,7 +108,12 @@ export async function POST(req: NextRequest) {
   }
 
   const hasSource = Boolean(srcBytes);
-  const systemPrompt = hasSource ? EDIT_PROMPT : TEXT_PROMPT;
+  const systemPrompt = inputType === "lineart_render"
+    ? EDIT_PROMPT.replace(
+        "is the building geometry, layout, and identity preserved vs the source?",
+        "does the render respect the sketch composition while allowing photoreal interpretation?",
+      )
+    : hasSource ? EDIT_PROMPT : TEXT_PROMPT;
 
   const parts = [
     createPartFromText(`${systemPrompt}\n\nRequested change: "${instruction}"`),
@@ -127,7 +134,7 @@ export async function POST(req: NextRequest) {
 
   function parseAndScore(text: string): CachedResult {
     const dimensions = parseDimensions(text);
-    const score = computeQcScore(dimensions);
+    const score = computeQcScore(dimensions, inputType);
     const reasons: string[] = [];
     try {
       const cleaned = text.replace(/```json|```/g, "").trim();

@@ -9,7 +9,11 @@ export function findCachedVersion(opts: {
   instruction: string;
   resolution?: RenderVersion["resolution"];
   versions: RenderVersion[];
+  referenceImageUrls?: string[];
 }): RenderVersion | null {
+  // Reference-image edits aren't reproducible from instruction text — the version row
+  // doesn't record which images were attached — so never reuse a cached render for them.
+  if (opts.referenceImageUrls && opts.referenceImageUrls.length > 0) return null;
   const norm = normalizeInstruction(opts.instruction);
   return (
     opts.versions.find(
