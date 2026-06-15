@@ -424,7 +424,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           </div>
 
           <div className="flex-1 overflow-y-auto lg:pr-1">
-            {sidebarTab === "create" ? (
+            {/* Both panels stay mounted — toggling visibility preserves in-progress generator
+                config across Create/History switches (and the auto-switch to History on generate). */}
+            <div className={sidebarTab === "create" ? "" : "hidden"}>
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
                 <GenerationStudioPanel
                   disabled={isGenerating || isTrashed}
@@ -438,14 +440,15 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   onSubmit={handleGenerate}
                 />
               </div>
-            ) : (
+            </div>
+            <div className={sidebarTab === "history" ? "" : "hidden"}>
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
                 <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} onRenameVersion={handleRenameVersion} />
                 <p className="mt-4 text-center text-[11px] text-neutral-400">
                   Select a version to preview it on the left
                 </p>
               </div>
-            )}
+            </div>
           </div>
         </aside>
       </div>

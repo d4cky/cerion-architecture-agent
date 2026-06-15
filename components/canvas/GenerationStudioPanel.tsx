@@ -62,10 +62,10 @@ interface ImageGenerator {
   id: string;
   name: string;
   prompt: string;
-  modelId: string;
+  /** One or more models to run. One = a single render; several = a side-by-side comparison. */
+  modelIds: string[];
   aspectRatio: AspectRatio;
   seedreamSize: SeedreamImageSize;
-  compareModels: boolean;
   status: GeneratorStatus;
 }
 
@@ -164,10 +164,9 @@ export function GenerationStudioPanel({
     id: `generator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     name,
     prompt,
-    modelId: modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? ""),
+    modelIds: [modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? "")].filter(Boolean),
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
-    compareModels: false,
     status: "idle",
   });
 
@@ -185,13 +184,23 @@ export function GenerationStudioPanel({
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const resolvedActiveId = activeGenerator?.id ?? generators[0]?.id;
 
-  const resolveModelId = (generator: ImageGenerator) =>
-    supportedModels.some((m) => m.id === generator.modelId)
-      ? generator.modelId
-      : (defaultModel?.id ?? "");
+  // The generator's selected models, filtered to those valid for the current mode; never empty.
+  const getGeneratorModelIds = (generator: ImageGenerator): string[] => {
+    const valid = generator.modelIds.filter((id) => supportedModels.some((m) => m.id === id));
+    return valid.length > 0 ? valid : [defaultModel?.id ?? ""].filter(Boolean);
+  };
+  const isComparing = (generator: ImageGenerator) => getGeneratorModelIds(generator).length > 1;
 
-  const getGeneratorModelIds = (generator: ImageGenerator) =>
-    generator.compareModels ? supportedModels.map((m) => m.id) : [resolveModelId(generator)].filter(Boolean);
+  function toggleGeneratorModel(generatorId: string, modelId: string) {
+    setGenerators((prev) =>
+      prev.map((g) => {
+        if (g.id !== generatorId) return g;
+        const has = g.modelIds.includes(modelId);
+        const next = has ? g.modelIds.filter((id) => id !== modelId) : [...g.modelIds, modelId];
+        return { ...g, modelIds: next.length > 0 ? next : g.modelIds }; // keep at least one
+      }),
+    );
+  }
 
   const estimatedCost = generators.reduce(
     (sum, g) => sum + estimateLoopCost({ modelIds: getGeneratorModelIds(g), resolution: "draft" as Resolution }),
@@ -225,7 +234,7 @@ export function GenerationStudioPanel({
       id: `generator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       name,
       status: "idle",
-      modelId: resolveModelId(generator),
+      modelIds: [...getGeneratorModelIds(generator)],
     };
     setGenerators((prev) => [...prev, next]);
     setActiveId(next.id);
@@ -249,11 +258,12 @@ export function GenerationStudioPanel({
     setActiveId(generator.id);
     updateGenerator(generator.id, { status: "running" });
     try {
-      const effectiveAspectRatio = generator.compareModels
+      const comparing = isComparing(generator);
+      const effectiveAspectRatio = comparing
         ? (SEEDREAM_TO_ASPECT[generator.seedreamSize] ?? generator.aspectRatio)
         : generator.aspectRatio;
       const result = await onSubmit(prompt, {
-        mode: generator.compareModels ? "quality" : "cost",
+        mode: comparing ? "quality" : "cost",
         aspectRatio: effectiveAspectRatio,
         seedreamSize: generator.seedreamSize,
         models: modelIds,
@@ -288,11 +298,12 @@ export function GenerationStudioPanel({
           if (!g) return;
           setActiveId(g.id);
           updateGenerator(g.id, { status: "running" });
-          const effectiveAspectRatio = g.compareModels
+          const comparing = isComparing(g);
+          const effectiveAspectRatio = comparing
             ? (SEEDREAM_TO_ASPECT[g.seedreamSize] ?? g.aspectRatio)
             : g.aspectRatio;
           const result = await onSubmit(g.prompt.trim(), {
-            mode: g.compareModels ? "quality" : "cost",
+            mode: comparing ? "quality" : "cost",
             aspectRatio: effectiveAspectRatio,
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
@@ -322,11 +333,12 @@ export function GenerationStudioPanel({
   }
 
   function renderExpandedCard(generator: ImageGenerator) {
-    const effectiveModelId = resolveModelId(generator);
     const generatorModelIds = getGeneratorModelIds(generator);
+    const effectiveModelId = generatorModelIds[0];
+    const comparing = generatorModelIds.length > 1;
     const generatorCost = estimateLoopCost({ modelIds: generatorModelIds, resolution: "draft" });
-    const showNanoPicker = !generator.compareModels && (isNano(effectiveModelId) || isIdeogram(effectiveModelId));
-    const showSeedreamPicker = !generator.compareModels && isSeedream(effectiveModelId);
+    const showNanoPicker = !comparing && (isNano(effectiveModelId) || isIdeogram(effectiveModelId));
+    const showSeedreamPicker = !comparing && isSeedream(effectiveModelId);
     const generatorCandidates = candidates.filter((c) => c.generatorId === generator.id);
     const badge = statusBadge(cardStatuses[generator.id], generator.status);
 
@@ -393,21 +405,45 @@ export function GenerationStudioPanel({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-700">Model</label>
-              <select
-                value={effectiveModelId}
-                onChange={(e) => updateGenerator(generator.id, { modelId: e.target.value })}
-                disabled={isBusy || generator.compareModels}
-                className="h-10 w-full rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-900 outline-none focus:border-neutral-400 disabled:opacity-45"
-              >
-                {supportedModels.map((m) => (
-                  <option key={m.id} value={m.id}>{shortModelName(m.id)}</option>
-                ))}
-              </select>
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
+              <span>Models</span>
+              {comparing && (
+                <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-semibold text-cyan-700">
+                  Comparing {generatorModelIds.length}
+                </span>
+              )}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {supportedModels.map((m) => {
+                const selected = generatorModelIds.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={isBusy}
+                    onClick={() => toggleGeneratorModel(generator.id, m.id)}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
+                      selected
+                        ? "bg-neutral-900 text-white"
+                        : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
+                    }`}
+                  >
+                    {selected && <span className="mr-1">✓</span>}
+                    {shortModelName(m.id)}
+                  </button>
+                );
+              })}
             </div>
+            <p className="mt-1.5 text-[11px] text-neutral-400">
+              {comparing
+                ? `Runs all ${generatorModelIds.length} side by side, then picks the best — costs more.`
+                : "Pick one model, or select several to compare them side by side."}
+            </p>
+          </div>
 
+          <div className="grid gap-3 sm:grid-cols-2">
             {showNanoPicker && (
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-neutral-700">Aspect ratio</label>
@@ -459,20 +495,6 @@ export function GenerationStudioPanel({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => updateGenerator(generator.id, { compareModels: !generator.compareModels })}
-            disabled={isBusy}
-            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-sm transition-colors ${
-              generator.compareModels
-                ? "border-cyan-200 bg-cyan-50 text-cyan-900"
-                : "border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100"
-            }`}
-          >
-            <span>Compare all models</span>
-            <span className="text-xs font-semibold">{generator.compareModels ? "ON" : "OFF"}</span>
-          </button>
-
           <RunProgress status={status} candidates={generatorCandidates} />
 
           {generatorCandidates.length > 0 && (
@@ -514,7 +536,7 @@ export function GenerationStudioPanel({
   }
 
   function renderCollapsedCard(generator: ImageGenerator, index: number) {
-    const effectiveModelId = resolveModelId(generator);
+    const modelIds = getGeneratorModelIds(generator);
     const badge = statusBadge(cardStatuses[generator.id], generator.status);
     const hasResults = candidates.some((c) => c.generatorId === generator.id && c.imageUrl);
 
@@ -538,7 +560,7 @@ export function GenerationStudioPanel({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium text-neutral-900">{generator.name}</span>
             <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">
-              {generator.compareModels ? "Compare" : shortModelName(effectiveModelId)}
+              {modelIds.length > 1 ? `Compare ${modelIds.length}` : shortModelName(modelIds[0])}
             </span>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${badge.cls}`}>
               {badge.label}
