@@ -19,10 +19,18 @@ export const OUTPUT_PRESETS: OutputPreset[] = [
   { id: "square", label: "Square 1:1", hint: "Social / thumbnail", aspectRatio: "1:1", seedreamSize: "square_hd" },
 ];
 
-/** Which preset (if any) the current ratio/size correspond to — for highlighting the active chip. */
-export function matchOutputPreset(aspectRatio: AspectRatio, seedreamSize: SeedreamImageSize): string | null {
-  const byBoth = OUTPUT_PRESETS.find((p) => p.aspectRatio === aspectRatio && p.seedreamSize === seedreamSize);
-  if (byBoth) return byBoth.id;
-  const byEither = OUTPUT_PRESETS.find((p) => p.aspectRatio === aspectRatio || p.seedreamSize === seedreamSize);
-  return byEither?.id ?? null;
+/**
+ * Which preset is active — matched against the field the chosen model actually uses
+ * (Seedream reads image_size; Nano/Ideogram read aspect_ratio). Matching the wrong field
+ * would light a chip that doesn't reflect the real output framing.
+ */
+export function activeOutputPresetId(
+  usesSeedreamSize: boolean,
+  aspectRatio: AspectRatio,
+  seedreamSize: SeedreamImageSize,
+): string | null {
+  const match = OUTPUT_PRESETS.find((p) =>
+    usesSeedreamSize ? p.seedreamSize === seedreamSize : p.aspectRatio === aspectRatio,
+  );
+  return match?.id ?? null;
 }
