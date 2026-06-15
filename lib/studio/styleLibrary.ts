@@ -10,8 +10,16 @@ export interface SavedStyle {
   aspectRatio: AspectRatio;
   seedreamSize: SeedreamImageSize;
   geometryLock: boolean;
-  /** Optional brief text appended to the prompt when applied (materials, lighting, camera…). */
+  /** Brief tags applied with the style (materials, lighting, camera, custom keywords…). */
+  brief?: string[];
+  /** @deprecated superseded by `brief` — older saved styles may still carry this. */
   note?: string;
+}
+
+/** A style's brief tags, migrating the legacy single `note` field. */
+export function styleBrief(style: SavedStyle): string[] {
+  if (style.brief && style.brief.length > 0) return style.brief;
+  return style.note ? [style.note] : [];
 }
 
 const STORAGE_KEY = "architect.savedStyles.v1";

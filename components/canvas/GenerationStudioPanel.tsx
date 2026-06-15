@@ -5,14 +5,20 @@ import { useEffect, useMemo, useState } from "react";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
-import { BRIEF_CHIP_GROUPS, appendBriefPhrase } from "@/lib/studio/briefChips";
-import { loadStyles, persistStyles, addStyle, removeStyle, updateStyle, type SavedStyle } from "@/lib/studio/styleLibrary";
+import { BRIEF_CHIP_GROUPS, toggleBriefPhrase, addBriefKeyword, mergeBrief, composeBrief } from "@/lib/studio/briefChips";
+import { loadStyles, persistStyles, addStyle, removeStyle, updateStyle, styleBrief, type SavedStyle } from "@/lib/studio/styleLibrary";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { runBatch, BatchOverBudget } from "@/lib/board/runner";
 import type { CardStatus } from "@/lib/board/runner";
 import { CandidateGrid } from "./CandidateGrid";
+
+const PREDEFINED_BRIEF = new Set(BRIEF_CHIP_GROUPS.flatMap((g) => g.options.map((o) => o.toLowerCase())));
+
+function freshStyleId(): string {
+  return `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
 const QUICK_RATIOS: { value: AspectRatio; label: string }[] = [
   { value: "1:1", label: "1:1" },
@@ -69,6 +75,8 @@ interface ImageGenerator {
   modelIds: string[];
   aspectRatio: AspectRatio;
   seedreamSize: SeedreamImageSize;
+  /** Structured brief tags (materials, lighting, camera, custom keywords) composed into the prompt. */
+  brief: string[];
   status: GeneratorStatus;
 }
 
@@ -170,6 +178,7 @@ export function GenerationStudioPanel({
     modelIds: [modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? "")].filter(Boolean),
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
+    brief: [],
     status: "idle",
   });
 
@@ -187,12 +196,13 @@ export function GenerationStudioPanel({
   const [styles, setStyles] = useState<SavedStyle[]>([]);
   const [savingStyle, setSavingStyle] = useState(false);
   const [styleName, setStyleName] = useState("");
-  const [styleNote, setStyleNote] = useState("");
   // Inline editor for an existing style (customization).
   const [editingStyleId, setEditingStyleId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
-  const [editNote, setEditNote] = useState("");
+  const [editBrief, setEditBrief] = useState("");
   const [editLock, setEditLock] = useState(true);
+  // Custom keyword draft for the brief, keyed by generator id.
+  const [keywordDraft, setKeywordDraft] = useState("");
 
   useEffect(() => { setStyles(loadStyles()); }, []);
 
@@ -201,35 +211,46 @@ export function GenerationStudioPanel({
     persistStyles(next);
   }
 
+  function toggleBrief(generator: ImageGenerator, phrase: string) {
+    updateGenerator(generator.id, { brief: toggleBriefPhrase(generator.brief, phrase) });
+  }
+
+  function addKeyword(generator: ImageGenerator) {
+    const next = addBriefKeyword(generator.brief, keywordDraft);
+    updateGenerator(generator.id, { brief: next });
+    setKeywordDraft("");
+  }
+
   function saveCurrentStyle(generator: ImageGenerator) {
     const name = styleName.trim();
     if (!name) return;
     persist(addStyle(styles, {
-      id: `style-${Date.now()}`,
+      id: freshStyleId(),
       name,
       aspectRatio: generator.aspectRatio,
       seedreamSize: generator.seedreamSize,
       geometryLock,
-      note: styleNote.trim() || undefined,
+      brief: generator.brief.length > 0 ? [...generator.brief] : undefined,
     }));
     setStyleName("");
-    setStyleNote("");
     setSavingStyle(false);
   }
 
   function startEditStyle(style: SavedStyle) {
     setEditingStyleId(style.id);
     setEditName(style.name);
-    setEditNote(style.note ?? "");
+    setEditBrief(styleBrief(style).join(", "));
     setEditLock(style.geometryLock);
     setSavingStyle(false);
   }
 
   function saveEditStyle(generator: ImageGenerator, recaptureFraming: boolean) {
     if (!editingStyleId || !editName.trim()) return;
+    const brief = editBrief.split(",").map((s) => s.trim()).filter(Boolean);
     persist(updateStyle(styles, editingStyleId, {
       name: editName.trim(),
-      note: editNote.trim() || undefined,
+      brief: brief.length > 0 ? brief : undefined,
+      note: undefined,
       geometryLock: editLock,
       ...(recaptureFraming ? { aspectRatio: generator.aspectRatio, seedreamSize: generator.seedreamSize } : {}),
     }));
@@ -240,7 +261,7 @@ export function GenerationStudioPanel({
     updateGenerator(generator.id, {
       aspectRatio: style.aspectRatio,
       seedreamSize: style.seedreamSize,
-      prompt: style.note ? appendBriefPhrase(generator.prompt, style.note) : generator.prompt,
+      brief: mergeBrief(generator.brief, styleBrief(style)),
     });
     if (showGeometryLock) setGeometryLock(style.geometryLock);
   }
@@ -299,6 +320,7 @@ export function GenerationStudioPanel({
       name,
       status: "idle",
       modelIds: [...getGeneratorModelIds(generator)],
+      brief: [...generator.brief],
     };
     setGenerators((prev) => [...prev, next]);
     setActiveId(next.id);
@@ -314,8 +336,8 @@ export function GenerationStudioPanel({
   }
 
   async function runGenerator(generator: ImageGenerator, opts: { fromBoardRun?: boolean } = {}) {
-    const prompt = generator.prompt.trim();
-    if (!prompt || (isBusy && !opts.fromBoardRun)) return;
+    if (!generator.prompt.trim() || (isBusy && !opts.fromBoardRun)) return;
+    const prompt = composeBrief(generator.prompt, generator.brief);
     const modelIds = getGeneratorModelIds(generator);
     if (modelIds.length === 0) return;
 
@@ -366,7 +388,7 @@ export function GenerationStudioPanel({
           const effectiveAspectRatio = comparing
             ? (SEEDREAM_TO_ASPECT[g.seedreamSize] ?? g.aspectRatio)
             : g.aspectRatio;
-          const result = await onSubmit(g.prompt.trim(), {
+          const result = await onSubmit(composeBrief(g.prompt, g.brief), {
             mode: comparing ? "quality" : "cost",
             aspectRatio: effectiveAspectRatio,
             seedreamSize: g.seedreamSize,
@@ -436,27 +458,57 @@ export function GenerationStudioPanel({
               className="mt-1.5 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
             >
               {briefOpen ? "Hide" : "Add"} brief details (material, light, camera…)
+              {generator.brief.length > 0 && <span className="text-neutral-900"> · {generator.brief.length} selected</span>}
             </button>
             {briefOpen && (
-              <div className="mt-2 space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
+              <div className="mt-2 space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
                 {BRIEF_CHIP_GROUPS.map((group) => (
                   <div key={group.id}>
                     <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">{group.label}</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {group.options.map((phrase) => (
-                        <button
-                          key={phrase}
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => updateGenerator(generator.id, { prompt: appendBriefPhrase(generator.prompt, phrase) })}
-                          className="min-h-[30px] rounded-lg border border-neutral-200 bg-white px-2.5 text-[11px] font-medium text-neutral-700 transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white disabled:opacity-50"
-                        >
-                          + {phrase}
-                        </button>
-                      ))}
+                      {group.options.map((phrase) => {
+                        const selected = generator.brief.some((b) => b.toLowerCase() === phrase.toLowerCase());
+                        return (
+                          <button
+                            key={phrase}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={isBusy}
+                            onClick={() => toggleBrief(generator, phrase)}
+                            className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                              selected
+                                ? "bg-neutral-900 text-white"
+                                : "border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+                            }`}
+                          >
+                            {selected ? "✓ " : "+ "}{phrase}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
+                <div>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Your keywords</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {generator.brief.filter((b) => !PREDEFINED_BRIEF.has(b.toLowerCase())).map((tag) => (
+                      <span key={tag} className="inline-flex items-center gap-1 rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white">
+                        {tag}
+                        <button type="button" onClick={() => toggleBrief(generator, tag)} aria-label={`Remove ${tag}`} className="text-white/60 hover:text-white">✕</button>
+                      </span>
+                    ))}
+                    <input
+                      value={keywordDraft}
+                      onChange={(e) => setKeywordDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addKeyword(generator); } }}
+                      disabled={isBusy}
+                      placeholder="add keyword + Enter"
+                      maxLength={40}
+                      className="h-8 min-w-[10rem] flex-1 rounded-lg border border-neutral-200 bg-white px-2 text-[11px] outline-none focus:border-neutral-400"
+                    />
+                    <button type="button" onClick={() => addKeyword(generator)} disabled={isBusy || !keywordDraft.trim()} className="h-8 rounded-lg border border-neutral-200 px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-40">Add</button>
+                  </div>
+                </div>
               </div>
             )}
             {showGeometryLock && (
@@ -589,87 +641,6 @@ export function GenerationStudioPanel({
             )}
           </div>
 
-          <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-medium text-neutral-700">Styles</p>
-              {!savingStyle && !editingStyleId && (
-                <button type="button" onClick={() => { setSavingStyle(true); setStyleName(""); setStyleNote(""); }} className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">
-                  + Save current
-                </button>
-              )}
-            </div>
-
-            {savingStyle && (
-              <div className="mb-2 space-y-1.5 rounded-lg border border-neutral-200 bg-white p-2">
-                <input
-                  autoFocus
-                  value={styleName}
-                  onChange={(e) => setStyleName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") saveCurrentStyle(generator); if (e.key === "Escape") setSavingStyle(false); }}
-                  placeholder="Style name"
-                  maxLength={40}
-                  className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
-                />
-                <input
-                  value={styleNote}
-                  onChange={(e) => setStyleNote(e.target.value)}
-                  placeholder="Optional brief to add (e.g. exposed concrete, golden hour)"
-                  maxLength={160}
-                  className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
-                />
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => saveCurrentStyle(generator)} disabled={!styleName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save style</button>
-                  <button type="button" onClick={() => setSavingStyle(false)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
-                  <span className="ml-auto text-[10px] text-neutral-400">captures current output + geometry</span>
-                </div>
-              </div>
-            )}
-
-            {styles.length === 0 && !savingStyle ? (
-              <p className="text-[11px] text-neutral-400">Save the current framing, geometry lock &amp; brief as a reusable style.</p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {styles.map((s) =>
-                  editingStyleId === s.id ? (
-                    <div key={s.id} className="w-full space-y-1.5 rounded-lg border border-neutral-300 bg-white p-2">
-                      <input
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        placeholder="Style name"
-                        maxLength={40}
-                        className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
-                      />
-                      <input
-                        value={editNote}
-                        onChange={(e) => setEditNote(e.target.value)}
-                        placeholder="Brief to add on apply (optional)"
-                        maxLength={160}
-                        className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
-                      />
-                      <label className="flex items-center gap-2 text-[11px] text-neutral-600">
-                        <input type="checkbox" checked={editLock} onChange={(e) => setEditLock(e.target.checked)} className="h-3.5 w-3.5 rounded border-neutral-300 accent-neutral-900" />
-                        Lock layout &amp; proportions
-                      </label>
-                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        <button type="button" onClick={() => saveEditStyle(generator, false)} disabled={!editName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
-                        <button type="button" onClick={() => saveEditStyle(generator, true)} disabled={!editName.trim()} title="Also overwrite the framing with the current output preset" className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-40">Save + update framing</button>
-                        <button type="button" onClick={() => setEditingStyleId(null)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <span key={s.id} className="group inline-flex items-center overflow-hidden rounded-lg border border-neutral-200 bg-white">
-                      <button type="button" disabled={isBusy} onClick={() => applyStyle(generator, s)} title={s.note ? `Apply · ${s.note}` : "Apply style"} className="min-h-[30px] px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-900 hover:text-white disabled:opacity-50">
-                        {s.name}
-                      </button>
-                      <button type="button" onClick={() => startEditStyle(s)} aria-label={`Edit ${s.name}`} title="Edit" className="px-1 text-[11px] text-neutral-300 hover:text-neutral-700">✎</button>
-                      <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} title="Delete" className="px-1.5 text-[11px] text-neutral-300 hover:text-red-500">✕</button>
-                    </span>
-                  ),
-                )}
-              </div>
-            )}
-          </div>
-
           <RunProgress status={status} candidates={generatorCandidates} />
 
           {generatorCandidates.length > 0 && (
@@ -762,6 +733,86 @@ export function GenerationStudioPanel({
     );
   }
 
+  // Cross-project style library (persisted in localStorage) — applies to the active generator.
+  function renderStyleLibrary(generator: ImageGenerator) {
+    return (
+      <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+        <div className="mb-2 flex items-center justify-between">
+          <div>
+            <p className="text-sm font-semibold text-neutral-800">Style library</p>
+            <p className="text-[11px] text-neutral-500">Reusable across all your projects · applies to “{generator.name}”</p>
+          </div>
+          {!savingStyle && !editingStyleId && (
+            <button type="button" onClick={() => { setSavingStyle(true); setStyleName(""); }} className="min-h-[34px] rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-100">
+              + Save current as style
+            </button>
+          )}
+        </div>
+
+        {savingStyle && (
+          <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white p-2">
+            <input
+              autoFocus
+              value={styleName}
+              onChange={(e) => setStyleName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") saveCurrentStyle(generator); if (e.key === "Escape") setSavingStyle(false); }}
+              placeholder="Style name"
+              maxLength={40}
+              className="h-8 flex-1 rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+            />
+            <button type="button" onClick={() => saveCurrentStyle(generator)} disabled={!styleName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
+            <button type="button" onClick={() => setSavingStyle(false)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
+            <span className="hidden text-[10px] text-neutral-400 sm:inline">captures output, geometry &amp; brief</span>
+          </div>
+        )}
+
+        {styles.length === 0 && !savingStyle ? (
+          <p className="text-[11px] text-neutral-400">Save the current output, geometry lock &amp; brief as a reusable style, then apply it in any project.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {styles.map((s) =>
+              editingStyleId === s.id ? (
+                <div key={s.id} className="w-full space-y-1.5 rounded-lg border border-neutral-300 bg-white p-2">
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder="Style name"
+                    maxLength={40}
+                    className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                  />
+                  <input
+                    value={editBrief}
+                    onChange={(e) => setEditBrief(e.target.value)}
+                    placeholder="Brief keywords, comma-separated (e.g. exposed concrete, golden hour)"
+                    maxLength={200}
+                    className="h-8 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                  />
+                  <label className="flex items-center gap-2 text-[11px] text-neutral-600">
+                    <input type="checkbox" checked={editLock} onChange={(e) => setEditLock(e.target.checked)} className="h-3.5 w-3.5 rounded border-neutral-300 accent-neutral-900" />
+                    Lock layout &amp; proportions
+                  </label>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <button type="button" onClick={() => saveEditStyle(generator, false)} disabled={!editName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
+                    <button type="button" onClick={() => saveEditStyle(generator, true)} disabled={!editName.trim()} title="Also overwrite the framing with the current output preset" className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-40">Save + update framing</button>
+                    <button type="button" onClick={() => setEditingStyleId(null)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <span key={s.id} className="group inline-flex items-center overflow-hidden rounded-lg border border-neutral-200 bg-white">
+                  <button type="button" disabled={isBusy} onClick={() => applyStyle(generator, s)} title={styleBrief(s).length ? `Apply · ${styleBrief(s).join(", ")}` : "Apply style"} className="min-h-[32px] px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-900 hover:text-white disabled:opacity-50">
+                    {s.name}
+                  </button>
+                  <button type="button" onClick={() => startEditStyle(s)} aria-label={`Edit ${s.name}`} title="Edit" className="px-1 text-[11px] text-neutral-300 hover:text-neutral-700">✎</button>
+                  <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} title="Delete" className="px-1.5 text-[11px] text-neutral-300 hover:text-red-500">✕</button>
+                </span>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {/* Header + batch actions */}
@@ -832,6 +883,8 @@ export function GenerationStudioPanel({
           Tap a collapsed card to edit it · Use Run for a quick generate without opening
         </p>
       )}
+
+      {activeGenerator && renderStyleLibrary(activeGenerator)}
     </div>
   );
 }
