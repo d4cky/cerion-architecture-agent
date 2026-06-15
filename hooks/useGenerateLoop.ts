@@ -66,6 +66,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       aspectRatio?: AspectRatio;
       seedreamSize?: SeedreamImageSize;
       models?: string[];
+      geometryLock?: boolean;
       appendResults?: boolean;
       generatorId?: string;
       batchId?: string;
@@ -136,6 +137,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             aspectRatio: opts.aspectRatio,
             seedreamSize: opts.seedreamSize,
             models: opts.models,
+            geometryLock: opts.geometryLock,
           },
           {
             onModelProgress: (modelId, status, queuePosition) => {

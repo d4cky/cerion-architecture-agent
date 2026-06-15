@@ -48,6 +48,7 @@ export interface StudioGenerateOptions {
   aspectRatio?: AspectRatio;
   seedreamSize?: SeedreamImageSize;
   models?: string[];
+  geometryLock?: boolean;
   appendResults?: boolean;
   generatorId?: string;
   batchId?: string;
@@ -176,6 +177,9 @@ export function GenerationStudioPanel({
   const [runningAll, setRunningAll] = useState(false);
   const [cardStatuses, setCardStatuses] = useState<Record<string, CardStatus>>({});
   const [batchError, setBatchError] = useState<BatchOverBudget | null>(null);
+  // Geometry Lock applies wherever there's existing geometry to preserve (any image edit).
+  const showGeometryLock = inputKind !== "text_to_image" || !!hasSourceImage;
+  const [geometryLock, setGeometryLock] = useState(true);
 
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const resolvedActiveId = activeGenerator?.id ?? generators[0]?.id;
@@ -252,6 +256,7 @@ export function GenerationStudioPanel({
         aspectRatio: effectiveAspectRatio,
         seedreamSize: generator.seedreamSize,
         models: modelIds,
+        geometryLock: showGeometryLock ? geometryLock : undefined,
         generatorId: generator.id,
       });
       updateGenerator(generator.id, { status: result === null ? "error" : "done" });
@@ -290,6 +295,7 @@ export function GenerationStudioPanel({
             aspectRatio: effectiveAspectRatio,
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
+            geometryLock: showGeometryLock ? geometryLock : undefined,
             generatorId: g.id,
             batchId,
             generatorLabel: g.name,
@@ -346,6 +352,19 @@ export function GenerationStudioPanel({
               placeholder="e.g. Modern glass tower at golden hour, warm marble lobby, soft overcast light…"
               className="w-full resize-y rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 disabled:opacity-50"
             />
+            {showGeometryLock && (
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-neutral-600">
+                <input
+                  type="checkbox"
+                  checked={geometryLock}
+                  onChange={(e) => setGeometryLock(e.target.checked)}
+                  disabled={isBusy}
+                  className="h-4 w-4 rounded border-neutral-300 accent-neutral-900"
+                />
+                <span className="font-medium">Lock layout &amp; proportions</span>
+                <span className="text-neutral-400">— keep the building&apos;s geometry, change only what you describe</span>
+              </label>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

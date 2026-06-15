@@ -12,6 +12,26 @@ import type {
 const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 1);
 const QC_COST_USD = 0.002;
 
+const GEOMETRY_LOCK_PREAMBLE =
+  "Preserve the existing building geometry, camera angle, proportions, layout, and openings exactly. Change only what the instruction requests.";
+const GEOMETRY_FREE_PREAMBLE =
+  "You may reinterpret the structure, massing, and composition freely to best realize the instruction.";
+
+/**
+ * The exact instruction sent to the model. For image edits a geometry directive is prepended
+ * so the building stays intact (lock on) or can be reinterpreted (lock off). Text-to-image has
+ * nothing to preserve, so it passes through untouched. Shared so the UI can preview it.
+ */
+export function composeInstruction(
+  inputType: GenerationInput["inputType"],
+  instruction: string,
+  geometryLock = true,
+): string {
+  if (inputType === "text_to_image") return instruction;
+  const preamble = geometryLock ? GEOMETRY_LOCK_PREAMBLE : GEOMETRY_FREE_PREAMBLE;
+  return `${preamble}\n\nInstruction: ${instruction}`;
+}
+
 // Injectable deps make the orchestrator unit-testable with zero network/mocks.
 export interface OrchestrateDeps {
   adapters?: ModelAdapter[];
@@ -56,9 +76,15 @@ export async function orchestrate(
   let best: GradedResult[] = [];
   let lastFailures: string[] = [];
 
+  // Compose the geometry directive once; QC still grades against the raw user instruction.
+  const composed: GenerationInput = {
+    ...input,
+    instruction: composeInstruction(input.inputType, input.instruction, input.geometryLock ?? true),
+  };
+
   while (retries <= MAX_RETRIES) {
     const adapters = selectAdapters(input, allAdapters);
-    const attempt = retries === 0 ? input : refine(input, lastReasons);
+    const attempt = retries === 0 ? composed : refine(composed, lastReasons);
 
     // Each model generates + grades independently; callbacks fire as each lands,
     // so the first image paints at ~the fastest model's latency, not the sum.

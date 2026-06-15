@@ -106,6 +106,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       aspectRatio: controls?.aspectRatio,
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
+      geometryLock: controls?.geometryLock,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
