@@ -8,6 +8,7 @@ import { SkeletonCard } from "@/components/ui/Skeleton";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSort";
+import { StyleManager } from "@/components/studio/StyleManager";
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 
@@ -338,14 +339,20 @@ export default function DashboardPage() {
         })}
       </ul>
 
-      {tab === "active" && !isLoading && <ComingSoonSection />}
+      {tab === "active" && !isLoading && (
+        <>
+          <div className="mt-10" />
+          <StyleManager />
+          <ComingSoonSection />
+        </>
+      )}
     </main>
   );
 }
 
 const COMING_SOON: { icon: string; title: string; desc: string }[] = [
   { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
-  { icon: "⧉", title: "Shared library", desc: "Sync your saved styles & references across devices and your team." },
+  { icon: "⧉", title: "Team sync", desc: "Sync your styles & projects across devices and collaborators." },
   { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
   { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
 ];
