@@ -384,9 +384,9 @@ function StatTile({ label, value, hint }: { label: string; value: string | numbe
 }
 
 const MORE_TOOLS: { icon: string; title: string; desc: string; href?: string }[] = [
-  { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
-  { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
-  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
+  { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF.", href: "/boards" },
+  { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run.", href: "/batch" },
+  { icon: "⚯", title: "Team & sharing", desc: "Share a read-only link to a project's renders.", href: "/team" },
   { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time.", href: "/insights" },
 ];
 
