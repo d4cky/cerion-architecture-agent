@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect -- intentional mount guard */
 
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -77,7 +78,7 @@ function ComparePanel({
   );
 }
 
-// Full-screen compare: photos center-left, names + prompts in a scrollable panel beside them.
+// Full-screen compare: photos on top, names + prompts in a strip beneath.
 export function CompareViewer({
   left,
   right,
@@ -117,15 +118,14 @@ export function CompareViewer({
   onRenameVersion: (versionId: string, title: string) => Promise<void>;
   onClose: () => void;
 }) {
-  useCompareImagePreload(left.signedUrl, right.signedUrl);
+  const preloadUrls = [left.signedUrl, right.signedUrl].filter((u): u is string => !!u);
+  useCompareImagePreload(preloadUrls);
 
   const isSideBySide = fitMode === "side-by-side";
   const handleClose = useCallback(() => onClose(), [onClose]);
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -160,7 +160,7 @@ export function CompareViewer({
           </button>
         </div>
 
-        <div className="shrink-0 space-y-2 border-b border-white/10 px-4 py-2.5">
+        <div className="relative z-[60] shrink-0 space-y-2 border-b border-white/10 bg-black px-4 py-2.5">
           <div className="grid gap-2 sm:grid-cols-2">
             <CompareVersionPicker side="left" value={leftId} options={pickerOptions} onChange={onLeftChange} />
             <CompareVersionPicker side="right" value={rightId} options={pickerOptions} onChange={onRightChange} />
@@ -207,18 +207,8 @@ export function CompareViewer({
 
           <div className="max-h-[34vh] shrink-0 overflow-y-auto overscroll-contain border-t border-white/10 bg-neutral-950">
             <div className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
-              <ComparePanel
-                heading="Left"
-                version={left}
-                fallback={leftNameFallback}
-                onRenameVersion={onRenameVersion}
-              />
-              <ComparePanel
-                heading="Right"
-                version={right}
-                fallback={rightNameFallback}
-                onRenameVersion={onRenameVersion}
-              />
+              <ComparePanel heading="Left" version={left} fallback={leftNameFallback} onRenameVersion={onRenameVersion} />
+              <ComparePanel heading="Right" version={right} fallback={rightNameFallback} onRenameVersion={onRenameVersion} />
             </div>
           </div>
         </div>

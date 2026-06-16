@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect -- intentional sync-from-prop effect */
 
 import { useCallback, useEffect, useState } from "react";
 

@@ -47,7 +47,9 @@ const ASPECT_TO_IDEOGRAM: Record<AspectRatio, string> = {
 };
 
 function nanoRatioParam(r: AspectRatio | undefined): Record<string, unknown> {
-  return r ? { aspect_ratio: r } : {};
+  // Nano's aspect_ratio enum has no "auto" — omit it so the model keeps the source aspect
+  // (edit) or picks its default (text-to-image). Sending "auto" would 422 the request.
+  return r && r !== "auto" ? { aspect_ratio: r } : {};
 }
 
 function nanoResolutionParam(r: Resolution): Record<string, unknown> {

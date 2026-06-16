@@ -12,30 +12,33 @@ import type {
 const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 1);
 const QC_COST_USD = 0.002;
 
-// Injectable deps make the orchestrator unit-testable with zero network/mocks.
-export interface OrchestrateDeps {
-  adapters?: ModelAdapter[];
-  grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string, inputType?: GenerationInput["inputType"]) => Promise<QcVerdict>;
-}
-
-export const INPUT_PREAMBLES: Record<GenerationInput["inputType"], string> = {
-  photoreal_edit:
-    "Photoreal architectural edit. Preserve the existing building geometry, camera angle, layout, openings, and identity. Change only what the instruction requests.",
-  lineart_render:
-    "Architectural lineart-to-render. Interpret the drawing as a finished photoreal architectural render with plausible materials, lighting, depth, and context. The sketch is a guide, not a content lock.",
-  text_to_image:
-    "Architectural text-to-image concept generation. Create a coherent, realistic architectural image from the brief with strong composition and plausible materials.",
-};
+const GEOMETRY_LOCK_PREAMBLE =
+  "Preserve the existing building geometry, camera angle, proportions, layout, and openings exactly. Change only what the instruction requests.";
+const GEOMETRY_FREE_PREAMBLE =
+  "You may reinterpret the structure, massing, and composition freely to best realize the instruction.";
+const LINEART_PREAMBLE =
+  "Architectural lineart-to-render: convert the lineart sketch into a photorealistic architectural render. Preserve the geometry, proportions, and layout of the sketch exactly.";
 
 /**
- * The exact prompt string sent to the model: a fixed architectural preamble followed by
- * the user's instruction. Shared so the UI can preview precisely what fal receives.
+ * The exact instruction sent to the model. For image edits a geometry directive is prepended
+ * so the building stays intact (lock on) or can be reinterpreted (lock off). Text-to-image has
+ * nothing to preserve, so it passes through untouched. Shared so the UI can preview it.
  */
 export function composeInstruction(
   inputType: GenerationInput["inputType"],
   instruction: string,
+  geometryLock = true,
 ): string {
-  return `${INPUT_PREAMBLES[inputType]}\n\nUser instruction: ${instruction}`;
+  if (inputType === "text_to_image") return instruction;
+  if (inputType === "lineart_render") return `${LINEART_PREAMBLE}\n\nUser instruction: ${instruction}`;
+  const preamble = geometryLock ? GEOMETRY_LOCK_PREAMBLE : GEOMETRY_FREE_PREAMBLE;
+  return `${preamble}\n\nInstruction: ${instruction}`;
+}
+
+// Injectable deps make the orchestrator unit-testable with zero network/mocks.
+export interface OrchestrateDeps {
+  adapters?: ModelAdapter[];
+  grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string, inputType?: GenerationInput["inputType"]) => Promise<QcVerdict>;
 }
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
@@ -62,13 +65,6 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
   return preferred; // quality
 }
 
-function prepareInput(input: GenerationInput): GenerationInput {
-  return {
-    ...input,
-    instruction: composeInstruction(input.inputType, input.instruction),
-  };
-}
-
 function refine(input: GenerationInput, reasons: string[]): GenerationInput {
   if (!reasons.length) return input;
   return {
@@ -91,9 +87,15 @@ export async function orchestrate(
   let best: GradedResult[] = [];
   let lastFailures: string[] = [];
 
+  // Compose the geometry directive once; QC still grades against the raw user instruction.
+  const composed: GenerationInput = {
+    ...input,
+    instruction: composeInstruction(input.inputType, input.instruction, input.geometryLock ?? true),
+  };
+
   while (retries <= MAX_RETRIES) {
     const adapters = selectAdapters(input, allAdapters);
-    const attempt = prepareInput(retries === 0 ? input : refine(input, lastReasons));
+    const attempt = retries === 0 ? composed : refine(composed, lastReasons);
 
     // Each model generates + grades independently; callbacks fire as each lands,
     // so the first image paints at ~the fastest model's latency, not the sum.

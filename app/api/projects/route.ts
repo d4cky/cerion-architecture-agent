@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import { signDownload } from "@/lib/storage";
 import { createProjectSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
 
@@ -55,5 +57,37 @@ export async function GET(req: NextRequest) {
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ projects: data });
+
+  const projects = data ?? [];
+  const ids = projects.map((p) => p.id);
+
+  // Thumbnail = newest render image per project (base/source image when there are no renders yet).
+  const pathByProject = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data: vrows } = await supabase
+      .from("render_versions")
+      .select("project_id, image_url, created_at")
+      .in("project_id", ids)
+      .not("image_url", "is", null)
+      .order("created_at", { ascending: false });
+    for (const r of vrows ?? []) {
+      if (!pathByProject.has(r.project_id)) pathByProject.set(r.project_id, r.image_url as string);
+    }
+  }
+
+  const service = createServiceClient();
+  const signed = new Map<string, string>();
+  await Promise.all(
+    [...pathByProject].map(async ([pid, path]) => {
+      try {
+        signed.set(pid, await signDownload(service, path));
+      } catch {
+        // A missing/unsignable object just falls back to the initial-letter tile.
+      }
+    }),
+  );
+
+  return NextResponse.json({
+    projects: projects.map((p) => ({ ...p, thumbnailUrl: signed.get(p.id) })),
+  });
 }

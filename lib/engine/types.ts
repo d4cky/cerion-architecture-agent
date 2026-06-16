@@ -34,6 +34,8 @@ export interface GenerationInput {
   seedreamSize?: SeedreamImageSize;
   /** If set, use exactly these adapter IDs instead of mode-based selection. */
   models?: string[];
+  /** When true (default for edits), instruct the model to preserve existing geometry. */
+  geometryLock?: boolean;
   /** Additional reference images for edit-capable models. */
   referenceImageUrls?: string[];
 }

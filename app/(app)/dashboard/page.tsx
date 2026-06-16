@@ -1,13 +1,16 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
+import Link from "next/link";
+import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSort";
 import type { InputType } from "@/lib/engine/types";
+import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 
 const RENDERS_BUCKET = "renders";
 
@@ -59,11 +62,18 @@ export default function DashboardPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<ProjectSort>("newest");
 
   const { data: projects, isLoading, error } = useQuery({
     queryKey: ["projects", tab],
     queryFn: () => fetchProjects(tab === "trash"),
   });
+
+  const visibleProjects = useMemo(
+    () => filterAndSortProjects(projects ?? [], search, sort),
+    [projects, search, sort],
+  );
 
   function switchTab(next: DashboardTab) {
     setTab(next);
@@ -99,12 +109,15 @@ export default function DashboardPage() {
     }
   }
 
+  const projectCount = projects?.length ?? 0;
+  const totalRenders = (projects ?? []).reduce((sum, p) => sum + (p.render_versions[0]?.count ?? 0), 0);
+
   return (
-    <main className="mx-auto max-w-5xl animate-fade-scale-in p-4 sm:p-6">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <main className="mx-auto max-w-[1600px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+      <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
-          <p className="mt-1 text-sm text-neutral-500">Your revision loops and renders</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Studio</h1>
+          <p className="mt-1 text-sm text-neutral-500">Your projects, renders, and reusable styles</p>
         </div>
         {tab === "active" && (
           <button
@@ -112,10 +125,19 @@ export default function DashboardPage() {
             onClick={() => setShowForm(true)}
             className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
           >
-            New project
+            + New project
           </button>
         )}
       </div>
+
+      {tab === "active" && (
+        <div className="mb-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile label="Projects" value={projectCount} />
+          <StatTile label="Total renders" value={totalRenders} />
+          <StatTile label="Credits" value="172" hint="Mock" />
+          <StatTile label="Plan" value="Studio" hint="Mock" />
+        </div>
+      )}
 
       <div className="mb-6 flex rounded-xl border border-neutral-200 bg-neutral-100 p-1">
         <button
@@ -138,6 +160,31 @@ export default function DashboardPage() {
         </button>
       </div>
 
+      {projects && projects.length > 0 && (
+        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">⌕</span>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={`Search ${tab === "trash" ? "trash" : "projects"}…`}
+              className="min-h-[42px] w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5"
+            />
+          </div>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as ProjectSort)}
+            aria-label="Sort projects"
+            className="min-h-[42px] rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name (A–Z)</option>
+          </select>
+        </div>
+      )}
+
       {actionError && (
         <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{actionError}</p>
       )}
@@ -153,7 +200,7 @@ export default function DashboardPage() {
       )}
 
       {isLoading && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <SkeletonCard key={i} />
           ))}
@@ -191,8 +238,14 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects?.map((p) => {
+      {projects && projects.length > 0 && visibleProjects.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-10 text-center text-sm text-neutral-500">
+          No projects match “{search}”.
+        </div>
+      )}
+
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {visibleProjects.map((p) => {
           const count = p.render_versions[0]?.count ?? 0;
           const dateLabel = tab === "trash" && p.deleted_at
             ? `Deleted ${formatDate(p.deleted_at)}`
@@ -297,7 +350,73 @@ export default function DashboardPage() {
           );
         })}
       </ul>
+
+      {tab === "active" && !isLoading && (
+        <div className="mt-10 border-t border-neutral-200 pt-8">
+          <Link
+            href="/styles"
+            className="group mb-10 flex items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+          >
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-900 text-xl text-white">⧉</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-neutral-900">Style library</p>
+              <p className="mt-0.5 text-xs text-neutral-500">Reusable generation presets — output framing, geometry lock &amp; model — applied across every project.</p>
+            </div>
+            <span className="shrink-0 text-sm font-medium text-neutral-400 group-hover:text-neutral-800">Manage →</span>
+          </Link>
+          <ComingSoonSection />
+        </div>
+      )}
     </main>
+  );
+}
+
+function StatTile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return (
+    <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{label}</p>
+        {hint && <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-neutral-400">{hint}</span>}
+      </div>
+      <p className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">{value}</p>
+    </div>
+  );
+}
+
+const COMING_SOON: { icon: string; title: string; desc: string }[] = [
+  { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
+  { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
+  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
+  { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time." },
+];
+
+function ComingSoonSection() {
+  return (
+    <section className="mt-10">
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="text-sm font-semibold text-neutral-700">More tools</h2>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+          Coming soon
+        </span>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {COMING_SOON.map((t) => (
+          <button
+            key={t.title}
+            type="button"
+            disabled
+            title="Coming soon"
+            className="flex cursor-not-allowed flex-col gap-2 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 p-4 text-left"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-lg text-neutral-400 shadow-sm">
+              {t.icon}
+            </span>
+            <span className="text-sm font-medium text-neutral-600">{t.title}</span>
+            <span className="text-[11px] leading-snug text-neutral-400">{t.desc}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -330,12 +449,14 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
   async function handleSubmit() {
     const file = fileRef.current?.files?.[0];
-    const needsImage = inputKind !== "text_to_image";
-    if (!title.trim() || (needsImage && !file)) {
-      setFormError(needsImage ? "Add a title and choose a source image to continue." : "Add a title to continue.");
+    const needsImage = workflowNeedsImage(inputKind);
+    if (needsImage && !file) {
+      setFormError("Add a source image to continue.");
       return;
     }
     setFormError(null);
+    // Title is optional — default it so creation is never blocked on a name.
+    const finalTitle = title.trim() || `Untitled ${WORKFLOW_MODES[inputKind].label.toLowerCase()}`;
 
     try {
       let sourcePath: string | undefined;
@@ -366,7 +487,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
       const createRes = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), inputKind, sourcePath }),
+        body: JSON.stringify({ title: finalTitle, inputKind, sourcePath }),
       });
       if (!createRes.ok) {
         const body = await createRes.json().catch(() => ({})) as { error?: string };
@@ -383,34 +504,73 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
   const busy = step !== "form";
 
+  const needsImage = workflowNeedsImage(inputKind);
+
   return (
     <div className="mb-8 animate-fade-scale-in rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
-      <h2 className="mb-4 text-sm font-semibold">New project</h2>
-      <div className="flex flex-col gap-3">
+      <h2 className="text-sm font-semibold">New project</h2>
+      <p className="mt-0.5 mb-4 text-xs text-neutral-500">Pick a workflow, or just upload an image and we&apos;ll set it for you.</p>
+
+      <div className="flex flex-col gap-4">
+        {/* Workflow selector — architect-facing labels, descriptions inline */}
+        <div role="radiogroup" aria-label="Workflow" className="grid gap-2 sm:grid-cols-3">
+          {WORKFLOW_ORDER.map((kind) => {
+            const mode = WORKFLOW_MODES[kind];
+            const active = inputKind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setInputKind(kind)}
+                disabled={busy}
+                className={`flex min-h-[44px] flex-col gap-1 rounded-xl border p-3 text-left transition-colors disabled:opacity-50 ${
+                  active
+                    ? "border-neutral-900 bg-neutral-900 text-white shadow-sm"
+                    : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400"
+                }`}
+              >
+                <span className="text-sm font-semibold">{mode.label}</span>
+                <span className={`text-[11px] leading-snug ${active ? "text-white/70" : "text-neutral-500"}`}>
+                  {mode.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {needsImage && (
+          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
+            <span className="text-xs font-medium text-neutral-500">
+              {inputKind === "lineart_render" ? "Sketch / line drawing" : "Source image"}
+            </span>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              disabled={busy}
+              onChange={(e) => {
+                // Auto-pick a workflow from the upload only while on the default — never override
+                // an explicit Render-a-sketch choice.
+                if (inputKind === "text_to_image" && e.target.files?.length) {
+                  setInputKind(deriveInputKind({ hasImage: true }));
+                }
+              }}
+              className="text-sm"
+            />
+          </label>
+        )}
+
         <input
           type="text"
-          placeholder="Project title"
+          placeholder="Project name (optional)"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={busy}
           className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
         />
-        <select
-          value={inputKind}
-          onChange={(e) => setInputKind(e.target.value as InputType)}
-          disabled={busy}
-          className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:opacity-50"
-        >
-          <option value="photoreal_edit">Photoreal edit</option>
-          <option value="lineart_render">Lineart render</option>
-          <option value="text_to_image">Text to image</option>
-        </select>
-        {inputKind !== "text_to_image" && (
-          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
-            <span className="text-xs font-medium text-neutral-500">Source image</span>
-            <input ref={fileRef} type="file" accept="image/*" disabled={busy} className="text-sm" />
-          </label>
-        )}
+
         {formError && (
           <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">{formError}</p>
         )}

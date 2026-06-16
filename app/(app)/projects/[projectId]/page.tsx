@@ -90,16 +90,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     };
   }, [current?.id, current?.title, projectId, queryClient]);
 
-  async function handleRenameVersion(versionId: string, title: string) {
-    const res = await fetch(`/api/versions/${versionId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
-    });
-    if (!res.ok) throw new Error("rename failed");
-    patchVersionTitle(queryClient, projectId, versionId, title);
-  }
-
   const projectInputKind = data?.project.input_kind ?? "photoreal_edit";
   const activeInputKind = effectiveInputKind(projectInputKind, current);
 
@@ -140,7 +130,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       aspectRatio: controls?.aspectRatio,
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
-      referenceImageUrls: controls?.referenceImageUrls,
+      geometryLock: controls?.geometryLock,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
@@ -164,6 +154,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   async function handleGenerate(instruction: string, controls: StudioGenerateOptions) {
     return await runGenerate(instruction, "draft", controls);
+  }
+
+  async function handleRenameVersion(versionId: string, title: string) {
+    const res = await fetch(`/api/versions/${versionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) throw new Error("rename failed");
+    patchVersionTitle(queryClient, projectId, versionId, title);
   }
 
   async function handleApprove() {
@@ -194,25 +194,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     setCurrentId(version.id);
     setSidebarTab("history");
-  }
-
-  async function handleCompare() {
-    if (!current?.feedback_text) return;
-    await runGenerate(
-      current.feedback_text,
-      "draft",
-      {
-        mode: "quality",
-        models: undefined,
-        aspectRatio: (current.aspect_ratio as import("@/lib/engine/types").AspectRatio | null) ?? undefined,
-        seedreamSize: (current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null) ?? undefined,
-      },
-      {
-        parentVersionId: current.id,
-        sourceImageUrl: current.signedUrl,
-        source: "compare",
-      },
-    );
   }
 
   function handleRetry() {
@@ -269,7 +250,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   return (
     <main className="min-h-screen animate-fade-scale-in bg-neutral-50">
       <nav className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-none items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/dashboard"
@@ -321,7 +302,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
       {isTrashed && (
         <div className="border-b border-amber-200 bg-amber-50">
-          <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-none flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <p className="text-sm text-amber-900">
               This project is in trash. Restore it to keep editing, or delete it permanently.
             </p>
@@ -364,7 +345,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         </div>
       )}
 
-      <div className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
+      <div className="mx-auto grid max-w-none gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
         <section className="flex min-w-0 flex-col gap-4">
           <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="mb-4 min-w-0">
@@ -458,7 +439,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           </div>
 
           <div className="flex-1 overflow-y-auto lg:pr-1">
-            {sidebarTab === "create" ? (
+            {/* Both panels stay mounted — toggling visibility preserves in-progress generator
+                config across Create/History switches (and the auto-switch to History on generate). */}
+            <div className={sidebarTab === "create" ? "" : "hidden"}>
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
                 <GenerationStudioPanel
                   disabled={isGenerating || isTrashed}
@@ -469,23 +452,18 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   currentPrompt={current?.feedback_text}
                   suggestedModelId={current?.model_used}
                   onDeleteCandidate={removeCandidate}
-                  onCompareCurrent={canRenderFinal ? handleCompare : undefined}
                   onSubmit={handleGenerate}
                 />
               </div>
-            ) : (
+            </div>
+            <div className={sidebarTab === "history" ? "" : "hidden"}>
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-                <VersionTimeline
-                  versions={versions}
-                  currentId={current?.id}
-                  onSelect={setCurrentId}
-                  onRenameVersion={handleRenameVersion}
-                />
+                <VersionTimeline versions={versions} currentId={current?.id} onSelect={setCurrentId} onRenameVersion={handleRenameVersion} />
                 <p className="mt-4 text-center text-[11px] text-neutral-400">
                   Select a version to preview it on the left
                 </p>
               </div>
-            )}
+            </div>
           </div>
         </aside>
       </div>

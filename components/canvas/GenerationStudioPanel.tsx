@@ -1,15 +1,29 @@
 "use client";
+/* eslint-disable react-hooks/set-state-in-effect -- one-time localStorage load on mount (avoids hydration mismatch) */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
-import { composeInstruction } from "@/lib/engine/orchestrator";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
+import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
+import { BRIEF_CHIP_GROUPS, toggleBriefPhrase, addBriefKeyword, composeBrief } from "@/lib/studio/briefChips";
+import { loadStyles, persistStyles, addStyle, removeStyle, styleModels, type SavedStyle } from "@/lib/studio/styleLibrary";
 import { shortModelName } from "@/lib/ui/modelLabel";
 import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { runBatch, BatchOverBudget } from "@/lib/board/runner";
 import type { CardStatus } from "@/lib/board/runner";
 import { CandidateGrid } from "./CandidateGrid";
+
+const PREDEFINED_BRIEF = new Set(BRIEF_CHIP_GROUPS.flatMap((g) => g.options.map((o) => o.toLowerCase())));
+
+function freshStyleId(): string {
+  return `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function freshGeneratorId(): string {
+  return `generator-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
 const QUICK_RATIOS: { value: AspectRatio; label: string }[] = [
   { value: "1:1", label: "1:1" },
@@ -49,7 +63,7 @@ export interface StudioGenerateOptions {
   aspectRatio?: AspectRatio;
   seedreamSize?: SeedreamImageSize;
   models?: string[];
-  referenceImageUrls?: string[];
+  geometryLock?: boolean;
   appendResults?: boolean;
   generatorId?: string;
   batchId?: string;
@@ -62,23 +76,25 @@ interface ImageGenerator {
   id: string;
   name: string;
   prompt: string;
-  modelId: string;
+  /** One or more models to run. One = a single render; several = a side-by-side comparison. */
+  modelIds: string[];
   aspectRatio: AspectRatio;
   seedreamSize: SeedreamImageSize;
-  attachments: GeneratorAttachment[];
+  /** Structured brief tags (materials, lighting, camera, custom keywords) composed into the prompt. */
+  brief: string[];
   status: GeneratorStatus;
 }
 
-interface GeneratorAttachment {
-  id: string;
-  name: string;
-  kind: "image" | "text";
-  url?: string;
-  text?: string;
-}
-
-const MAX_REQUIREMENTS_CHARS = 4000;
-const RENDERS_BUCKET = "renders";
+const SEEDREAM_TO_ASPECT: Partial<Record<SeedreamImageSize, AspectRatio>> = {
+  square_hd: "1:1",
+  square: "1:1",
+  portrait_4_3: "3:4",
+  portrait_16_9: "9:16",
+  landscape_4_3: "4:3",
+  landscape_16_9: "16:9",
+  auto_2K: "auto",
+  auto_4K: "auto",
+};
 
 function isNano(id: string) { return id.includes("nano-banana-pro"); }
 function isSeedream(id: string) { return id.includes("seedream"); }
@@ -140,7 +156,6 @@ export function GenerationStudioPanel({
   currentPrompt,
   suggestedModelId,
   onDeleteCandidate,
-  onCompareCurrent,
   onSubmit,
 }: {
   disabled: boolean;
@@ -151,7 +166,6 @@ export function GenerationStudioPanel({
   currentPrompt?: string | null;
   suggestedModelId?: string | null;
   onDeleteCandidate?: (id: string) => void;
-  onCompareCurrent?: () => Promise<unknown> | unknown;
   onSubmit: (instruction: string, opts: StudioGenerateOptions) => Promise<unknown> | unknown;
 }) {
   const supportedModels = useMemo(
@@ -163,13 +177,13 @@ export function GenerationStudioPanel({
   ) ?? supportedModels[0];
 
   const makeGenerator = (name: string, prompt = "", modelId?: string): ImageGenerator => ({
-    id: `generator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id: freshGeneratorId(),
     name,
     prompt,
-    modelId: modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? ""),
+    modelIds: [modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? "")].filter(Boolean),
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
-    attachments: [],
+    brief: [],
     status: "idle",
   });
 
@@ -180,18 +194,81 @@ export function GenerationStudioPanel({
   const [runningAll, setRunningAll] = useState(false);
   const [cardStatuses, setCardStatuses] = useState<Record<string, CardStatus>>({});
   const [batchError, setBatchError] = useState<BatchOverBudget | null>(null);
-  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  // Geometry Lock applies wherever there's existing geometry to preserve (any image edit).
+  const showGeometryLock = inputKind !== "text_to_image" || !!hasSourceImage;
+  const [geometryLock, setGeometryLock] = useState(true);
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [styles, setStyles] = useState<SavedStyle[]>([]);
+  const [savingStyle, setSavingStyle] = useState(false);
+  const [styleName, setStyleName] = useState("");
+  // Custom keyword draft for the brief, keyed by generator id.
+  const [keywordDraft, setKeywordDraft] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => { setStyles(loadStyles()); }, []);
+
+  function persist(next: SavedStyle[]) {
+    setStyles(next);
+    persistStyles(next);
+  }
+
+  function toggleBrief(generator: ImageGenerator, phrase: string) {
+    updateGenerator(generator.id, { brief: toggleBriefPhrase(generator.brief, phrase) });
+  }
+
+  function addKeyword(generator: ImageGenerator) {
+    const next = addBriefKeyword(generator.brief, keywordDraft);
+    updateGenerator(generator.id, { brief: next });
+    setKeywordDraft("");
+  }
+
+  function saveCurrentStyle(generator: ImageGenerator) {
+    const name = styleName.trim();
+    if (!name) return;
+    persist(addStyle(styles, {
+      id: freshStyleId(),
+      name,
+      aspectRatio: generator.aspectRatio,
+      seedreamSize: generator.seedreamSize,
+      geometryLock,
+      modelIds: [...getGeneratorModelIds(generator)],
+    }));
+    setStyleName("");
+    setSavingStyle(false);
+  }
+
+  // A style is a generation preset: set framing, geometry and the model(s). It never
+  // touches the prompt/brief — that stays the user's.
+  function applyStyle(generator: ImageGenerator, style: SavedStyle) {
+    const models = styleModels(style).filter((id) => supportedModels.some((m) => m.id === id));
+    updateGenerator(generator.id, {
+      aspectRatio: style.aspectRatio,
+      seedreamSize: style.seedreamSize,
+      ...(models.length > 0 ? { modelIds: models } : {}),
+    });
+    if (showGeometryLock) setGeometryLock(style.geometryLock);
+  }
 
   const activeGenerator = generators.find((g) => g.id === activeId) ?? generators[0];
   const resolvedActiveId = activeGenerator?.id ?? generators[0]?.id;
 
-  const resolveModelId = (generator: ImageGenerator) =>
-    supportedModels.some((m) => m.id === generator.modelId)
-      ? generator.modelId
-      : (defaultModel?.id ?? "");
+  // The generator's selected models, filtered to those valid for the current mode; never empty.
+  const getGeneratorModelIds = (generator: ImageGenerator): string[] => {
+    const valid = generator.modelIds.filter((id) => supportedModels.some((m) => m.id === id));
+    return valid.length > 0 ? valid : [defaultModel?.id ?? ""].filter(Boolean);
+  };
+  const isComparing = (generator: ImageGenerator) => getGeneratorModelIds(generator).length > 1;
 
-  const getGeneratorModelIds = (generator: ImageGenerator) =>
-    [resolveModelId(generator)].filter(Boolean);
+  function toggleGeneratorModel(generatorId: string, modelId: string) {
+    setGenerators((prev) =>
+      prev.map((g) => {
+        if (g.id !== generatorId) return g;
+        const has = g.modelIds.includes(modelId);
+        const next = has ? g.modelIds.filter((id) => id !== modelId) : [...g.modelIds, modelId];
+        return { ...g, modelIds: next.length > 0 ? next : g.modelIds }; // keep at least one
+      }),
+    );
+  }
 
   const estimatedCost = generators.reduce(
     (sum, g) => sum + estimateLoopCost({ modelIds: getGeneratorModelIds(g), resolution: "draft" as Resolution }),
@@ -222,10 +299,11 @@ export function GenerationStudioPanel({
     const name = nextGeneratorName(generators.map((g) => g.name));
     const next: ImageGenerator = {
       ...generator,
-      id: `generator-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      id: freshGeneratorId(),
       name,
       status: "idle",
-      modelId: resolveModelId(generator),
+      modelIds: [...getGeneratorModelIds(generator)],
+      brief: [...generator.brief],
     };
     setGenerators((prev) => [...prev, next]);
     setActiveId(next.id);
@@ -240,92 +318,25 @@ export function GenerationStudioPanel({
     });
   }
 
-  async function uploadAttachment(file: File): Promise<GeneratorAttachment> {
-    if (file.type === "text/plain" || file.name.toLowerCase().endsWith(".txt")) {
-      const text = (await file.text()).slice(0, MAX_REQUIREMENTS_CHARS);
-      return {
-        id: crypto.randomUUID(),
-        name: file.name,
-        kind: "text",
-        text,
-      };
-    }
-
-    const signRes = await fetch("/api/uploads/sign", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
-    });
-    if (!signRes.ok) throw new Error("attachment_sign_failed");
-    const { path, token } = (await signRes.json()) as { path: string; token: string };
-    const { createClient } = await import("@/lib/supabase/client");
-    const supabase = createClient();
-    const { error } = await supabase.storage
-      .from(RENDERS_BUCKET)
-      .uploadToSignedUrl(path, token, file, { contentType: file.type });
-    if (error) throw new Error(error.message);
-
-    const dlRes = await fetch("/api/uploads/signed-download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    });
-    if (!dlRes.ok) throw new Error("attachment_url_failed");
-    const { signedUrl } = (await dlRes.json()) as { signedUrl: string };
-    return {
-      id: crypto.randomUUID(),
-      name: file.name,
-      kind: "image",
-      url: signedUrl,
-    };
-  }
-
-  async function addAttachments(generatorId: string, files: FileList | null) {
-    if (!files || files.length === 0) return;
-    const attachments = await Promise.all(Array.from(files).map(uploadAttachment));
-    updateGenerator(generatorId, {
-      attachments: [
-        ...(generators.find((g) => g.id === generatorId)?.attachments ?? []),
-        ...attachments,
-      ],
-    });
-  }
-
-  function removeAttachment(generatorId: string, attachmentId: string) {
-    const generator = generators.find((g) => g.id === generatorId);
-    if (!generator) return;
-    updateGenerator(generatorId, {
-      attachments: generator.attachments.filter((a) => a.id !== attachmentId),
-    });
-  }
-
-  function promptWithTextAttachments(generator: ImageGenerator) {
-    const textAttachments = generator.attachments.filter((a) => a.kind === "text" && a.text);
-    if (textAttachments.length === 0) return generator.prompt.trim();
-    const notes = textAttachments
-      .map((a) => `Requirements from ${a.name}:\n${a.text}`)
-      .join("\n\n");
-    return `${generator.prompt.trim()}\n\n${notes}`;
-  }
-
   async function runGenerator(generator: ImageGenerator, opts: { fromBoardRun?: boolean } = {}) {
-    // Require a typed prompt — a .txt attachment alone must never become the whole prompt.
     if (!generator.prompt.trim() || (isBusy && !opts.fromBoardRun)) return;
-    const prompt = promptWithTextAttachments(generator);
+    const prompt = composeBrief(generator.prompt, generator.brief);
     const modelIds = getGeneratorModelIds(generator);
     if (modelIds.length === 0) return;
 
     setActiveId(generator.id);
     updateGenerator(generator.id, { status: "running" });
     try {
+      const comparing = isComparing(generator);
+      const effectiveAspectRatio = comparing
+        ? (SEEDREAM_TO_ASPECT[generator.seedreamSize] ?? generator.aspectRatio)
+        : generator.aspectRatio;
       const result = await onSubmit(prompt, {
-        mode: "cost",
-        aspectRatio: generator.aspectRatio,
+        mode: comparing ? "quality" : "cost",
+        aspectRatio: effectiveAspectRatio,
         seedreamSize: generator.seedreamSize,
         models: modelIds,
-        referenceImageUrls: generator.attachments
-          .filter((a) => a.kind === "image" && a.url)
-          .map((a) => a.url!),
+        geometryLock: showGeometryLock ? geometryLock : undefined,
         generatorId: generator.id,
       });
       updateGenerator(generator.id, { status: result === null ? "error" : "done" });
@@ -356,14 +367,16 @@ export function GenerationStudioPanel({
           if (!g) return;
           setActiveId(g.id);
           updateGenerator(g.id, { status: "running" });
-          const result = await onSubmit(promptWithTextAttachments(g), {
-            mode: "cost",
-            aspectRatio: g.aspectRatio,
+          const comparing = isComparing(g);
+          const effectiveAspectRatio = comparing
+            ? (SEEDREAM_TO_ASPECT[g.seedreamSize] ?? g.aspectRatio)
+            : g.aspectRatio;
+          const result = await onSubmit(composeBrief(g.prompt, g.brief), {
+            mode: comparing ? "quality" : "cost",
+            aspectRatio: effectiveAspectRatio,
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
-            referenceImageUrls: g.attachments
-              .filter((a) => a.kind === "image" && a.url)
-              .map((a) => a.url!),
+            geometryLock: showGeometryLock ? geometryLock : undefined,
             generatorId: g.id,
             batchId,
             generatorLabel: g.name,
@@ -389,11 +402,12 @@ export function GenerationStudioPanel({
   }
 
   function renderExpandedCard(generator: ImageGenerator) {
-    const effectiveModelId = resolveModelId(generator);
     const generatorModelIds = getGeneratorModelIds(generator);
+    const effectiveModelId = generatorModelIds[0];
+    const comparing = generatorModelIds.length > 1;
     const generatorCost = estimateLoopCost({ modelIds: generatorModelIds, resolution: "draft" });
-    const showNanoPicker = isNano(effectiveModelId) || isIdeogram(effectiveModelId);
-    const showSeedreamPicker = isSeedream(effectiveModelId);
+    const showNanoPicker = !comparing && (isNano(effectiveModelId) || isIdeogram(effectiveModelId));
+    const showSeedreamPicker = !comparing && isSeedream(effectiveModelId);
     const generatorCandidates = candidates.filter((c) => c.generatorId === generator.id);
     const badge = statusBadge(cardStatuses[generator.id], generator.status);
 
@@ -403,43 +417,6 @@ export function GenerationStudioPanel({
           <div>
             <p className="text-sm font-semibold text-neutral-900">{generator.name}</p>
             <p className="text-[11px] text-neutral-500">≈ ${generatorCost.toFixed(2)} per run</p>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-medium text-neutral-700">Attachments</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-[36px] cursor-pointer items-center rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
-                Attach image or .txt
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,.txt,text/plain"
-                  disabled={isBusy}
-                  onChange={(e) => {
-                    void addAttachments(generator.id, e.target.files);
-                    e.currentTarget.value = "";
-                  }}
-                  className="sr-only"
-                />
-              </label>
-              {generator.attachments.map((attachment) => (
-                <span
-                  key={attachment.id}
-                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full bg-neutral-100 px-2.5 text-[11px] text-neutral-700"
-                >
-                  {attachment.kind === "image" ? "Ref" : "Txt"}: {attachment.name}
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => removeAttachment(generator.id, attachment.id)}
-                    className="text-neutral-400 hover:text-neutral-700"
-                    aria-label={`Remove ${attachment.name}`}
-                  >
-                    x
-                  </button>
-                </span>
-              ))}
-            </div>
           </div>
           <span className={`rounded-full px-2.5 py-1 text-[10px] font-medium ring-1 ring-inset ${badge.cls}`}>
             {badge.label}
@@ -457,45 +434,170 @@ export function GenerationStudioPanel({
               placeholder="e.g. Modern glass tower at golden hour, warm marble lobby, soft overcast light…"
               className="w-full resize-y rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 disabled:opacity-50"
             />
+
             <button
               type="button"
-              onClick={() => setShowPromptPreview((v) => !v)}
+              onClick={() => setBriefOpen((v) => !v)}
               className="mt-1.5 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
             >
-              {showPromptPreview ? "Hide" : "Preview"} exact prompt sent to model
+              {briefOpen ? "Hide" : "Add"} brief details (material, light, camera…)
+              {generator.brief.length > 0 && <span className="text-neutral-900"> · {generator.brief.length} selected</span>}
             </button>
-            {showPromptPreview && (
-              <div className="mt-1.5 rounded-lg border border-neutral-200 bg-neutral-50 p-2.5">
-                <p className="mb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-neutral-400">
-                  Prompt sent to {shortModelName(effectiveModelId)}
-                </p>
-                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-neutral-700">
-                  {composeInstruction(inputKind, promptWithTextAttachments(generator)) || "(empty — type a prompt above)"}
-                </pre>
-                {generator.attachments.some((a) => a.kind === "image" && a.url) && (
-                  <p className="mt-1.5 text-[10px] text-neutral-400">
-                    + {generator.attachments.filter((a) => a.kind === "image" && a.url).length} reference image(s) attached
-                  </p>
-                )}
+            {briefOpen && (
+              <div className="mt-2 space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
+                {BRIEF_CHIP_GROUPS.map((group) => (
+                  <div key={group.id}>
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">{group.label}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.options.map((phrase) => {
+                        const selected = generator.brief.some((b) => b.toLowerCase() === phrase.toLowerCase());
+                        return (
+                          <button
+                            key={phrase}
+                            type="button"
+                            aria-pressed={selected}
+                            disabled={isBusy}
+                            onClick={() => toggleBrief(generator, phrase)}
+                            className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition-colors disabled:opacity-50 ${
+                              selected
+                                ? "bg-neutral-900 text-white"
+                                : "border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+                            }`}
+                          >
+                            {selected ? "✓ " : "+ "}{phrase}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <div>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Your keywords</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {generator.brief.filter((b) => !PREDEFINED_BRIEF.has(b.toLowerCase())).map((tag) => (
+                      <span key={tag} className="inline-flex items-center gap-1 rounded-lg bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-white">
+                        {tag}
+                        <button type="button" onClick={() => toggleBrief(generator, tag)} aria-label={`Remove ${tag}`} className="text-white/60 hover:text-white">✕</button>
+                      </span>
+                    ))}
+                    <input
+                      value={keywordDraft}
+                      onChange={(e) => setKeywordDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addKeyword(generator); } }}
+                      disabled={isBusy}
+                      placeholder="add keyword + Enter"
+                      maxLength={40}
+                      className="h-8 min-w-[10rem] flex-1 rounded-lg border border-neutral-200 bg-white px-2 text-[11px] outline-none focus:border-neutral-400"
+                    />
+                    <button type="button" onClick={() => addKeyword(generator)} disabled={isBusy || !keywordDraft.trim()} className="h-8 rounded-lg border border-neutral-200 px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 disabled:opacity-40">Add</button>
+                  </div>
+                </div>
               </div>
             )}
+            {showGeometryLock && (
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-neutral-600">
+                <input
+                  type="checkbox"
+                  checked={geometryLock}
+                  onChange={(e) => setGeometryLock(e.target.checked)}
+                  disabled={isBusy}
+                  className="h-4 w-4 rounded border-neutral-300 accent-neutral-900"
+                />
+                <span className="font-medium">Lock layout &amp; proportions</span>
+                <span className="text-neutral-400">— keep the building&apos;s geometry, change only what you describe</span>
+              </label>
+            )}
+
+            {(generator.prompt.trim() || generator.brief.length > 0) && (() => {
+              const finalPrompt = composeBrief(generator.prompt, generator.brief);
+              return (
+                <div className="mt-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2">
+                  <div className="mb-0.5 flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Final prompt sent</p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] tabular-nums text-neutral-400">{finalPrompt.length} chars</span>
+                      <button
+                        type="button"
+                        onClick={() => { void navigator.clipboard?.writeText(finalPrompt); setCopiedId(generator.id); setTimeout(() => setCopiedId((c) => (c === generator.id ? null : c)), 1500); }}
+                        className="text-[10px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline"
+                      >
+                        {copiedId === generator.id ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="break-words text-[11px] leading-relaxed text-neutral-600">{finalPrompt || "—"}</p>
+                  {showGeometryLock && geometryLock && (
+                    <p className="mt-1 text-[10px] text-neutral-400">🔒 Geometry lock adds a preserve-layout instruction.</p>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-neutral-700">Output</label>
+            <div className="flex flex-wrap gap-1.5">
+              {OUTPUT_PRESETS.map((p) => {
+                const active = activeOutputPresetId(isSeedream(effectiveModelId), generator.aspectRatio, generator.seedreamSize) === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    title={p.hint}
+                    disabled={isBusy}
+                    onClick={() => updateGenerator(generator.id, { aspectRatio: p.aspectRatio, seedreamSize: p.seedreamSize })}
+                    className={`min-h-[36px] rounded-lg px-2.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+                      active
+                        ? "bg-neutral-900 text-white"
+                        : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
+              <span>Models</span>
+              {comparing && (
+                <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-semibold text-cyan-700">
+                  Comparing {generatorModelIds.length}
+                </span>
+              )}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {supportedModels.map((m) => {
+                const selected = generatorModelIds.includes(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={isBusy}
+                    onClick={() => toggleGeneratorModel(generator.id, m.id)}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors disabled:opacity-50 ${
+                      selected
+                        ? "bg-neutral-900 text-white"
+                        : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
+                    }`}
+                  >
+                    {selected && <span className="mr-1">✓</span>}
+                    {shortModelName(m.id)}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] text-neutral-400">
+              {comparing
+                ? `Runs all ${generatorModelIds.length} side by side, then picks the best — costs more.`
+                : "Pick one model, or select several to compare them side by side."}
+            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-medium text-neutral-700">Model</label>
-              <select
-                value={effectiveModelId}
-                onChange={(e) => updateGenerator(generator.id, { modelId: e.target.value })}
-                disabled={isBusy}
-                className="h-10 w-full rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-900 outline-none focus:border-neutral-400 disabled:opacity-45"
-              >
-                {supportedModels.map((m) => (
-                  <option key={m.id} value={m.id}>{shortModelName(m.id)}</option>
-                ))}
-              </select>
-            </div>
-
             {showNanoPicker && (
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-neutral-700">Aspect ratio</label>
@@ -588,7 +690,7 @@ export function GenerationStudioPanel({
   }
 
   function renderCollapsedCard(generator: ImageGenerator, index: number) {
-    const effectiveModelId = resolveModelId(generator);
+    const modelIds = getGeneratorModelIds(generator);
     const badge = statusBadge(cardStatuses[generator.id], generator.status);
     const hasResults = candidates.some((c) => c.generatorId === generator.id && c.imageUrl);
 
@@ -612,7 +714,7 @@ export function GenerationStudioPanel({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium text-neutral-900">{generator.name}</span>
             <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">
-              {shortModelName(effectiveModelId)}
+              {modelIds.length > 1 ? `Compare ${modelIds.length}` : shortModelName(modelIds[0])}
             </span>
             <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${badge.cls}`}>
               {badge.label}
@@ -635,6 +737,60 @@ export function GenerationStudioPanel({
         >
           Run
         </button>
+      </div>
+    );
+  }
+
+  // Cross-project style library (persisted in localStorage) — applies to the active generator.
+  function renderStyleLibrary(generator: ImageGenerator) {
+    return (
+      <div className="rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-semibold text-neutral-800">Styles</p>
+            <p className="text-[11px] text-neutral-500">Generation presets (framing, geometry &amp; model) — applies to “{generator.name}”</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Link href="/styles" className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">Manage →</Link>
+            {!savingStyle && (
+              <button type="button" onClick={() => { setSavingStyle(true); setStyleName(""); }} className="min-h-[32px] rounded-lg border border-neutral-200 bg-white px-2.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100">
+                + Save current
+              </button>
+            )}
+          </div>
+        </div>
+
+        {savingStyle && (
+          <div className="mb-2 flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white p-2">
+            <input
+              autoFocus
+              value={styleName}
+              onChange={(e) => setStyleName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") saveCurrentStyle(generator); if (e.key === "Escape") setSavingStyle(false); }}
+              placeholder="Style name"
+              maxLength={40}
+              className="h-8 flex-1 rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+            />
+            <button type="button" onClick={() => saveCurrentStyle(generator)} disabled={!styleName.trim()} className="h-8 rounded-lg bg-neutral-900 px-2.5 text-xs font-medium text-white disabled:opacity-40">Save</button>
+            <button type="button" onClick={() => setSavingStyle(false)} className="h-8 rounded-lg border border-neutral-200 px-2 text-xs text-neutral-500">Cancel</button>
+            <span className="hidden text-[10px] text-neutral-400 sm:inline">captures output, geometry &amp; model</span>
+          </div>
+        )}
+
+        {styles.length === 0 && !savingStyle ? (
+          <p className="text-[11px] text-neutral-400">Save the current output, geometry lock &amp; model as a reusable preset, or build one in the <Link href="/styles" className="underline hover:text-neutral-700">Style library</Link>.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {styles.map((s) => (
+              <span key={s.id} className="group inline-flex items-center overflow-hidden rounded-lg border border-neutral-200 bg-white">
+                <button type="button" disabled={isBusy} onClick={() => applyStyle(generator, s)} title={styleModels(s).length ? `Apply · ${styleModels(s).map(shortModelName).join(", ")}` : "Apply style"} className="min-h-[32px] px-2.5 text-[11px] font-medium text-neutral-700 hover:bg-neutral-900 hover:text-white disabled:opacity-50">
+                  {s.name}
+                </button>
+                <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} title="Delete" className="px-1.5 text-[11px] text-neutral-300 hover:text-red-500">✕</button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -679,19 +835,9 @@ export function GenerationStudioPanel({
             type="button"
             onClick={() => addGenerator(currentPrompt, suggestedModelId ?? undefined)}
             disabled={isBusy}
-            className="inline-flex min-h-[40px] items-center rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-medium text-blue-800 hover:bg-blue-100 disabled:opacity-40"
+            className="inline-flex min-h-[40px] items-center rounded-xl border border-cyan-200 bg-cyan-50 px-4 text-sm font-medium text-cyan-800 hover:bg-cyan-100 disabled:opacity-40"
           >
             Branch from current prompt
-          </button>
-        )}
-        {currentPrompt && onCompareCurrent && (
-          <button
-            type="button"
-            onClick={() => { void onCompareCurrent(); }}
-            disabled={isBusy}
-            className="inline-flex min-h-[40px] items-center rounded-xl border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-40"
-          >
-            Compare current prompt
           </button>
         )}
       </div>
@@ -719,6 +865,8 @@ export function GenerationStudioPanel({
           Tap a collapsed card to edit it · Use Run for a quick generate without opening
         </p>
       )}
+
+      {activeGenerator && renderStyleLibrary(activeGenerator)}
     </div>
   );
 }
