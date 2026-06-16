@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -21,14 +21,24 @@ interface Template {
   desc: string;
   columns: number;
   theme: Theme;
+  freeform?: boolean;
 }
 const TEMPLATES: Template[] = [
   { id: "grid", name: "Grid", desc: "Even 2-up gallery", columns: 2, theme: "light" },
   { id: "contact", name: "Contact sheet", desc: "Dense 3-up", columns: 3, theme: "light" },
   { id: "editorial", name: "Editorial", desc: "Centered, serif", columns: 2, theme: "editorial" },
   { id: "portfolio", name: "Dark portfolio", desc: "Dark, dramatic", columns: 2, theme: "dark" },
-  { id: "single", name: "Full bleed", desc: "One per page", columns: 1, theme: "light" },
+  { id: "freeform", name: "Freeform", desc: "Drag, move & resize", columns: 1, theme: "light", freeform: true },
 ];
+
+// Freeform geometry — all values are % of the page canvas, so layout is print-safe.
+interface Geom { x: number; y: number; w: number; h: number }
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+function defaultGeom(index: number): Geom {
+  const col = index % 2;
+  const row = Math.floor(index / 2) % 3;
+  return { x: 4 + col * 49, y: 3 + row * 32, w: 43, h: 29 };
+}
 
 // ---- Per-photo settings (the "Canva edit" controls) --------------------------
 type Fit = "cover" | "contain";
@@ -67,9 +77,13 @@ export default function BoardsPage() {
   const [projectFilter, setProjectFilter] = useState("all");
   const [settings, setSettings] = useState<Record<string, ItemSettings>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [geoms, setGeoms] = useState<Record<string, Geom>>({});
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
   const theme = THEME_STYLES[template.theme];
+
+  const setGeom = useCallback((id: string, g: Geom) => setGeoms((prev) => ({ ...prev, [id]: g })), []);
 
   const byId = useMemo(() => new Map((data ?? []).map((r) => [r.id, r])), [data]);
   const boardItems = selected.map((id) => byId.get(id)).filter((r): r is RenderItem => !!r);
@@ -225,6 +239,32 @@ export default function BoardsPage() {
 
               {boardItems.length === 0 ? (
                 <p className="py-16 text-center text-sm text-neutral-400 print:hidden">Select renders on the left to add them to your board.</p>
+              ) : template.freeform ? (
+                <div
+                  ref={canvasRef}
+                  onPointerDown={(e) => { if (e.target === e.currentTarget) setEditingId(null); }}
+                  className={`relative w-full touch-none overflow-hidden rounded-lg border ${theme.rule}`}
+                  style={{ aspectRatio: "297 / 210" }}
+                >
+                  {boardItems.map((r, i) => {
+                    const s = itemSettings(r.id);
+                    return (
+                      <FreeformItem
+                        key={r.id}
+                        render={r}
+                        geom={geoms[r.id] ?? defaultGeom(i)}
+                        settings={s}
+                        z={i + 1}
+                        selected={editingId === r.id}
+                        showCaption={showCaptions}
+                        canvasRef={canvasRef}
+                        onSelect={() => setEditingId(r.id)}
+                        onChange={(g) => setGeom(r.id, g)}
+                        onRemove={() => toggle(r.id)}
+                      />
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="grid gap-5" style={{ gridTemplateColumns: `repeat(${template.columns}, minmax(0, 1fr))` }}>
                   {boardItems.map((r) => {
@@ -290,7 +330,11 @@ export default function BoardsPage() {
               )}
             </div>
             {boardItems.length > 0 && (
-              <p className="mt-3 text-center text-xs text-neutral-400 print:hidden">Tip: click any photo on the board to resize, crop &amp; reposition it.</p>
+              <p className="mt-3 text-center text-xs text-neutral-400 print:hidden">
+                {template.freeform
+                  ? "Tip: drag a photo to move it, drag its corner to resize."
+                  : "Tip: click any photo on the board to resize, crop & reposition it."}
+              </p>
             )}
           </section>
         </div>
@@ -313,6 +357,88 @@ export default function BoardsPage() {
   );
 }
 
+function FreeformItem({
+  render,
+  geom,
+  settings,
+  z,
+  selected,
+  showCaption,
+  canvasRef,
+  onSelect,
+  onChange,
+  onRemove,
+}: {
+  render: RenderItem;
+  geom: Geom;
+  settings: ItemSettings;
+  z: number;
+  selected: boolean;
+  showCaption: boolean;
+  canvasRef: React.RefObject<HTMLDivElement | null>;
+  onSelect: () => void;
+  onChange: (g: Geom) => void;
+  onRemove: () => void;
+}) {
+  // Convert a pointer delta (px) into canvas-relative percentages.
+  const pctDelta = (dxPx: number, dyPx: number) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const w = rect?.width || 1;
+    const h = rect?.height || 1;
+    return { dx: (dxPx / w) * 100, dy: (dyPx / h) * 100 };
+  };
+
+  const drag = (e: React.PointerEvent, mode: "move" | "resize") => {
+    e.preventDefault();
+    e.stopPropagation();
+    onSelect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const g0 = geom;
+    const onMove = (ev: PointerEvent) => {
+      const { dx, dy } = pctDelta(ev.clientX - startX, ev.clientY - startY);
+      if (mode === "move") {
+        onChange({ ...g0, x: clamp(g0.x + dx, 0, 100 - g0.w), y: clamp(g0.y + dy, 0, 100 - g0.h) });
+      } else {
+        onChange({ ...g0, w: clamp(g0.w + dx, 8, 100 - g0.x), h: clamp(g0.h + dy, 8, 100 - g0.y) });
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div
+      onPointerDown={(e) => drag(e, "move")}
+      className={`group absolute touch-none select-none ${selected ? "z-50 ring-2 ring-blue-500" : "ring-1 ring-transparent hover:ring-neutral-300"}`}
+      style={{ left: `${geom.x}%`, top: `${geom.y}%`, width: `${geom.w}%`, height: `${geom.h}%`, zIndex: selected ? 50 : z, cursor: "move" }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={render.signedUrl} alt={render.title ?? render.projectTitle} draggable={false} className="h-full w-full rounded" style={{ objectFit: settings.fit, objectPosition: `center ${settings.posY}` }} />
+      {showCaption && (settings.caption || render.title || render.projectTitle) && (
+        <span className={`pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/55 to-transparent px-2 pb-1 pt-3 text-[10px] font-medium text-white`}>
+          {settings.caption ?? render.title ?? render.projectTitle}
+        </span>
+      )}
+      {selected && (
+        <>
+          <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-xs text-white shadow print:hidden" aria-label="Remove">✕</button>
+          {/* Resize handle */}
+          <span
+            onPointerDown={(e) => drag(e, "resize")}
+            className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border-2 border-blue-500 bg-white print:hidden"
+            aria-label="Resize"
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 function PhotoEditor({
   settings,
   maxSpan,
@@ -331,7 +457,7 @@ function PhotoEditor({
   onClose: () => void;
 }) {
   return (
-    <div className="absolute left-1/2 top-full z-10 mt-2 w-72 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-3 text-neutral-800 shadow-xl print:hidden">
+    <div className="absolute left-1/2 top-full z-10 mt-2 w-72 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-3 font-sans text-neutral-800 shadow-xl print:hidden">
       <Row label="Size">
         {Array.from({ length: maxSpan }, (_, i) => i + 1).map((n) => (
           <Seg key={n} active={settings.span === n} onClick={() => onChange({ span: n })}>{n === maxSpan ? "Full" : `${n}×`}</Seg>
