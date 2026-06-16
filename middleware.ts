@@ -29,5 +29,8 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // Skip /auth/* so the PKCE callback owns its own request/response cookies during
+  // exchangeCodeForSession — the session-refresh getUser() here must not run on the
+  // code-exchange request and risk rewriting auth cookies mid-exchange.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|auth/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

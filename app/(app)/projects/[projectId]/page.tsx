@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,8 +13,10 @@ import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
 import { BUILD_SHA_SHORT } from "@/lib/buildInfo";
+import { shouldRefetchOnImageError } from "@/lib/imageRefetch";
 import { fetchVersionTitle } from "@/lib/title/fetchVersionTitle";
 import type { Project, RenderVersion } from "@/lib/db/types";
+import type { InputType } from "@/lib/engine/types";
 
 async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[] }> {
   const res = await fetch(`/api/projects/${id}`);
@@ -24,6 +26,11 @@ async function fetchProject(id: string): Promise<{ project: Project; versions: R
 
 function isBaseVersion(version: RenderVersion) {
   return version.parent_id === null && version.feedback_text === null;
+}
+
+function effectiveInputKind(projectKind: InputType, current?: RenderVersion): InputType {
+  if (current && !isBaseVersion(current) && current.signedUrl) return "photoreal_edit";
+  return projectKind;
 }
 
 function patchVersionTitle(
@@ -83,10 +90,37 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     };
   }, [current?.id, current?.title, projectId, queryClient]);
 
+  async function handleRenameVersion(versionId: string, title: string) {
+    const res = await fetch(`/api/versions/${versionId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!res.ok) throw new Error("rename failed");
+    patchVersionTitle(queryClient, projectId, versionId, title);
+  }
+
+  const projectInputKind = data?.project.input_kind ?? "photoreal_edit";
+  const activeInputKind = effectiveInputKind(projectInputKind, current);
+
   const { generate, status, candidates, error, removeCandidate } = useGenerateLoop(
     projectId,
-    data?.project.input_kind ?? "photoreal_edit",
+    activeInputKind,
   );
+
+  // A broken image used to refetch the entire project, which storms the UI and starves the
+  // save request mid-generation — see shouldRefetchOnImageError.
+  const lastImgErrorRefetchRef = useRef(0);
+  const handleImageError = useCallback(() => {
+    const now = Date.now();
+    if (!shouldRefetchOnImageError({
+      isGenerating: status === "generating",
+      lastRefetchAt: lastImgErrorRefetchRef.current,
+      now,
+    })) return;
+    lastImgErrorRefetchRef.current = now;
+    void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+  }, [status, queryClient, projectId]);
 
   async function runGenerate(
     instruction: string,
@@ -107,6 +141,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
       geometryLock: controls?.geometryLock,
+      referenceImageUrls: controls?.referenceImageUrls,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
@@ -156,27 +191,37 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   async function handleRenderFinal() {
     if (!current || !current.feedback_text) return;
-    const modelId = current.model_used ?? undefined;
-    // Generate from the same source image the draft used — avoids generational artifact stacking
-    // that occurs when using the draft output as input. The final appears as a child of the draft
-    // in the version tree (parentVersionId = current.id) so the hierarchy makes sense to the user.
-    const draftParent = versions.find((v) => v.id === current.parent_id);
-    const sourceImageUrl = draftParent?.signedUrl ?? current.signedUrl;
-    // Seedream named presets are already full-res; only upgrade auto_2K → auto_4K.
-    const storedSize = current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null;
-    const finalSeedreamSize = storedSize === "auto_2K" ? "auto_4K" : (storedSize ?? "auto_4K");
+    const res = await fetch(`/api/versions/${current.id}/enhance`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId }),
+    });
+    if (!res.ok) return;
+    const version = await res.json() as RenderVersion;
+    queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
+      if (!old) return old;
+      return { ...old, versions: [...old.versions.filter((v) => v.id !== version.id), version] };
+    });
+    await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+    setCurrentId(version.id);
+    setSidebarTab("history");
+  }
+
+  async function handleCompare() {
+    if (!current?.feedback_text) return;
     await runGenerate(
       current.feedback_text,
-      "final",
+      "draft",
       {
-        models: modelId ? [modelId] : undefined,
+        mode: "quality",
+        models: undefined,
         aspectRatio: (current.aspect_ratio as import("@/lib/engine/types").AspectRatio | null) ?? undefined,
-        seedreamSize: modelId?.includes("seedream") ? finalSeedreamSize : undefined,
+        seedreamSize: (current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null) ?? undefined,
       },
       {
-        parentVersionId: current.id,  // final is a child of the draft, not a sibling
-        sourceImageUrl,
-        source: "final",
+        parentVersionId: current.id,
+        sourceImageUrl: current.signedUrl,
+        source: "compare",
       },
     );
   }
@@ -269,7 +314,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            <span className="hidden rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1.5 font-medium text-cyan-700 sm:inline-flex">
+            <span className="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 font-medium text-blue-700 sm:inline-flex">
               172 mock credits
             </span>
             <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 font-medium text-neutral-700">
@@ -356,7 +401,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             <RenderViewport
               current={current}
               status={status}
-              onImageError={() => { void queryClient.invalidateQueries({ queryKey: ["project", projectId] }); }}
+              onImageError={handleImageError}
             />
           </div>
 
@@ -386,7 +431,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 onClick={handleRenderFinal}
                 className="min-h-[44px] flex-1 rounded-xl bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
               >
-                Render final (4K)
+                Enhance to 4K
               </button>
             </div>
           </div>
@@ -430,13 +475,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
                 <GenerationStudioPanel
                   disabled={isGenerating || isTrashed}
-                  inputKind={data.project.input_kind}
+                  inputKind={activeInputKind}
                   hasSourceImage={!!current?.signedUrl}
                   candidates={candidates}
                   status={status}
                   currentPrompt={current?.feedback_text}
                   suggestedModelId={current?.model_used}
                   onDeleteCandidate={removeCandidate}
+                  onCompareCurrent={canRenderFinal ? handleCompare : undefined}
                   onSubmit={handleGenerate}
                 />
               </div>

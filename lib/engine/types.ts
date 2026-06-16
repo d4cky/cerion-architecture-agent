@@ -36,6 +36,8 @@ export interface GenerationInput {
   models?: string[];
   /** When true (default for edits), instruct the model to preserve existing geometry. */
   geometryLock?: boolean;
+  /** Additional reference images for edit-capable models. */
+  referenceImageUrls?: string[];
 }
 
 export interface ModelResult {

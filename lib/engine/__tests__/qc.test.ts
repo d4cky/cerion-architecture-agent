@@ -119,6 +119,12 @@ describe("computeQcScore", () => {
     expect(computeQcScore(d)).toBeCloseTo(0.40);
   });
 
+  it("relaxes consistency and rewards realism for lineart renders", () => {
+    const d: QcDimensions = { adherence: 0.9, consistency: 0.2, realism: 0.95, artifact_free: 0.9, format: 1.0 };
+    expect(computeQcScore(d, "photoreal_edit")).toBeLessThanOrEqual(0.5);
+    expect(computeQcScore(d, "lineart_render")).toBeGreaterThan(0.75);
+  });
+
   it("zero score = 0.0", () => {
     expect(computeQcScore({ adherence: 0, consistency: 0, realism: 0, artifact_free: 0, format: 0 })).toBe(0);
   });

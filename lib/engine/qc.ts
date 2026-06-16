@@ -1,4 +1,4 @@
-import type { QcDimensions, QcVerdict } from "./types";
+import type { InputType, QcDimensions, QcVerdict } from "./types";
 
 // Weights must sum to 1.0.
 const WEIGHTS = {
@@ -8,6 +8,26 @@ const WEIGHTS = {
   artifact_free: 0.10,
   format:        0.05,
 } as const;
+
+type QcWeights = Record<keyof typeof WEIGHTS, number>;
+
+const MODE_WEIGHTS: Record<InputType, QcWeights> = {
+  photoreal_edit: WEIGHTS,
+  lineart_render: {
+    adherence:     0.40,
+    consistency:   0.10,
+    realism:       0.35,
+    artifact_free: 0.10,
+    format:        0.05,
+  },
+  text_to_image: {
+    adherence:     0.45,
+    consistency:   0.00,
+    realism:       0.35,
+    artifact_free: 0.15,
+    format:        0.05,
+  },
+};
 
 // Veto: if either gate fires, cap QC at 0.5 (fail), regardless of weighted sum.
 const VETO_CONSISTENCY = 0.4; // wrong building → not useful even if pretty
@@ -32,14 +52,16 @@ export function parseDimensions(raw: string): QcDimensions {
   }
 }
 
-export function computeQcScore(d: QcDimensions): number {
+export function computeQcScore(d: QcDimensions, inputType: InputType = "photoreal_edit"): number {
+  const weights = MODE_WEIGHTS[inputType];
   const weighted =
-    d.adherence     * WEIGHTS.adherence +
-    d.consistency   * WEIGHTS.consistency +
-    d.realism       * WEIGHTS.realism +
-    d.artifact_free * WEIGHTS.artifact_free +
-    d.format        * WEIGHTS.format;
-  if (d.consistency < VETO_CONSISTENCY || d.adherence < VETO_ADHERENCE) {
+    d.adherence     * weights.adherence +
+    d.consistency   * weights.consistency +
+    d.realism       * weights.realism +
+    d.artifact_free * weights.artifact_free +
+    d.format        * weights.format;
+  const consistencyVetoApplies = inputType === "photoreal_edit" && d.consistency < VETO_CONSISTENCY;
+  if (consistencyVetoApplies || d.adherence < VETO_ADHERENCE) {
     return Math.min(weighted, 0.5);
   }
   return weighted;
@@ -62,11 +84,12 @@ export async function gradeOutput(
   outputUrl: string,
   instruction: string,
   sourceImageUrl?: string,
+  inputType: InputType = "photoreal_edit",
 ): Promise<QcVerdict> {
   const res = await fetch("/api/qc", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ imageUrl: outputUrl, sourceImageUrl, instruction }),
+    body: JSON.stringify({ imageUrl: outputUrl, sourceImageUrl, instruction, inputType }),
   });
 
   if (!res.ok) {

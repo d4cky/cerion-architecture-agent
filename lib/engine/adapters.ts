@@ -1,12 +1,14 @@
 import { fal } from "@/lib/falClient";
 import type { AspectRatio, GenerationInput, InputType, ModelQueueStatus, ModelResult, Resolution, SeedreamImageSize } from "./types";
 import type { QueueStatus } from "@fal-ai/client";
+import { readImageSize } from "./imageSize";
 
 const MODELS = {
   nanoBananaProText: "fal-ai/nano-banana-pro",
   nanoBananaPro: "fal-ai/nano-banana-pro/edit",
   seedream45: "fal-ai/bytedance/seedream/v4.5/edit",
   ideogramV2: "fal-ai/ideogram/v2",
+  clarityUpscaler: "fal-ai/clarity-upscaler",
 } as const;
 
 const MODEL_TIMEOUT_MS = Number(process.env.NEXT_PUBLIC_MODEL_TIMEOUT_MS ?? 90_000);
@@ -20,6 +22,13 @@ export interface ModelAdapter {
     input: GenerationInput,
     onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
   ) => Promise<ModelResult>;
+}
+
+export interface UpscaleResult {
+  modelId: string;
+  imageUrl: string;
+  latencyMs: number;
+  costUsd: number;
 }
 
 // Ideogram v2 accepts a subset of ratios — map our internal values to the closest supported one.
@@ -90,7 +99,10 @@ export function buildModelInput(
     prompt: input.instruction,
     num_images: 1,
   };
-  if (input.sourceImageUrl) base.image_urls = [input.sourceImageUrl];
+  const imageUrls = [input.sourceImageUrl, ...(input.referenceImageUrls ?? [])].filter(
+    (u): u is string => Boolean(u),
+  );
+  if (imageUrls.length > 0) base.image_urls = imageUrls;
 
   const sizeParams = modelId.includes("nano-banana-pro")
     ? { ...nanoRatioParam(input.aspectRatio), ...nanoResolutionParam(input.resolution), output_format: "png" }
@@ -99,6 +111,51 @@ export function buildModelInput(
       : {};
 
   return { ...base, ...sizeParams };
+}
+
+// clarity-upscaler rejects outputs above 32 megapixels (px / 1024²). Pick the
+// largest factor (capped at 2×) that keeps the result under that ceiling, so the
+// enhance step never 422s on already-large renders. 0.97 leaves rounding headroom.
+const UPSCALE_MAX_MEGAPIXELS = 32;
+const UPSCALE_MAX_FACTOR = 2;
+
+export function safeUpscaleFactor(size: { w: number; h: number } | null): number {
+  if (!size || size.w <= 0 || size.h <= 0) return UPSCALE_MAX_FACTOR;
+  const maxPixels = UPSCALE_MAX_MEGAPIXELS * 1024 * 1024;
+  const fitFactor = Math.sqrt(maxPixels / (size.w * size.h)) * 0.97;
+  return Math.max(1, Math.min(UPSCALE_MAX_FACTOR, fitFactor));
+}
+
+export async function upscaleImage(
+  imageUrl: string,
+  onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
+): Promise<UpscaleResult> {
+  const startedAt = Date.now();
+  const modelId = MODELS.clarityUpscaler;
+  const upscaleFactor = safeUpscaleFactor(await readImageSize(imageUrl));
+  const request = fal.subscribe(modelId, {
+    input: { image_url: imageUrl, upscale_factor: upscaleFactor },
+    startTimeout: Math.round(MODEL_TIMEOUT_MS / 1000),
+    onQueueUpdate: (update: QueueStatus) => {
+      if (update.status === "IN_QUEUE") {
+        onProgress?.("IN_QUEUE", (update as { queue_position?: number }).queue_position);
+      } else if (update.status === "IN_PROGRESS") {
+        onProgress?.("IN_PROGRESS");
+      }
+    },
+  });
+  const res = (await withModelTimeout(request, modelId, 5 * 60 * 1000)) as {
+    data?: { image?: { url: string }; images?: { url: string }[] };
+    image?: { url: string };
+    images?: { url: string }[];
+  };
+  const outputUrl =
+    res?.data?.image?.url ??
+    res?.image?.url ??
+    res?.data?.images?.[0]?.url ??
+    res?.images?.[0]?.url;
+  if (!outputUrl) throw new Error(`${modelId}: no image in response`);
+  return { modelId, imageUrl: outputUrl, latencyMs: Date.now() - startedAt, costUsd: 0.12 };
 }
 
 /** Resolve runtime endpoint variants that share one UI adapter. */

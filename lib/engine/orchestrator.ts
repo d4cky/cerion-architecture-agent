@@ -35,7 +35,7 @@ export function composeInstruction(
 // Injectable deps make the orchestrator unit-testable with zero network/mocks.
 export interface OrchestrateDeps {
   adapters?: ModelAdapter[];
-  grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string) => Promise<QcVerdict>;
+  grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string, inputType?: GenerationInput["inputType"]) => Promise<QcVerdict>;
 }
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
@@ -46,12 +46,20 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
     return pinned.length > 0 ? pinned : all.filter((a) => a.supports(input.inputType, hasSource)).slice(0, 1);
   }
   const eligible = all.filter((a) => a.supports(input.inputType, hasSource));
+  const preferred = [...eligible].sort((a, b) => {
+    const rank = (id: string) => {
+      if (input.inputType === "text_to_image" && !hasSource) return id.includes("ideogram") ? 0 : 1;
+      if (input.inputType === "lineart_render") return id.includes("seedream") ? 0 : 1;
+      return id.includes("nano-banana-pro") ? 0 : id.includes("seedream") ? 1 : 2;
+    };
+    return rank(a.id) - rank(b.id);
+  });
   if (input.mode === "cost")
-    return [...eligible]
+    return [...preferred]
       .sort((a, b) => a.estimateCostUsd(input.resolution) - b.estimateCostUsd(input.resolution))
       .slice(0, 1);
-  if (input.mode === "latency") return eligible.slice(0, 2);
-  return eligible; // quality
+  if (input.mode === "latency") return preferred.slice(0, 2);
+  return preferred; // quality
 }
 
 function refine(input: GenerationInput, reasons: string[]): GenerationInput {
@@ -108,7 +116,7 @@ export async function orchestrate(
         // Grading is best-effort: a QC failure (key missing, image fetch, 5xx, etc.)
         // must NOT throw away a successfully generated image. Keep it as a soft draft.
         try {
-          const qc = await grade(r.imageUrl, input.instruction, input.sourceImageUrl);
+          const qc = await grade(r.imageUrl, input.instruction, input.sourceImageUrl, input.inputType);
           totalCost += QC_COST_USD;
           const g: GradedResult = { ...r, qc };
           cb.onGraded?.(g);
