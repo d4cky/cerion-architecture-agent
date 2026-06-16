@@ -402,7 +402,7 @@ export default function StylesPage() {
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <p className="truncate text-sm font-semibold text-neutral-900">{s.name}</p>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase ${s.geometryLock ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}>
-                    {s.geometryLock ? "🔒 Locked" : "Free"}
+                    {s.geometryLock ? "Locked" : "Free"}
                   </span>
                 </div>
                 {s.description && <p className="mb-2 line-clamp-2 text-[11px] text-neutral-500">{s.description}</p>}

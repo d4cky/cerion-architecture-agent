@@ -170,7 +170,7 @@ export default function BatchPage() {
 
       {renders && renders.length === 0 && (
         <div className="mt-7 rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
-          <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">⚡</div>
+          <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">◻</div>
           <h2 className="text-lg font-medium text-neutral-800">No renders to batch yet</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-neutral-500">Generate at least one render, then come back to revise several at once.</p>
         </div>

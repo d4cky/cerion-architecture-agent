@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 import { resolutionLabel, shortModelName } from "@/lib/ui/modelLabel";
+import { ImageAnalysisPanel } from "./ImageAnalysisPanel";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
@@ -289,7 +290,7 @@ export function RenderViewport({
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700">⊞ board</span>
           )}
           {current.source === "final" && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">⬆ final</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">final</span>
           )}
           {displayModel && (
             <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{displayModel}</span>
@@ -306,6 +307,11 @@ export function RenderViewport({
             </span>
           )}
         </div>
+      )}
+
+      {/* Image analysis — live histogram + declared render specs */}
+      {hasImage && current?.signedUrl && !isGenerating && (
+        <ImageAnalysisPanel current={current} signedUrl={current.signedUrl} />
       )}
     </div>
   );

@@ -216,7 +216,7 @@ export default function DashboardPage() {
       {projects && projects.length === 0 && !showForm && tab === "active" && (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">
-            ⌂
+            ◻
           </div>
           <h2 className="text-lg font-medium text-neutral-800">No projects yet</h2>
           <p className="mt-2 max-w-sm text-sm text-neutral-500">
@@ -385,8 +385,8 @@ function StatTile({ label, value, hint }: { label: string; value: string | numbe
 
 const MORE_TOOLS: { icon: string; title: string; desc: string; href?: string }[] = [
   { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF.", href: "/boards" },
-  { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run.", href: "/batch" },
-  { icon: "⚯", title: "Team & sharing", desc: "Share a read-only link to a project's renders.", href: "/team" },
+  { icon: "▤", title: "Batch render", desc: "Apply one brief across multiple projects in a single run.", href: "/batch" },
+  { icon: "◎", title: "Team & sharing", desc: "Share a read-only link to a project's renders.", href: "/team" },
   { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time.", href: "/insights" },
 ];
 

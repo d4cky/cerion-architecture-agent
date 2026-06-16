@@ -527,7 +527,7 @@ export function GenerationStudioPanel({
                   </div>
                   <p className="break-words text-[11px] leading-relaxed text-neutral-600">{finalPrompt || "—"}</p>
                   {showGeometryLock && geometryLock && (
-                    <p className="mt-1 text-[10px] text-neutral-400">🔒 Geometry lock adds a preserve-layout instruction.</p>
+                    <p className="mt-1 text-[10px] text-neutral-400">Geometry lock adds a preserve-layout instruction.</p>
                   )}
                 </div>
               );

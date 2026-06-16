@@ -7,6 +7,7 @@ import type { RenderVersion } from "@/lib/db/types";
 import { CompareSlider, type CompareFitMode, type CompareZoomMode } from "@/components/canvas/CompareSlider";
 import { CompareVersionPicker } from "@/components/canvas/CompareVersionPicker";
 import { VersionNameEditor } from "@/components/canvas/VersionNameEditor";
+import { ImageAnalysisPanel } from "@/components/canvas/ImageAnalysisPanel";
 import { useCompareImagePreload } from "@/hooks/useCompareImagePreload";
 
 function FitModeButton({
@@ -74,6 +75,9 @@ function ComparePanel({
         onRename={onRenameVersion}
       />
       <ComparePromptBlock label="Prompt" text={version.feedback_text} />
+      {version.signedUrl && (
+        <ImageAnalysisPanel current={version} signedUrl={version.signedUrl} theme="dark" />
+      )}
     </div>
   );
 }

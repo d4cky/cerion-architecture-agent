@@ -44,7 +44,7 @@ function shortModelName(id: string | null): string {
 
 function versionLabel(v: RenderVersion, index: number): string {
   if (isBaseVersion(v)) return "Base";
-  if (v.source === "final") return `v${index} ⬆`;
+  if (v.source === "final") return `v${index}`;
   if (v.source === "compare") {
     const name = shortModelName(v.model_used);
     return v.is_winner ? `${name} ✓` : name;
