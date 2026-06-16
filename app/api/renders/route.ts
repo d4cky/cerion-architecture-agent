@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { signDownload } from "@/lib/storage";
+import type { InputType } from "@/lib/engine/types";
 
 export interface RenderItem {
   id: string;
   projectId: string;
   projectTitle: string;
+  inputKind: InputType;
   title: string | null;
   modelUsed: string | null;
   qcScore: number | null;
@@ -25,7 +27,7 @@ export async function GET() {
   // RLS scopes to the owner via the projects join.
   const { data, error } = await supabase
     .from("render_versions")
-    .select("id, project_id, title, model_used, qc_score, created_at, image_url, status, projects!inner(title, user_id, deleted_at)")
+    .select("id, project_id, title, model_used, qc_score, created_at, image_url, status, projects!inner(title, input_kind, user_id, deleted_at)")
     .eq("projects.user_id", user.id)
     .is("projects.deleted_at", null)
     .in("status", ["ready", "approved"])
@@ -42,7 +44,7 @@ export async function GET() {
     qc_score: number | null;
     created_at: string;
     image_url: string;
-    projects: { title: string } | { title: string }[];
+    projects: { title: string; input_kind: InputType } | { title: string; input_kind: InputType }[];
   };
 
   const service = createServiceClient();
@@ -53,6 +55,7 @@ export async function GET() {
         id: r.id,
         projectId: r.project_id,
         projectTitle: project?.title ?? "Untitled",
+        inputKind: project?.input_kind ?? "photoreal_edit",
         title: r.title,
         modelUsed: r.model_used,
         qcScore: r.qc_score,
