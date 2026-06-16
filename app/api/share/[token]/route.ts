@@ -12,6 +12,8 @@ export interface SharedRender {
 
 export interface SharedProject {
   projectTitle: string;
+  label: string | null;
+  allowDownload: boolean;
   renders: SharedRender[];
 }
 
@@ -27,10 +29,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
 
   const { data: share } = await service
     .from("project_shares")
-    .select("project_id, revoked_at")
+    .select("project_id, revoked_at, label, expires_at, allow_download")
     .eq("token", token)
     .maybeSingle();
   if (!share || share.revoked_at) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (share.expires_at && new Date(share.expires_at) < new Date()) {
+    return NextResponse.json({ error: "expired" }, { status: 410 });
+  }
 
   const { data: project } = await service
     .from("projects")
@@ -57,6 +62,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
     })),
   );
 
-  const body: SharedProject = { projectTitle: project.title, renders };
+  const body: SharedProject = {
+    projectTitle: project.title,
+    label: share.label ?? null,
+    allowDownload: share.allow_download ?? true,
+    renders,
+  };
   return NextResponse.json(body);
 }
