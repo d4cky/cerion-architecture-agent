@@ -9,6 +9,19 @@ interface ProjectRow {
   id: string;
   title: string;
   render_versions: [{ count: number }] | [];
+  thumbnailUrl?: string;
+}
+
+function Thumb({ project }: { project: ProjectRow }) {
+  if (project.thumbnailUrl) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={project.thumbnailUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />;
+  }
+  return (
+    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-base font-semibold text-neutral-400">
+      {project.title.trim().charAt(0).toUpperCase() || "?"}
+    </span>
+  );
 }
 
 async function fetchProjects(): Promise<ProjectRow[]> {
@@ -124,7 +137,8 @@ export default function TeamPage() {
           const renders = p.render_versions[0]?.count ?? 0;
           return (
             <li key={p.id} className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Thumb project={p} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <p className="truncate font-medium text-neutral-800">{p.title}</p>
@@ -136,7 +150,10 @@ export default function TeamPage() {
                       {token ? "Shared" : "Private"}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-neutral-400">{renders} render{renders !== 1 ? "s" : ""}</p>
+                  <p className="mt-0.5 text-xs text-neutral-400">
+                    {renders} render{renders !== 1 ? "s" : ""}
+                    {token ? " · anyone with the link can view" : ""}
+                  </p>
                 </div>
                 {token ? (
                   <div className="flex shrink-0 gap-2">

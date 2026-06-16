@@ -17,6 +17,7 @@ interface ProjectRow {
   title: string;
   input_kind: InputType;
   render_versions: [{ count: number }] | [];
+  thumbnailUrl?: string;
 }
 
 interface ProjectResult {
@@ -254,14 +255,19 @@ export default function BatchPage() {
                     onChange={() => toggle(p.id)}
                     className="h-4 w-4 shrink-0"
                   />
-                  {r?.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={r.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
-                  ) : (
-                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-neutral-100 text-xs font-semibold text-neutral-400">
-                      {p.title.charAt(0).toUpperCase() || "?"}
-                    </span>
-                  )}
+                  {(() => {
+                    // Before a run, show the project's latest render (what the brief revises);
+                    // after, show the freshly generated result.
+                    const thumb = r?.imageUrl ?? p.thumbnailUrl;
+                    return thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
+                    ) : (
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-neutral-100 text-xs font-semibold text-neutral-400">
+                        {p.title.charAt(0).toUpperCase() || "?"}
+                      </span>
+                    );
+                  })()}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-neutral-800">{p.title}</p>
                     {r?.status === "done" ? (
@@ -269,7 +275,10 @@ export default function BatchPage() {
                         Open project →
                       </Link>
                     ) : (
-                      <p className="text-xs text-neutral-400">{p.render_versions[0]?.count ?? 0} version(s)</p>
+                      (() => {
+                        const c = p.render_versions[0]?.count ?? 0;
+                        return <p className="text-xs text-neutral-400">{c} render{c !== 1 ? "s" : ""}</p>;
+                      })()
                     )}
                   </div>
                   {r && <StatusBadge result={r} />}
