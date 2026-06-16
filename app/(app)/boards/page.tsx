@@ -13,7 +13,48 @@ async function fetchRenders(): Promise<RenderItem[]> {
   return data.renders;
 }
 
-type Layout = "grid-2" | "grid-3" | "single";
+// ---- Templates: each sets a page theme + default column count ----------------
+type Theme = "light" | "dark" | "editorial";
+interface Template {
+  id: string;
+  name: string;
+  desc: string;
+  columns: number;
+  theme: Theme;
+}
+const TEMPLATES: Template[] = [
+  { id: "grid", name: "Grid", desc: "Even 2-up gallery", columns: 2, theme: "light" },
+  { id: "contact", name: "Contact sheet", desc: "Dense 3-up", columns: 3, theme: "light" },
+  { id: "editorial", name: "Editorial", desc: "Centered, serif", columns: 2, theme: "editorial" },
+  { id: "portfolio", name: "Dark portfolio", desc: "Dark, dramatic", columns: 2, theme: "dark" },
+  { id: "single", name: "Full bleed", desc: "One per page", columns: 1, theme: "light" },
+];
+
+// ---- Per-photo settings (the "Canva edit" controls) --------------------------
+type Fit = "cover" | "contain";
+type AspectKey = "auto" | "wide" | "square" | "tall";
+type PosY = "top" | "center" | "bottom";
+interface ItemSettings {
+  span: number; // column span
+  fit: Fit;
+  aspect: AspectKey;
+  posY: PosY;
+  caption?: string;
+}
+const DEFAULT_ITEM: ItemSettings = { span: 1, fit: "cover", aspect: "wide", posY: "center" };
+
+const ASPECT_CLASS: Record<AspectKey, string> = {
+  auto: "",
+  wide: "aspect-[16/9]",
+  square: "aspect-square",
+  tall: "aspect-[3/4]",
+};
+
+const THEME_STYLES: Record<Theme, { sheet: string; title: string; sub: string; meta: string; caption: string; rule: string; font: string; titleAlign: string }> = {
+  light: { sheet: "bg-white text-neutral-900", title: "text-neutral-900", sub: "text-neutral-500", meta: "text-neutral-400", caption: "text-neutral-600", rule: "border-neutral-200", font: "", titleAlign: "text-left" },
+  dark: { sheet: "bg-neutral-900 text-white", title: "text-white", sub: "text-neutral-300", meta: "text-neutral-400", caption: "text-neutral-300", rule: "border-neutral-700", font: "", titleAlign: "text-left" },
+  editorial: { sheet: "bg-white text-neutral-900", title: "text-neutral-900", sub: "text-neutral-500", meta: "text-neutral-400", caption: "text-neutral-600", rule: "border-neutral-300", font: "font-serif", titleAlign: "text-center" },
+};
 
 export default function BoardsPage() {
   const { data, isLoading, error } = useQuery({ queryKey: ["renders"], queryFn: fetchRenders });
@@ -21,14 +62,18 @@ export default function BoardsPage() {
   const [boardTitle, setBoardTitle] = useState("Untitled board");
   const [subtitle, setSubtitle] = useState("");
   const [selected, setSelected] = useState<string[]>([]); // ordered render ids
-  const [layout, setLayout] = useState<Layout>("grid-2");
+  const [templateId, setTemplateId] = useState("grid");
   const [showCaptions, setShowCaptions] = useState(true);
   const [projectFilter, setProjectFilter] = useState("all");
+  const [settings, setSettings] = useState<Record<string, ItemSettings>>({});
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
+  const theme = THEME_STYLES[template.theme];
 
   const byId = useMemo(() => new Map((data ?? []).map((r) => [r.id, r])), [data]);
   const boardItems = selected.map((id) => byId.get(id)).filter((r): r is RenderItem => !!r);
 
-  // Distinct projects for the picker filter.
   const projectOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const r of data ?? []) if (!seen.has(r.projectId)) seen.set(r.projectId, r.projectTitle);
@@ -40,11 +85,17 @@ export default function BoardsPage() {
     [data, projectFilter],
   );
 
+  const itemSettings = (id: string): ItemSettings => settings[id] ?? DEFAULT_ITEM;
+  function patchItem(id: string, patch: Partial<ItemSettings>) {
+    setSettings((prev) => ({ ...prev, [id]: { ...itemSettings(id), ...patch } }));
+  }
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setEditingId(null);
   }
   function clearBoard() {
     setSelected([]);
+    setEditingId(null);
   }
   function move(id: string, dir: -1 | 1) {
     setSelected((prev) => {
@@ -57,11 +108,8 @@ export default function BoardsPage() {
     });
   }
 
-  const layoutClass =
-    layout === "single" ? "board-grid-1" : layout === "grid-3" ? "board-grid-3" : "board-grid-2";
-
   return (
-    <main className="mx-auto max-w-[1400px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+    <main className="mx-auto max-w-[1500px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400 print:hidden">
         <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
         <span>/</span>
@@ -70,7 +118,7 @@ export default function BoardsPage() {
       <div className="mb-6 flex flex-col gap-3 print:hidden lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Presentation boards</h1>
-          <p className="mt-1 text-sm text-neutral-500">Arrange renders into a client-ready board and export to PDF.</p>
+          <p className="mt-1 text-sm text-neutral-500">Pick a template, arrange &amp; resize renders, then export a client-ready PDF.</p>
         </div>
         <button
           type="button"
@@ -82,38 +130,32 @@ export default function BoardsPage() {
         </button>
       </div>
 
-      {/* Controls */}
+      {/* Title / template controls */}
       <div className="mb-6 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm print:hidden">
         <div className="flex flex-col gap-3 sm:flex-row">
-          <input
-            type="text"
-            value={boardTitle}
-            onChange={(e) => setBoardTitle(e.target.value)}
-            placeholder="Board title"
-            className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400"
-          />
-          <input
-            type="text"
-            value={subtitle}
-            onChange={(e) => setSubtitle(e.target.value)}
-            placeholder="Client / subtitle (optional)"
-            className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400"
-          />
+          <input type="text" value={boardTitle} onChange={(e) => setBoardTitle(e.target.value)} placeholder="Board title" className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400" />
+          <input type="text" value={subtitle} onChange={(e) => setSubtitle(e.target.value)} placeholder="Client / subtitle (optional)" className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400" />
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-4">
-          <label className="flex items-center gap-2 text-sm text-neutral-600">
-            Layout
-            <select
-              value={layout}
-              onChange={(e) => setLayout(e.target.value as Layout)}
-              aria-label="Board layout"
-              className="min-h-[38px] rounded-lg border border-neutral-300 px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
-            >
-              <option value="single">1 per row</option>
-              <option value="grid-2">2 per row</option>
-              <option value="grid-3">3 per row</option>
-            </select>
-          </label>
+
+        <p className="mb-2 mt-4 text-xs font-medium text-neutral-500">Template</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          {TEMPLATES.map((t) => {
+            const active = t.id === templateId;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTemplateId(t.id)}
+                className={`flex flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors ${active ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400"}`}
+              >
+                <span className="text-sm font-semibold">{t.name}</span>
+                <span className={`text-[11px] leading-snug ${active ? "text-white/70" : "text-neutral-500"}`}>{t.desc}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm text-neutral-600">
             <input type="checkbox" checked={showCaptions} onChange={(e) => setShowCaptions(e.target.checked)} />
             Captions
@@ -121,9 +163,7 @@ export default function BoardsPage() {
           <span className="ml-auto text-sm text-neutral-500">
             {boardItems.length} on board
             {boardItems.length > 0 && (
-              <button type="button" onClick={clearBoard} className="ml-3 font-medium text-neutral-600 underline-offset-2 hover:underline">
-                Clear
-              </button>
+              <button type="button" onClick={clearBoard} className="ml-3 font-medium text-neutral-600 underline-offset-2 hover:underline">Clear</button>
             )}
           </span>
         </div>
@@ -134,11 +174,7 @@ export default function BoardsPage() {
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
       )}
-      {error && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          Could not load renders. Refresh the page to try again.
-        </p>
-      )}
+      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">Could not load renders. Refresh the page to try again.</p>}
       {data && data.length === 0 && (
         <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
           <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">▦</div>
@@ -152,20 +188,11 @@ export default function BoardsPage() {
           {/* Render picker */}
           <aside className="print:hidden">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-neutral-700">
-                Your renders <span className="text-neutral-400">({pickerRenders.length})</span>
-              </h2>
+              <h2 className="text-sm font-semibold text-neutral-700">Your renders <span className="text-neutral-400">({pickerRenders.length})</span></h2>
               {projectOptions.length > 1 && (
-                <select
-                  value={projectFilter}
-                  onChange={(e) => setProjectFilter(e.target.value)}
-                  aria-label="Filter by project"
-                  className="min-h-[34px] max-w-[55%] rounded-lg border border-neutral-300 px-2 text-xs text-neutral-700 outline-none focus:border-neutral-400"
-                >
+                <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Filter by project" className="min-h-[34px] max-w-[55%] rounded-lg border border-neutral-300 px-2 text-xs text-neutral-700 outline-none focus:border-neutral-400">
                   <option value="all">All projects</option>
-                  {projectOptions.map(([id, title]) => (
-                    <option key={id} value={id}>{title}</option>
-                  ))}
+                  {projectOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
                 </select>
               )}
             </div>
@@ -173,26 +200,11 @@ export default function BoardsPage() {
               {pickerRenders.map((r) => {
                 const isSel = selected.includes(r.id);
                 return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => toggle(r.id)}
-                    className={`group relative overflow-hidden rounded-lg border text-left transition-all ${
-                      isSel ? "border-neutral-900 ring-2 ring-neutral-900/10" : "border-neutral-200 hover:border-neutral-400"
-                    }`}
-                  >
+                  <button key={r.id} type="button" onClick={() => toggle(r.id)} className={`group relative overflow-hidden rounded-lg border text-left transition-all ${isSel ? "border-neutral-900 ring-2 ring-neutral-900/10" : "border-neutral-200 hover:border-neutral-400"}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={r.signedUrl} alt="" className="aspect-[4/3] w-full object-cover" />
-                    {isSel && (
-                      <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-neutral-900 text-[11px] font-semibold text-white">
-                        {selected.indexOf(r.id) + 1}
-                      </span>
-                    )}
-                    {r.qcScore != null && (
-                      <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                        {Math.round(r.qcScore * 100)}%
-                      </span>
-                    )}
+                    {isSel && <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-neutral-900 text-[11px] font-semibold text-white">{selected.indexOf(r.id) + 1}</span>}
+                    {r.qcScore != null && <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">{Math.round(r.qcScore * 100)}%</span>}
                     <span className="block truncate px-2 py-1 text-[11px] text-neutral-500">{r.projectTitle}</span>
                   </button>
                 );
@@ -202,56 +214,180 @@ export default function BoardsPage() {
 
           {/* Board canvas */}
           <section>
-            <div className="board-sheet rounded-2xl border border-neutral-200 bg-white p-8 shadow-sm">
-              <header className="mb-6 border-b border-neutral-200 pb-4">
-                <h2 className="text-xl font-semibold tracking-tight text-neutral-900">{boardTitle || "Untitled board"}</h2>
-                {subtitle && <p className="mt-0.5 text-sm text-neutral-500">{subtitle}</p>}
-                <p className="mt-1 text-xs text-neutral-400">
+            <div className={`board-sheet rounded-2xl border border-neutral-200 p-8 shadow-sm ${theme.sheet} ${theme.font}`}>
+              <header className={`mb-6 border-b pb-4 ${theme.rule} ${theme.titleAlign}`}>
+                <h2 className={`text-2xl font-semibold tracking-tight ${theme.title}`}>{boardTitle || "Untitled board"}</h2>
+                {subtitle && <p className={`mt-0.5 text-sm ${theme.sub}`}>{subtitle}</p>}
+                <p className={`mt-1 text-xs ${theme.meta}`}>
                   {new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} · {boardItems.length} render{boardItems.length !== 1 ? "s" : ""}
                 </p>
               </header>
 
               {boardItems.length === 0 ? (
-                <p className="py-16 text-center text-sm text-neutral-400 print:hidden">
-                  Select renders on the left to add them to your board.
-                </p>
+                <p className="py-16 text-center text-sm text-neutral-400 print:hidden">Select renders on the left to add them to your board.</p>
               ) : (
-                <div className={layoutClass}>
-                  {boardItems.map((r) => (
-                    <figure key={r.id} className="group relative break-inside-avoid">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={r.signedUrl} alt={r.title ?? r.projectTitle} className="w-full rounded-lg border border-neutral-200 object-cover" />
-                      {showCaptions && (
-                        <figcaption className="mt-2 text-xs text-neutral-600">
-                          <span className="font-medium text-neutral-800">{r.title ?? r.projectTitle}</span>
-                          {r.qcScore != null && <span className="text-neutral-400"> · QC {Math.round(r.qcScore * 100)}%</span>}
-                        </figcaption>
-                      )}
-                      {/* Reorder/remove controls — hidden in print */}
-                      <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 print:hidden">
-                        <button type="button" onClick={() => move(r.id, -1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move earlier">↑</button>
-                        <button type="button" onClick={() => move(r.id, 1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move later">↓</button>
-                        <button type="button" onClick={() => toggle(r.id)} className="flex h-7 w-7 items-center justify-center rounded bg-red-600/90 text-xs text-white" aria-label="Remove">✕</button>
-                      </div>
-                    </figure>
-                  ))}
+                <div className="grid gap-5" style={{ gridTemplateColumns: `repeat(${template.columns}, minmax(0, 1fr))` }}>
+                  {boardItems.map((r) => {
+                    const s = itemSettings(r.id);
+                    const span = Math.min(s.span, template.columns);
+                    const editing = editingId === r.id;
+                    const aspectCls = ASPECT_CLASS[s.aspect];
+                    return (
+                      <figure
+                        key={r.id}
+                        className={`group relative break-inside-avoid ${editing ? "ring-2 ring-blue-500 ring-offset-2" : ""}`}
+                        style={{ gridColumn: `span ${span} / span ${span}` }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(editing ? null : r.id)}
+                          className="block w-full cursor-pointer print:cursor-default"
+                          aria-label="Edit photo"
+                        >
+                          {aspectCls ? (
+                            <div className={`w-full overflow-hidden rounded-lg ${aspectCls}`}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={r.signedUrl} alt={r.title ?? r.projectTitle} className="h-full w-full" style={{ objectFit: s.fit, objectPosition: `center ${s.posY}` }} />
+                            </div>
+                          ) : (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={r.signedUrl} alt={r.title ?? r.projectTitle} className="w-full rounded-lg" />
+                          )}
+                        </button>
+
+                        {showCaptions && (
+                          <figcaption className={`mt-2 text-xs ${theme.caption}`}>
+                            <span className="font-medium">{s.caption ?? r.title ?? r.projectTitle}</span>
+                            {r.qcScore != null && <span className={theme.meta}> · QC {Math.round(r.qcScore * 100)}%</span>}
+                          </figcaption>
+                        )}
+
+                        {/* Quick reorder/remove on hover (hidden in print) */}
+                        {!editing && (
+                          <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 print:hidden">
+                            <button type="button" onClick={() => move(r.id, -1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move earlier">↑</button>
+                            <button type="button" onClick={() => move(r.id, 1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move later">↓</button>
+                            <button type="button" onClick={() => toggle(r.id)} className="flex h-7 w-7 items-center justify-center rounded bg-red-600/90 text-xs text-white" aria-label="Remove">✕</button>
+                          </div>
+                        )}
+
+                        {/* Inline editor (Canva-like) */}
+                        {editing && (
+                          <PhotoEditor
+                            settings={s}
+                            maxSpan={template.columns}
+                            placeholder={r.title ?? r.projectTitle}
+                            onChange={(patch) => patchItem(r.id, patch)}
+                            onMove={(dir) => move(r.id, dir)}
+                            onRemove={() => toggle(r.id)}
+                            onClose={() => setEditingId(null)}
+                          />
+                        )}
+                      </figure>
+                    );
+                  })}
                 </div>
               )}
             </div>
+            {boardItems.length > 0 && (
+              <p className="mt-3 text-center text-xs text-neutral-400 print:hidden">Tip: click any photo on the board to resize, crop &amp; reposition it.</p>
+            )}
           </section>
         </div>
       )}
 
       <style jsx global>{`
-        .board-grid-1 { display: grid; grid-template-columns: 1fr; gap: 1.25rem; }
-        .board-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.25rem; }
-        .board-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
         @media print {
           @page { margin: 1.5cm; }
           body { background: #fff; }
-          .board-sheet { border: none !important; box-shadow: none !important; padding: 0 !important; }
+          .board-sheet {
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
         }
       `}</style>
     </main>
+  );
+}
+
+function PhotoEditor({
+  settings,
+  maxSpan,
+  placeholder,
+  onChange,
+  onMove,
+  onRemove,
+  onClose,
+}: {
+  settings: ItemSettings;
+  maxSpan: number;
+  placeholder: string;
+  onChange: (patch: Partial<ItemSettings>) => void;
+  onMove: (dir: -1 | 1) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="absolute left-1/2 top-full z-10 mt-2 w-72 -translate-x-1/2 rounded-xl border border-neutral-200 bg-white p-3 text-neutral-800 shadow-xl print:hidden">
+      <Row label="Size">
+        {Array.from({ length: maxSpan }, (_, i) => i + 1).map((n) => (
+          <Seg key={n} active={settings.span === n} onClick={() => onChange({ span: n })}>{n === maxSpan ? "Full" : `${n}×`}</Seg>
+        ))}
+      </Row>
+      <Row label="Shape">
+        {(["auto", "wide", "square", "tall"] as AspectKey[]).map((a) => (
+          <Seg key={a} active={settings.aspect === a} onClick={() => onChange({ aspect: a })}>{a === "auto" ? "Orig" : a[0].toUpperCase() + a.slice(1)}</Seg>
+        ))}
+      </Row>
+      <Row label="Crop">
+        {(["cover", "contain"] as Fit[]).map((f) => (
+          <Seg key={f} active={settings.fit === f} onClick={() => onChange({ fit: f })}>{f === "cover" ? "Fill" : "Fit"}</Seg>
+        ))}
+      </Row>
+      <Row label="Focus">
+        {(["top", "center", "bottom"] as PosY[]).map((p) => (
+          <Seg key={p} active={settings.posY === p} onClick={() => onChange({ posY: p })}>{p[0].toUpperCase() + p.slice(1)}</Seg>
+        ))}
+      </Row>
+      <input
+        type="text"
+        value={settings.caption ?? ""}
+        onChange={(e) => onChange({ caption: e.target.value })}
+        placeholder={placeholder}
+        className="mt-2 w-full rounded-lg border border-neutral-300 px-2 py-1.5 text-xs outline-none focus:border-neutral-400"
+      />
+      <div className="mt-3 flex items-center justify-between">
+        <div className="flex gap-1">
+          <button type="button" onClick={() => onMove(-1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-xs hover:bg-neutral-50" aria-label="Move earlier">↑</button>
+          <button type="button" onClick={() => onMove(1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-xs hover:bg-neutral-50" aria-label="Move later">↓</button>
+          <button type="button" onClick={onRemove} className="flex h-7 w-7 items-center justify-center rounded border border-red-200 text-xs text-red-600 hover:bg-red-50" aria-label="Remove">✕</button>
+        </div>
+        <button type="button" onClick={onClose} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">Done</button>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-2 flex items-center gap-2">
+      <span className="w-12 shrink-0 text-[11px] font-medium text-neutral-400">{label}</span>
+      <div className="flex flex-1 gap-1">{children}</div>
+    </div>
+  );
+}
+
+function Seg({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`min-h-[28px] flex-1 rounded-md px-1 text-[11px] font-medium transition-colors ${active ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"}`}
+    >
+      {children}
+    </button>
   );
 }

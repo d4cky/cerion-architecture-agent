@@ -77,10 +77,10 @@ export default function InsightsPage() {
             <h2 className="text-sm font-semibold text-neutral-700">Daily activity</h2>
             <div className="mt-5 flex items-end gap-1.5" style={{ height: 140 }}>
               {data.daily.map((d) => (
-                <div key={d.date} className="group relative flex flex-1 flex-col items-center justify-end">
+                <div key={d.date} className="group relative flex h-full flex-1 flex-col items-center justify-end">
                   <div
                     className="w-full rounded-t bg-neutral-800 transition-colors group-hover:bg-neutral-900"
-                    style={{ height: `${(d.renders / maxRenders) * 100}%`, minHeight: 2 }}
+                    style={{ height: `${Math.max(2, (d.renders / maxRenders) * 100)}%` }}
                   />
                   <div className="pointer-events-none absolute bottom-full mb-1 hidden whitespace-nowrap rounded bg-neutral-900 px-2 py-1 text-[10px] text-white group-hover:block">
                     {d.date}: {d.renders} render{d.renders !== 1 ? "s" : ""} · {usd(d.cost)}
