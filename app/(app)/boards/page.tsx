@@ -19,15 +19,32 @@ export default function BoardsPage() {
   const { data, isLoading, error } = useQuery({ queryKey: ["renders"], queryFn: fetchRenders });
 
   const [boardTitle, setBoardTitle] = useState("Untitled board");
+  const [subtitle, setSubtitle] = useState("");
   const [selected, setSelected] = useState<string[]>([]); // ordered render ids
   const [layout, setLayout] = useState<Layout>("grid-2");
   const [showCaptions, setShowCaptions] = useState(true);
+  const [projectFilter, setProjectFilter] = useState("all");
 
   const byId = useMemo(() => new Map((data ?? []).map((r) => [r.id, r])), [data]);
   const boardItems = selected.map((id) => byId.get(id)).filter((r): r is RenderItem => !!r);
 
+  // Distinct projects for the picker filter.
+  const projectOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of data ?? []) if (!seen.has(r.projectId)) seen.set(r.projectId, r.projectTitle);
+    return [...seen.entries()];
+  }, [data]);
+
+  const pickerRenders = useMemo(
+    () => (data ?? []).filter((r) => projectFilter === "all" || r.projectId === projectFilter),
+    [data, projectFilter],
+  );
+
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+  function clearBoard() {
+    setSelected([]);
   }
   function move(id: string, dir: -1 | 1) {
     setSelected((prev) => {
@@ -66,28 +83,50 @@ export default function BoardsPage() {
       </div>
 
       {/* Controls */}
-      <div className="mb-6 flex flex-col gap-3 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm print:hidden sm:flex-row sm:items-center sm:gap-4">
-        <input
-          type="text"
-          value={boardTitle}
-          onChange={(e) => setBoardTitle(e.target.value)}
-          placeholder="Board title"
-          className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400"
-        />
-        <select
-          value={layout}
-          onChange={(e) => setLayout(e.target.value as Layout)}
-          aria-label="Board layout"
-          className="min-h-[42px] rounded-lg border border-neutral-300 px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
-        >
-          <option value="single">1 per row</option>
-          <option value="grid-2">2 per row</option>
-          <option value="grid-3">3 per row</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm text-neutral-600">
-          <input type="checkbox" checked={showCaptions} onChange={(e) => setShowCaptions(e.target.checked)} />
-          Captions
-        </label>
+      <div className="mb-6 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm print:hidden">
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <input
+            type="text"
+            value={boardTitle}
+            onChange={(e) => setBoardTitle(e.target.value)}
+            placeholder="Board title"
+            className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400"
+          />
+          <input
+            type="text"
+            value={subtitle}
+            onChange={(e) => setSubtitle(e.target.value)}
+            placeholder="Client / subtitle (optional)"
+            className="min-h-[42px] flex-1 rounded-lg border border-neutral-300 px-3 text-sm outline-none focus:border-neutral-400"
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm text-neutral-600">
+            Layout
+            <select
+              value={layout}
+              onChange={(e) => setLayout(e.target.value as Layout)}
+              aria-label="Board layout"
+              className="min-h-[38px] rounded-lg border border-neutral-300 px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
+            >
+              <option value="single">1 per row</option>
+              <option value="grid-2">2 per row</option>
+              <option value="grid-3">3 per row</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-neutral-600">
+            <input type="checkbox" checked={showCaptions} onChange={(e) => setShowCaptions(e.target.checked)} />
+            Captions
+          </label>
+          <span className="ml-auto text-sm text-neutral-500">
+            {boardItems.length} on board
+            {boardItems.length > 0 && (
+              <button type="button" onClick={clearBoard} className="ml-3 font-medium text-neutral-600 underline-offset-2 hover:underline">
+                Clear
+              </button>
+            )}
+          </span>
+        </div>
       </div>
 
       {isLoading && (
@@ -112,11 +151,26 @@ export default function BoardsPage() {
         <div className="grid gap-6 print:block lg:grid-cols-[320px_1fr]">
           {/* Render picker */}
           <aside className="print:hidden">
-            <h2 className="mb-3 text-sm font-semibold text-neutral-700">
-              Your renders <span className="text-neutral-400">({data.length})</span>
-            </h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-neutral-700">
+                Your renders <span className="text-neutral-400">({pickerRenders.length})</span>
+              </h2>
+              {projectOptions.length > 1 && (
+                <select
+                  value={projectFilter}
+                  onChange={(e) => setProjectFilter(e.target.value)}
+                  aria-label="Filter by project"
+                  className="min-h-[34px] max-w-[55%] rounded-lg border border-neutral-300 px-2 text-xs text-neutral-700 outline-none focus:border-neutral-400"
+                >
+                  <option value="all">All projects</option>
+                  {projectOptions.map(([id, title]) => (
+                    <option key={id} value={id}>{title}</option>
+                  ))}
+                </select>
+              )}
+            </div>
             <div className="grid max-h-[70vh] grid-cols-2 gap-3 overflow-y-auto pr-1">
-              {data.map((r) => {
+              {pickerRenders.map((r) => {
                 const isSel = selected.includes(r.id);
                 return (
                   <button
@@ -134,6 +188,11 @@ export default function BoardsPage() {
                         {selected.indexOf(r.id) + 1}
                       </span>
                     )}
+                    {r.qcScore != null && (
+                      <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                        {Math.round(r.qcScore * 100)}%
+                      </span>
+                    )}
                     <span className="block truncate px-2 py-1 text-[11px] text-neutral-500">{r.projectTitle}</span>
                   </button>
                 );
@@ -146,7 +205,10 @@ export default function BoardsPage() {
             <div className="board-sheet rounded-2xl border border-neutral-200 bg-white p-8 shadow-sm">
               <header className="mb-6 border-b border-neutral-200 pb-4">
                 <h2 className="text-xl font-semibold tracking-tight text-neutral-900">{boardTitle || "Untitled board"}</h2>
-                <p className="mt-1 text-xs text-neutral-400">{new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</p>
+                {subtitle && <p className="mt-0.5 text-sm text-neutral-500">{subtitle}</p>}
+                <p className="mt-1 text-xs text-neutral-400">
+                  {new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} · {boardItems.length} render{boardItems.length !== 1 ? "s" : ""}
+                </p>
               </header>
 
               {boardItems.length === 0 ? (

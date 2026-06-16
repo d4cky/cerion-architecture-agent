@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
+import { estimateLoopCost } from "@/lib/engine/adapters";
 import type { InputType, Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
 
@@ -51,24 +52,36 @@ export default function BatchPage() {
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, ProjectResult>>({});
 
-  const eligible = (projects ?? []).filter((p) => (p.render_versions[0]?.count ?? 0) > 0);
+  const eligible = useMemo(
+    () => (projects ?? []).filter((p) => (p.render_versions[0]?.count ?? 0) > 0),
+    [projects],
+  );
+
+  // Cost preflight, shown live as the selection / resolution changes.
+  const perProjectCost = estimateLoopCost({ modelIds: [REVISE_MODEL], resolution });
+  const estCost = perProjectCost * selected.length;
+
+  const done = Object.values(results).filter((r) => r.status === "done").length;
+  const failed = Object.entries(results).filter(([, r]) => r.status === "failed");
 
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
-
+  function selectAll() {
+    setSelected(selected.length === eligible.length ? [] : eligible.map((p) => p.id));
+  }
   function setResult(id: string, patch: Partial<ProjectResult>) {
     setResults((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } as ProjectResult }));
   }
 
-  async function handleRun() {
-    if (!brief.trim() || selected.length === 0 || running) return;
+  async function runFor(ids: string[]) {
+    if (!brief.trim() || ids.length === 0 || running) return;
     setRunning(true);
     setBudgetError(null);
-    setResults(Object.fromEntries(selected.map((id) => [id, { status: "idle" as CardStatus }])));
+    setResults((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, { status: "idle" as CardStatus }])) }));
 
     const batchId = crypto.randomUUID();
-    const specs = selected.map((id) => ({ id, label: id, modelIds: [REVISE_MODEL], resolution }));
+    const specs = ids.map((id) => ({ id, label: id, modelIds: [REVISE_MODEL], resolution }));
 
     try {
       await runBatch(
@@ -163,8 +176,9 @@ export default function BatchPage() {
               value={brief}
               onChange={(e) => setBrief(e.target.value)}
               rows={3}
+              disabled={running}
               placeholder="e.g. Warm the lighting to golden hour and add greenery to the foreground."
-              className="w-full rounded-lg border border-neutral-300 p-3 text-sm outline-none focus:border-neutral-400"
+              className="w-full rounded-lg border border-neutral-300 p-3 text-sm outline-none focus:border-neutral-400 disabled:bg-neutral-50"
             />
             <div className="mt-3 flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 text-sm text-neutral-600">
@@ -172,6 +186,7 @@ export default function BatchPage() {
                 <select
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value as Resolution)}
+                  disabled={running}
                   className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm"
                 >
                   <option value="draft">Draft</option>
@@ -179,7 +194,7 @@ export default function BatchPage() {
                 </select>
               </label>
               <label className="flex items-center gap-2 text-sm text-neutral-600">
-                <input type="checkbox" checked={geometryLock} onChange={(e) => setGeometryLock(e.target.checked)} />
+                <input type="checkbox" checked={geometryLock} onChange={(e) => setGeometryLock(e.target.checked)} disabled={running} />
                 Lock geometry
               </label>
             </div>
@@ -189,17 +204,36 @@ export default function BatchPage() {
             <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{budgetError}</p>
           )}
 
-          {/* Project picker */}
-          <div className="mt-6 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-neutral-700">Projects <span className="text-neutral-400">({selected.length} selected)</span></h2>
-            <button
-              type="button"
-              onClick={handleRun}
-              disabled={running || !brief.trim() || selected.length === 0}
-              className="min-h-[44px] rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
-            >
-              {running ? "Running…" : `Render ${selected.length || ""} ${selected.length === 1 ? "project" : "projects"}`.trim()}
-            </button>
+          {/* Action bar */}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={selectAll} disabled={running} className="text-sm font-medium text-neutral-600 underline-offset-2 hover:underline disabled:opacity-40">
+                {selected.length === eligible.length ? "Clear all" : "Select all"}
+              </button>
+              <span className="text-sm text-neutral-400">·</span>
+              <span className="text-sm text-neutral-500">
+                {selected.length} selected · est. <span className="font-medium text-neutral-700 tabular-nums">${estCost.toFixed(2)}</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {failed.length > 0 && !running && (
+                <button
+                  type="button"
+                  onClick={() => runFor(failed.map(([id]) => id))}
+                  className="min-h-[44px] rounded-lg border border-neutral-300 px-4 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+                >
+                  Retry {failed.length} failed
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => runFor(selected)}
+                disabled={running || !brief.trim() || selected.length === 0}
+                className="min-h-[44px] rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
+              >
+                {running ? `Running… ${done}/${selected.length}` : `Render ${selected.length || ""} ${selected.length === 1 ? "project" : "projects"}`.trim()}
+              </button>
+            </div>
           </div>
 
           <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -209,8 +243,8 @@ export default function BatchPage() {
               return (
                 <li
                   key={p.id}
-                  className={`flex items-center gap-3 rounded-xl border p-4 transition-colors ${
-                    isSel ? "border-neutral-900 bg-white" : "border-neutral-200 bg-white"
+                  className={`flex items-center gap-3 rounded-xl border bg-white p-4 transition-colors ${
+                    isSel ? "border-neutral-900" : "border-neutral-200"
                   }`}
                 >
                   <input
@@ -230,7 +264,13 @@ export default function BatchPage() {
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-neutral-800">{p.title}</p>
-                    <p className="text-xs text-neutral-400">{p.render_versions[0]?.count ?? 0} version(s)</p>
+                    {r?.status === "done" ? (
+                      <Link href={`/projects/${p.id}`} className="text-xs font-medium text-neutral-500 hover:text-neutral-800">
+                        Open project →
+                      </Link>
+                    ) : (
+                      <p className="text-xs text-neutral-400">{p.render_versions[0]?.count ?? 0} version(s)</p>
+                    )}
                   </div>
                   {r && <StatusBadge result={r} />}
                 </li>
