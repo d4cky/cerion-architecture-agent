@@ -8,7 +8,9 @@ const NANO_TEXT = "fal-ai/nano-banana-pro";
 const SEEDREAM = "fal-ai/bytedance/seedream/v4.5/edit";
 const IDEOGRAM = "fal-ai/ideogram/v2";
 
-const IDEOGRAM_EXPECT: Record<string, string> = { "16:9": "16:9", "3:4": "3:4", "1:1": "1:1" };
+const IDEOGRAM_EXPECT: Record<string, string> = {
+  "16:9": "16:9", "3:4": "3:4", "1:1": "1:1", "9:16": "9:16", "21:9": "16:10", "4:3": "4:3",
+};
 
 function input(preset: (typeof OUTPUT_PRESETS)[number], withSource: boolean): GenerationInput {
   return {

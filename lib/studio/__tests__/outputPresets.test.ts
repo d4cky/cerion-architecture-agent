@@ -24,8 +24,8 @@ describe("output presets", () => {
 
   it("returns null when the relevant field matches no preset", () => {
     // Seedream tuned to a non-preset size — no chip should light even if aspect matches one.
-    expect(activeOutputPresetId(true, "16:9", "portrait_16_9")).toBeNull();
+    expect(activeOutputPresetId(true, "16:9", "auto_2K")).toBeNull();
     // Nano tuned to a non-preset ratio.
-    expect(activeOutputPresetId(false, "21:9", "landscape_16_9")).toBeNull();
+    expect(activeOutputPresetId(false, "2:3", "landscape_16_9")).toBeNull();
   });
 });

@@ -8,9 +8,13 @@ import type { AspectRatio, SeedreamImageSize } from "@/lib/engine/types";
 export interface SavedStyle {
   id: string;
   name: string;
+  /** Optional note describing what the style is for (metadata, not sent to the model). */
+  description?: string;
   aspectRatio: AspectRatio;
   seedreamSize: SeedreamImageSize;
   geometryLock: boolean;
+  /** Render quality preference applied when the style runs. */
+  resolution?: "draft" | "final";
   /** Model adapter ids this style runs (one = single, several = compare). Empty = leave as-is. */
   modelIds?: string[];
   /** @deprecated styles no longer carry prompt/brief text — kept so old records still parse. */

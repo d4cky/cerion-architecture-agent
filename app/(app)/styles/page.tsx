@@ -6,6 +6,7 @@ import Link from "next/link";
 import { OUTPUT_PRESETS } from "@/lib/studio/outputPresets";
 import { ALL_ADAPTERS } from "@/lib/engine/adapters";
 import { shortModelName } from "@/lib/ui/modelLabel";
+import type { AspectRatio, SeedreamImageSize } from "@/lib/engine/types";
 import {
   loadStyles,
   persistStyles,
@@ -18,6 +19,28 @@ import {
 
 const MODEL_OPTIONS = ALL_ADAPTERS.map((a) => ({ id: a.id, label: shortModelName(a.id) }));
 
+const ASPECT_RATIOS: { value: AspectRatio; label: string }[] = [
+  { value: "auto", label: "Auto" },
+  { value: "1:1", label: "1:1 Square" },
+  { value: "4:3", label: "4:3 Landscape" },
+  { value: "3:4", label: "3:4 Portrait" },
+  { value: "3:2", label: "3:2" },
+  { value: "2:3", label: "2:3" },
+  { value: "16:9", label: "16:9 Wide" },
+  { value: "9:16", label: "9:16 Tall" },
+  { value: "21:9", label: "21:9 Ultrawide" },
+];
+
+const SIZE_OPTIONS: { value: SeedreamImageSize; label: string }[] = [
+  { value: "square_hd", label: "Square HD" },
+  { value: "portrait_4_3", label: "Portrait 3:4" },
+  { value: "portrait_16_9", label: "Portrait 9:16" },
+  { value: "landscape_4_3", label: "Landscape 4:3" },
+  { value: "landscape_16_9", label: "Landscape 16:9" },
+  { value: "auto_2K", label: "Auto 2K" },
+  { value: "auto_4K", label: "Auto 4K" },
+];
+
 function newStyleId(): string {
   return `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -29,7 +52,9 @@ function toggleId(list: string[], id: string): string[] {
 interface Draft {
   id: string | null;
   name: string;
-  presetId: string;
+  description: string;
+  aspectRatio: AspectRatio;
+  seedreamSize: SeedreamImageSize;
   geometryLock: boolean;
   modelIds: string[];
 }
@@ -37,7 +62,9 @@ interface Draft {
 const EMPTY_DRAFT: Draft = {
   id: null,
   name: "",
-  presetId: OUTPUT_PRESETS[0].id,
+  description: "",
+  aspectRatio: OUTPUT_PRESETS[0].aspectRatio,
+  seedreamSize: OUTPUT_PRESETS[0].seedreamSize,
   geometryLock: true,
   modelIds: [],
 };
@@ -45,6 +72,7 @@ const EMPTY_DRAFT: Draft = {
 export default function StylesPage() {
   const [styles, setStyles] = useState<SavedStyle[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const [search, setSearch] = useState("");
 
   useEffect(() => { setStyles(loadStyles()); }, []);
@@ -55,19 +83,25 @@ export default function StylesPage() {
   }
 
   function startEdit(s: SavedStyle) {
-    const preset =
-      OUTPUT_PRESETS.find((p) => p.aspectRatio === s.aspectRatio && p.seedreamSize === s.seedreamSize) ??
-      OUTPUT_PRESETS[0];
-    setDraft({ id: s.id, name: s.name, presetId: preset.id, geometryLock: s.geometryLock, modelIds: styleModels(s) });
+    setDraft({
+      id: s.id,
+      name: s.name,
+      description: s.description ?? "",
+      aspectRatio: s.aspectRatio,
+      seedreamSize: s.seedreamSize,
+      geometryLock: s.geometryLock,
+      modelIds: styleModels(s),
+    });
+    setAdvanced(false);
   }
 
   function save() {
     if (!draft || !draft.name.trim()) return;
-    const preset = OUTPUT_PRESETS.find((p) => p.id === draft.presetId) ?? OUTPUT_PRESETS[0];
     const base = {
       name: draft.name.trim(),
-      aspectRatio: preset.aspectRatio,
-      seedreamSize: preset.seedreamSize,
+      description: draft.description.trim() || undefined,
+      aspectRatio: draft.aspectRatio,
+      seedreamSize: draft.seedreamSize,
       geometryLock: draft.geometryLock,
       modelIds: draft.modelIds.length > 0 ? draft.modelIds : undefined,
     };
@@ -79,7 +113,10 @@ export default function StylesPage() {
     const q = search.trim().toLowerCase();
     if (!q) return styles;
     return styles.filter(
-      (s) => s.name.toLowerCase().includes(q) || styleModels(s).some((m) => shortModelName(m).toLowerCase().includes(q)),
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.description ?? "").toLowerCase().includes(q) ||
+        styleModels(s).some((m) => shortModelName(m).toLowerCase().includes(q)),
     );
   }, [styles, search]);
 
@@ -105,7 +142,7 @@ export default function StylesPage() {
         {!draft && (
           <button
             type="button"
-            onClick={() => setDraft({ ...EMPTY_DRAFT })}
+            onClick={() => { setDraft({ ...EMPTY_DRAFT }); setAdvanced(false); }}
             className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800"
           >
             + New style
@@ -131,22 +168,64 @@ export default function StylesPage() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-neutral-700">Output framing</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {OUTPUT_PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      title={p.hint}
-                      onClick={() => setDraft({ ...draft, presetId: p.id })}
-                      className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors ${
-                        draft.presetId === p.id ? "bg-neutral-900 text-white" : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                <label className="mb-1.5 block text-xs font-medium text-neutral-700">Description <span className="font-normal text-neutral-400">(optional)</span></label>
+                <input
+                  value={draft.description}
+                  onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+                  placeholder="What is this style for?"
+                  maxLength={120}
+                  className="h-10 w-full rounded-lg border border-neutral-200 px-3 text-sm outline-none focus:border-neutral-400"
+                />
+              </div>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="block text-xs font-medium text-neutral-700">Output framing</label>
+                  <button type="button" onClick={() => setAdvanced((v) => !v)} className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">
+                    {advanced ? "Hide advanced" : "Advanced"}
+                  </button>
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {OUTPUT_PRESETS.map((p) => {
+                    const active = draft.aspectRatio === p.aspectRatio && draft.seedreamSize === p.seedreamSize;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        title={p.hint}
+                        onClick={() => setDraft({ ...draft, aspectRatio: p.aspectRatio, seedreamSize: p.seedreamSize })}
+                        className={`min-h-[36px] rounded-lg px-3 text-xs font-medium transition-colors ${
+                          active ? "bg-neutral-900 text-white" : "border border-neutral-200 bg-white text-neutral-600 hover:border-neutral-300"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {advanced && (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Aspect ratio (Nano / Ideogram)</span>
+                      <select
+                        value={draft.aspectRatio}
+                        onChange={(e) => setDraft({ ...draft, aspectRatio: e.target.value as AspectRatio })}
+                        className="h-9 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                      >
+                        {ASPECT_RATIOS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Output size (Seedream)</span>
+                      <select
+                        value={draft.seedreamSize}
+                        onChange={(e) => setDraft({ ...draft, seedreamSize: e.target.value as SeedreamImageSize })}
+                        className="h-9 w-full rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                      >
+                        {SIZE_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                )}
               </div>
               <label className="flex items-center gap-2 text-sm text-neutral-600">
                 <input
@@ -217,7 +296,7 @@ export default function StylesPage() {
           <p className="mx-auto mt-2 max-w-sm text-sm text-neutral-500">
             Create a reusable look once, then apply it in any project to keep your renders consistent.
           </p>
-          <button type="button" onClick={() => { setDraft({ ...EMPTY_DRAFT }); }} className="mt-6 min-h-[44px] rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800">
+          <button type="button" onClick={() => { setDraft({ ...EMPTY_DRAFT }); setAdvanced(false); }} className="mt-6 min-h-[44px] rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800">
             + Create your first style
           </button>
         </div>
@@ -238,8 +317,9 @@ export default function StylesPage() {
                     {s.geometryLock ? "🔒 Locked" : "Free"}
                   </span>
                 </div>
+                {s.description && <p className="mb-2 line-clamp-2 text-[11px] text-neutral-500">{s.description}</p>}
                 <span className="mb-2 w-fit rounded-md bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600">
-                  {preset?.label ?? "Custom framing"}
+                  {preset?.label ?? `${s.aspectRatio} · ${s.seedreamSize}`}
                 </span>
                 <div className="mb-3 flex flex-1 flex-wrap content-start gap-1">
                   {models.length === 0 ? (
