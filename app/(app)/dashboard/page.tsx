@@ -383,38 +383,60 @@ function StatTile({ label, value, hint }: { label: string; value: string | numbe
   );
 }
 
-const COMING_SOON: { icon: string; title: string; desc: string }[] = [
+const MORE_TOOLS: { icon: string; title: string; desc: string; href?: string }[] = [
   { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
   { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
-  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
+  { icon: "⚯", title: "Team & sharing", desc: "Share a read-only link to a project's renders.", href: "/team" },
   { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time." },
 ];
 
 function ComingSoonSection() {
+  const hasLive = MORE_TOOLS.some((t) => t.href);
   return (
     <section className="mt-10">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="text-sm font-semibold text-neutral-700">More tools</h2>
-        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-          Coming soon
-        </span>
+        {!hasLive && (
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
+            Coming soon
+          </span>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {COMING_SOON.map((t) => (
-          <button
-            key={t.title}
-            type="button"
-            disabled
-            title="Coming soon"
-            className="flex cursor-not-allowed flex-col gap-2 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 p-4 text-left"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-lg text-neutral-400 shadow-sm">
-              {t.icon}
-            </span>
-            <span className="text-sm font-medium text-neutral-600">{t.title}</span>
-            <span className="text-[11px] leading-snug text-neutral-400">{t.desc}</span>
-          </button>
-        ))}
+        {MORE_TOOLS.map((t) => {
+          if (t.href) {
+            return (
+              <Link
+                key={t.title}
+                href={t.href}
+                className="group flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-lg text-white shadow-sm">
+                  {t.icon}
+                </span>
+                <span className="text-sm font-medium text-neutral-800">{t.title}</span>
+                <span className="text-[11px] leading-snug text-neutral-500">{t.desc}</span>
+                <span className="mt-1 text-[11px] font-medium text-neutral-400 group-hover:text-neutral-700">Open →</span>
+              </Link>
+            );
+          }
+          return (
+            <button
+              key={t.title}
+              type="button"
+              disabled
+              title="Coming soon"
+              className="flex cursor-not-allowed flex-col gap-2 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 p-4 text-left"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-lg text-neutral-400 shadow-sm">
+                {t.icon}
+              </span>
+              <span className="text-sm font-medium text-neutral-600">{t.title}</span>
+              <span className="text-[11px] leading-snug text-neutral-400">{t.desc}</span>
+              <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-300">Coming soon</span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );
