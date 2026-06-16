@@ -109,12 +109,15 @@ export default function DashboardPage() {
     }
   }
 
+  const projectCount = projects?.length ?? 0;
+  const totalRenders = (projects ?? []).reduce((sum, p) => sum + (p.render_versions[0]?.count ?? 0), 0);
+
   return (
-    <main className="mx-auto max-w-5xl animate-fade-scale-in p-4 sm:p-6">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <main className="mx-auto max-w-[1600px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+      <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Projects</h1>
-          <p className="mt-1 text-sm text-neutral-500">Your revision loops and renders</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Studio</h1>
+          <p className="mt-1 text-sm text-neutral-500">Your projects, renders, and reusable styles</p>
         </div>
         {tab === "active" && (
           <button
@@ -122,10 +125,19 @@ export default function DashboardPage() {
             onClick={() => setShowForm(true)}
             className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
           >
-            New project
+            + New project
           </button>
         )}
       </div>
+
+      {tab === "active" && (
+        <div className="mb-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile label="Projects" value={projectCount} />
+          <StatTile label="Total renders" value={totalRenders} />
+          <StatTile label="Credits" value="172" hint="Mock" />
+          <StatTile label="Plan" value="Studio" hint="Mock" />
+        </div>
+      )}
 
       <div className="mb-6 flex rounded-xl border border-neutral-200 bg-neutral-100 p-1">
         <button
@@ -188,7 +200,7 @@ export default function DashboardPage() {
       )}
 
       {isLoading && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {Array.from({ length: 3 }).map((_, i) => (
             <SkeletonCard key={i} />
           ))}
@@ -232,7 +244,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {visibleProjects.map((p) => {
           const count = p.render_versions[0]?.count ?? 0;
           const dateLabel = tab === "trash" && p.deleted_at
@@ -340,21 +352,32 @@ export default function DashboardPage() {
       </ul>
 
       {tab === "active" && !isLoading && (
-        <>
-          <div className="mt-10" />
+        <div className="mt-10 border-t border-neutral-200 pt-8">
           <StyleManager />
           <ComingSoonSection />
-        </>
+        </div>
       )}
     </main>
   );
 }
 
+function StatTile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+  return (
+    <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{label}</p>
+        {hint && <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-neutral-400">{hint}</span>}
+      </div>
+      <p className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">{value}</p>
+    </div>
+  );
+}
+
 const COMING_SOON: { icon: string; title: string; desc: string }[] = [
   { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF." },
-  { icon: "⧉", title: "Team sync", desc: "Sync your styles & projects across devices and collaborators." },
-  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
   { icon: "⚡", title: "Batch render", desc: "Apply one brief across multiple projects in a single run." },
+  { icon: "⚯", title: "Team & sharing", desc: "Invite collaborators and review renders together." },
+  { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time." },
 ];
 
 function ComingSoonSection() {

@@ -70,11 +70,16 @@ export function StyleManager() {
 
   return (
     <section className="mb-10 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-      <div className="mb-3 flex items-start justify-between gap-3">
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-neutral-800">Style library</h2>
-          <p className="mt-0.5 text-[11px] text-neutral-500">
-            Reusable looks (framing, geometry lock &amp; brief). Apply them in any project&apos;s Create tab.
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold text-neutral-900">Style library</h2>
+            {styles.length > 0 && (
+              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold text-neutral-500">{styles.length}</span>
+            )}
+          </div>
+          <p className="mt-0.5 text-xs text-neutral-500">
+            Reusable looks (framing, geometry lock &amp; brief keywords). Apply them in any project&apos;s Create tab.
           </p>
         </div>
         {!draft && (
@@ -141,27 +146,49 @@ export function StyleManager() {
       )}
 
       {styles.length === 0 && !draft ? (
-        <p className="text-xs text-neutral-400">No styles yet — create one to reuse a look across every project.</p>
+        <div className="rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 px-6 py-10 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-white text-2xl text-neutral-300 shadow-sm">⧉</div>
+          <p className="text-sm font-medium text-neutral-600">No styles yet</p>
+          <p className="mx-auto mt-1 max-w-sm text-xs text-neutral-400">
+            Create a reusable look — framing, geometry lock and brief keywords — and apply it in any project.
+          </p>
+          <button type="button" onClick={() => setDraft({ ...EMPTY_DRAFT })} className="mt-4 min-h-[38px] rounded-lg bg-neutral-900 px-4 text-xs font-medium text-white hover:bg-neutral-800">
+            + Create your first style
+          </button>
+        </div>
       ) : (
-        <ul className="space-y-1.5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {styles.map((s) => {
             const preset = OUTPUT_PRESETS.find((p) => p.aspectRatio === s.aspectRatio && p.seedreamSize === s.seedreamSize);
             const brief = styleBrief(s);
             return (
-              <li key={s.id} className="flex items-center gap-3 rounded-xl border border-neutral-200 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-neutral-900">{s.name}</p>
-                  <p className="mt-0.5 truncate text-[11px] text-neutral-500">
-                    {preset?.label ?? "Custom"} · {s.geometryLock ? "Locked" : "Free"}
-                    {brief.length > 0 ? ` · ${brief.join(", ")}` : ""}
-                  </p>
+              <div key={s.id} className="group flex flex-col rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <p className="truncate text-sm font-semibold text-neutral-900">{s.name}</p>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase ${s.geometryLock ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}>
+                    {s.geometryLock ? "🔒 Locked" : "Free"}
+                  </span>
                 </div>
-                <button type="button" onClick={() => startEdit(s)} className="rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs text-neutral-700 hover:bg-neutral-50">Edit</button>
-                <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} className="rounded-lg border border-neutral-200 px-2 py-1.5 text-xs text-red-500 hover:bg-red-50">Delete</button>
-              </li>
+                <span className="mb-2 w-fit rounded-md bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600">
+                  {preset?.label ?? "Custom framing"}
+                </span>
+                <div className="mb-3 flex flex-1 flex-wrap content-start gap-1">
+                  {brief.length === 0 ? (
+                    <span className="text-[11px] italic text-neutral-300">No brief keywords</span>
+                  ) : (
+                    brief.slice(0, 6).map((b) => (
+                      <span key={b} className="rounded-md border border-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-600">{b}</span>
+                    ))
+                  )}
+                </div>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={() => startEdit(s)} className="flex-1 rounded-lg border border-neutral-200 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50">Edit</button>
+                  <button type="button" onClick={() => persist(removeStyle(styles, s.id))} aria-label={`Delete ${s.name}`} className="rounded-lg border border-neutral-200 px-2.5 py-1.5 text-xs text-red-500 hover:bg-red-50">✕</button>
+                </div>
+              </div>
             );
           })}
-        </ul>
+        </div>
       )}
     </section>
   );
