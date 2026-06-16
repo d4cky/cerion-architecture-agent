@@ -31,6 +31,28 @@ const TEMPLATES: Template[] = [
   { id: "freeform", name: "Freeform", desc: "Drag, move & resize", columns: 1, theme: "light", freeform: true },
 ];
 
+// ---- Freeform board-level config (background / font / format / alignment) ----
+const BG_OPTIONS: { id: string; label: string; cls: string; text: string; sub: string; dark: boolean }[] = [
+  { id: "white", label: "White", cls: "bg-white", text: "text-neutral-900", sub: "text-neutral-500", dark: false },
+  { id: "paper", label: "Paper", cls: "bg-neutral-50", text: "text-neutral-900", sub: "text-neutral-500", dark: false },
+  { id: "sand", label: "Sand", cls: "bg-[#efe9df]", text: "text-neutral-900", sub: "text-neutral-600", dark: false },
+  { id: "graphite", label: "Graphite", cls: "bg-neutral-900", text: "text-white", sub: "text-neutral-300", dark: true },
+  { id: "navy", label: "Navy", cls: "bg-[#0f172a]", text: "text-white", sub: "text-slate-300", dark: true },
+];
+const FONT_OPTIONS: { id: string; label: string; cls: string }[] = [
+  { id: "sans", label: "Sans", cls: "font-sans" },
+  { id: "serif", label: "Serif", cls: "font-serif" },
+  { id: "mono", label: "Mono", cls: "font-mono" },
+];
+const FORMAT_OPTIONS: { id: string; label: string; ratio: string }[] = [
+  { id: "a4l", label: "A4 ↔", ratio: "297 / 210" },
+  { id: "a4p", label: "A4 ↕", ratio: "210 / 297" },
+  { id: "wide", label: "16:9", ratio: "16 / 9" },
+  { id: "square", label: "1:1", ratio: "1 / 1" },
+];
+type Align = "left" | "center" | "right";
+const ALIGN_CLASS: Record<Align, string> = { left: "text-left", center: "text-center", right: "text-right" };
+
 // Freeform geometry — all values are % of the page canvas, so layout is print-safe.
 interface Geom { x: number; y: number; w: number; h: number }
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -78,10 +100,26 @@ export default function BoardsPage() {
   const [settings, setSettings] = useState<Record<string, ItemSettings>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [geoms, setGeoms] = useState<Record<string, Geom>>({});
+  const [bg, setBg] = useState("white");
+  const [font, setFont] = useState("sans");
+  const [format, setFormat] = useState("a4l");
+  const [titleAlign, setTitleAlign] = useState<Align>("left");
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
   const theme = THEME_STYLES[template.theme];
+  const ff = !!template.freeform;
+
+  // In freeform the board-level config drives the look; other templates use their theme.
+  const bgOpt = BG_OPTIONS.find((b) => b.id === bg) ?? BG_OPTIONS[0];
+  const fontCls = ff ? FONT_OPTIONS.find((f) => f.id === font)?.cls ?? "font-sans" : theme.font;
+  const sheetCls = ff ? `${bgOpt.cls} ${bgOpt.text}` : theme.sheet;
+  const titleCls = ff ? bgOpt.text : theme.title;
+  const subCls = ff ? bgOpt.sub : theme.sub;
+  const metaCls = ff ? bgOpt.sub : theme.meta;
+  const ruleCls = ff ? (bgOpt.dark ? "border-white/20" : "border-neutral-200") : theme.rule;
+  const alignCls = ff ? ALIGN_CLASS[titleAlign] : theme.titleAlign;
+  const pageRatio = FORMAT_OPTIONS.find((f) => f.id === format)?.ratio ?? "297 / 210";
 
   const setGeom = useCallback((id: string, g: Geom) => setGeoms((prev) => ({ ...prev, [id]: g })), []);
 
@@ -169,6 +207,31 @@ export default function BoardsPage() {
           })}
         </div>
 
+        {ff && (
+          <div className="mt-4 grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ConfigGroup label="Format">
+              {FORMAT_OPTIONS.map((o) => <Pill key={o.id} active={format === o.id} onClick={() => setFormat(o.id)}>{o.label}</Pill>)}
+            </ConfigGroup>
+            <ConfigGroup label="Background">
+              {BG_OPTIONS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => setBg(o.id)}
+                  title={o.label}
+                  className={`h-7 w-7 rounded-full border ${o.cls} ${bg === o.id ? "ring-2 ring-neutral-900 ring-offset-1" : "border-neutral-300"}`}
+                />
+              ))}
+            </ConfigGroup>
+            <ConfigGroup label="Font">
+              {FONT_OPTIONS.map((o) => <Pill key={o.id} active={font === o.id} onClick={() => setFont(o.id)}>{o.label}</Pill>)}
+            </ConfigGroup>
+            <ConfigGroup label="Title align">
+              {(["left", "center", "right"] as Align[]).map((a) => <Pill key={a} active={titleAlign === a} onClick={() => setTitleAlign(a)}>{a === "left" ? "▤" : a === "center" ? "▥" : "▦"}</Pill>)}
+            </ConfigGroup>
+          </div>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm text-neutral-600">
             <input type="checkbox" checked={showCaptions} onChange={(e) => setShowCaptions(e.target.checked)} />
@@ -228,11 +291,11 @@ export default function BoardsPage() {
 
           {/* Board canvas */}
           <section>
-            <div className={`board-sheet rounded-2xl border border-neutral-200 p-8 shadow-sm ${theme.sheet} ${theme.font}`}>
-              <header className={`mb-6 border-b pb-4 ${theme.rule} ${theme.titleAlign}`}>
-                <h2 className={`text-2xl font-semibold tracking-tight ${theme.title}`}>{boardTitle || "Untitled board"}</h2>
-                {subtitle && <p className={`mt-0.5 text-sm ${theme.sub}`}>{subtitle}</p>}
-                <p className={`mt-1 text-xs ${theme.meta}`}>
+            <div className={`board-sheet rounded-2xl border border-neutral-200 p-8 shadow-sm ${sheetCls} ${fontCls}`}>
+              <header className={`mb-6 border-b pb-4 ${ruleCls} ${alignCls}`}>
+                <h2 className={`text-2xl font-semibold tracking-tight ${titleCls}`}>{boardTitle || "Untitled board"}</h2>
+                {subtitle && <p className={`mt-0.5 text-sm ${subCls}`}>{subtitle}</p>}
+                <p className={`mt-1 text-xs ${metaCls}`}>
                   {new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} · {boardItems.length} render{boardItems.length !== 1 ? "s" : ""}
                 </p>
               </header>
@@ -243,8 +306,8 @@ export default function BoardsPage() {
                 <div
                   ref={canvasRef}
                   onPointerDown={(e) => { if (e.target === e.currentTarget) setEditingId(null); }}
-                  className={`relative w-full touch-none overflow-hidden rounded-lg border ${theme.rule}`}
-                  style={{ aspectRatio: "297 / 210" }}
+                  className={`relative w-full touch-none overflow-hidden rounded-lg border ${ruleCls}`}
+                  style={{ aspectRatio: pageRatio }}
                 >
                   {boardItems.map((r, i) => {
                     const s = itemSettings(r.id);
@@ -296,9 +359,8 @@ export default function BoardsPage() {
                         </button>
 
                         {showCaptions && (
-                          <figcaption className={`mt-2 text-xs ${theme.caption}`}>
-                            <span className="font-medium">{s.caption ?? r.title ?? r.projectTitle}</span>
-                            {r.qcScore != null && <span className={theme.meta}> · QC {Math.round(r.qcScore * 100)}%</span>}
+                          <figcaption className={`mt-2 text-xs font-medium ${theme.caption}`}>
+                            {s.caption ?? r.title ?? r.projectTitle}
                           </figcaption>
                         )}
 
@@ -329,10 +391,38 @@ export default function BoardsPage() {
                 </div>
               )}
             </div>
+            {ff && editingId && byId.get(editingId) && (() => {
+              const r = byId.get(editingId)!;
+              const s = itemSettings(editingId);
+              return (
+                <div className="mt-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm print:hidden">
+                  <div className="mb-3 flex items-center justify-between">
+                    <p className="text-sm font-semibold text-neutral-700">Selected photo</p>
+                    <button type="button" onClick={() => setEditingId(null)} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">Done</button>
+                  </div>
+                  <input
+                    type="text"
+                    value={s.caption ?? ""}
+                    onChange={(e) => patchItem(editingId, { caption: e.target.value })}
+                    placeholder={`Title — ${r.title ?? r.projectTitle}`}
+                    className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm outline-none focus:border-neutral-400"
+                  />
+                  <div className="mt-3 flex flex-wrap gap-4">
+                    <Row label="Crop">
+                      {(["cover", "contain"] as Fit[]).map((f) => <Seg key={f} active={s.fit === f} onClick={() => patchItem(editingId, { fit: f })}>{f === "cover" ? "Fill" : "Fit"}</Seg>)}
+                    </Row>
+                    <Row label="Focus">
+                      {(["top", "center", "bottom"] as PosY[]).map((p) => <Seg key={p} active={s.posY === p} onClick={() => patchItem(editingId, { posY: p })}>{p[0].toUpperCase() + p.slice(1)}</Seg>)}
+                    </Row>
+                  </div>
+                </div>
+              );
+            })()}
+
             {boardItems.length > 0 && (
               <p className="mt-3 text-center text-xs text-neutral-400 print:hidden">
                 {template.freeform
-                  ? "Tip: drag a photo to move it, drag its corner to resize."
+                  ? "Tip: drag a photo to move it, drag its corner to resize. Click it to edit the title."
                   : "Tip: click any photo on the board to resize, crop & reposition it."}
               </p>
             )}
@@ -494,6 +584,27 @@ function PhotoEditor({
         <button type="button" onClick={onClose} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">Done</button>
       </div>
     </div>
+  );
+}
+
+function ConfigGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="mb-1 text-[11px] font-medium text-neutral-400">{label}</p>
+      <div className="flex flex-wrap items-center gap-1.5">{children}</div>
+    </div>
+  );
+}
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`min-h-[30px] rounded-md px-2.5 text-xs font-medium transition-colors ${active ? "bg-neutral-900 text-white" : "bg-white text-neutral-600 ring-1 ring-neutral-200 hover:bg-neutral-100"}`}
+    >
+      {children}
+    </button>
   );
 }
 
