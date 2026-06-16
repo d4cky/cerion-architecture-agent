@@ -120,21 +120,13 @@ export default function DashboardPage() {
           <p className="mt-1 text-sm text-neutral-500">Your projects, renders, and reusable styles</p>
         </div>
         {tab === "active" && (
-          <div className="flex items-center gap-2">
-            <Link
-              href="/styles"
-              className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
-            >
-              ⧉ Style library
-            </Link>
-            <button
-              type="button"
-              onClick={() => setShowForm(true)}
-              className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
-            >
-              + New project
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowForm(true)}
+            className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
+          >
+            + New project
+          </button>
         )}
       </div>
 
@@ -368,7 +360,7 @@ export default function DashboardPage() {
             <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-900 text-xl text-white">⧉</span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-neutral-900">Style library</p>
-              <p className="mt-0.5 text-xs text-neutral-500">Create reusable looks — framing, geometry lock &amp; brief keywords — and apply them across every project.</p>
+              <p className="mt-0.5 text-xs text-neutral-500">Reusable generation presets — output framing, geometry lock &amp; model — applied across every project.</p>
             </div>
             <span className="shrink-0 text-sm font-medium text-neutral-400 group-hover:text-neutral-800">Manage →</span>
           </Link>

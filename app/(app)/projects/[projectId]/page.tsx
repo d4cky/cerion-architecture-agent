@@ -235,7 +235,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   return (
     <main className="min-h-screen animate-fade-scale-in bg-neutral-50">
       <nav className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-none items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               href="/dashboard"
@@ -287,7 +287,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
       {isTrashed && (
         <div className="border-b border-amber-200 bg-amber-50">
-          <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-none flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
             <p className="text-sm text-amber-900">
               This project is in trash. Restore it to keep editing, or delete it permanently.
             </p>
@@ -330,7 +330,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         </div>
       )}
 
-      <div className="mx-auto grid max-w-[1440px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
+      <div className="mx-auto grid max-w-none gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
         <section className="flex min-w-0 flex-col gap-4">
           <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
             <div className="mb-4 min-w-0">

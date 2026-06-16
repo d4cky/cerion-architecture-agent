@@ -4,21 +4,26 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { OUTPUT_PRESETS } from "@/lib/studio/outputPresets";
-import { BRIEF_CHIP_GROUPS, toggleBriefPhrase, addBriefKeyword } from "@/lib/studio/briefChips";
+import { ALL_ADAPTERS } from "@/lib/engine/adapters";
+import { shortModelName } from "@/lib/ui/modelLabel";
 import {
   loadStyles,
   persistStyles,
   addStyle,
   updateStyle,
   removeStyle,
-  styleBrief,
+  styleModels,
   type SavedStyle,
 } from "@/lib/studio/styleLibrary";
 
-const PREDEFINED_BRIEF = new Set(BRIEF_CHIP_GROUPS.flatMap((g) => g.options.map((o) => o.toLowerCase())));
+const MODEL_OPTIONS = ALL_ADAPTERS.map((a) => ({ id: a.id, label: shortModelName(a.id) }));
 
 function newStyleId(): string {
   return `style-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function toggleId(list: string[], id: string): string[] {
+  return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 }
 
 interface Draft {
@@ -26,7 +31,7 @@ interface Draft {
   name: string;
   presetId: string;
   geometryLock: boolean;
-  brief: string[];
+  modelIds: string[];
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -34,13 +39,12 @@ const EMPTY_DRAFT: Draft = {
   name: "",
   presetId: OUTPUT_PRESETS[0].id,
   geometryLock: true,
-  brief: [],
+  modelIds: [],
 };
 
 export default function StylesPage() {
   const [styles, setStyles] = useState<SavedStyle[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [keywordDraft, setKeywordDraft] = useState("");
   const [search, setSearch] = useState("");
 
   useEffect(() => { setStyles(loadStyles()); }, []);
@@ -54,8 +58,7 @@ export default function StylesPage() {
     const preset =
       OUTPUT_PRESETS.find((p) => p.aspectRatio === s.aspectRatio && p.seedreamSize === s.seedreamSize) ??
       OUTPUT_PRESETS[0];
-    setDraft({ id: s.id, name: s.name, presetId: preset.id, geometryLock: s.geometryLock, brief: styleBrief(s) });
-    setKeywordDraft("");
+    setDraft({ id: s.id, name: s.name, presetId: preset.id, geometryLock: s.geometryLock, modelIds: styleModels(s) });
   }
 
   function save() {
@@ -66,7 +69,7 @@ export default function StylesPage() {
       aspectRatio: preset.aspectRatio,
       seedreamSize: preset.seedreamSize,
       geometryLock: draft.geometryLock,
-      brief: draft.brief.length > 0 ? draft.brief : undefined,
+      modelIds: draft.modelIds.length > 0 ? draft.modelIds : undefined,
     };
     persist(draft.id ? updateStyle(styles, draft.id, base) : addStyle(styles, { id: newStyleId(), ...base }));
     setDraft(null);
@@ -76,7 +79,7 @@ export default function StylesPage() {
     const q = search.trim().toLowerCase();
     if (!q) return styles;
     return styles.filter(
-      (s) => s.name.toLowerCase().includes(q) || styleBrief(s).some((b) => b.toLowerCase().includes(q)),
+      (s) => s.name.toLowerCase().includes(q) || styleModels(s).some((m) => shortModelName(m).toLowerCase().includes(q)),
     );
   }, [styles, search]);
 
@@ -95,14 +98,14 @@ export default function StylesPage() {
             )}
           </div>
           <p className="mt-1 max-w-2xl text-sm text-neutral-500">
-            A style bundles a look — output framing, geometry lock, and brief keywords (materials, lighting, camera) —
-            that you can reuse across every project. Apply one in a project&apos;s <span className="font-medium text-neutral-700">Create</span> tab.
+            A style is a reusable generation preset — output framing, geometry lock and which model(s) to run —
+            that you apply in a project&apos;s <span className="font-medium text-neutral-700">Create</span> tab. Your prompt stays yours; styles only set the setup.
           </p>
         </div>
         {!draft && (
           <button
             type="button"
-            onClick={() => { setDraft({ ...EMPTY_DRAFT, brief: [] }); setKeywordDraft(""); }}
+            onClick={() => setDraft({ ...EMPTY_DRAFT })}
             className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800"
           >
             + New style
@@ -156,50 +159,30 @@ export default function StylesPage() {
               </label>
             </div>
 
-            {/* Brief builder */}
-            <div className="space-y-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
-              <p className="text-xs font-medium text-neutral-700">Brief keywords</p>
-              {BRIEF_CHIP_GROUPS.map((group) => (
-                <div key={group.id}>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">{group.label}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.options.map((phrase) => {
-                      const selected = draft.brief.some((b) => b.toLowerCase() === phrase.toLowerCase());
-                      return (
-                        <button
-                          key={phrase}
-                          type="button"
-                          onClick={() => setDraft({ ...draft, brief: toggleBriefPhrase(draft.brief, phrase) })}
-                          className={`min-h-[28px] rounded-lg px-2 text-[11px] font-medium transition-colors ${
-                            selected ? "bg-neutral-900 text-white" : "border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
-                          }`}
-                        >
-                          {selected ? "✓ " : "+ "}{phrase}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-              <div>
-                <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Your keywords</p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {draft.brief.filter((b) => !PREDEFINED_BRIEF.has(b.toLowerCase())).map((tag) => (
-                    <span key={tag} className="inline-flex items-center gap-1 rounded-lg bg-neutral-900 px-2 py-1 text-[11px] font-medium text-white">
-                      {tag}
-                      <button type="button" onClick={() => setDraft({ ...draft, brief: toggleBriefPhrase(draft.brief, tag) })} aria-label={`Remove ${tag}`} className="text-white/60 hover:text-white">✕</button>
-                    </span>
-                  ))}
-                  <input
-                    value={keywordDraft}
-                    onChange={(e) => setKeywordDraft(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setDraft({ ...draft, brief: addBriefKeyword(draft.brief, keywordDraft) }); setKeywordDraft(""); } }}
-                    placeholder="add keyword + Enter"
-                    maxLength={40}
-                    className="h-8 min-w-[9rem] flex-1 rounded-lg border border-neutral-200 bg-white px-2 text-[11px] outline-none focus:border-neutral-400"
-                  />
-                </div>
+            {/* Models */}
+            <div className="space-y-2 rounded-xl border border-neutral-200 bg-neutral-50 p-3">
+              <p className="text-xs font-medium text-neutral-700">Models</p>
+              <p className="text-[11px] text-neutral-400">Pick the model(s) this style runs. Several = compare. Leave empty to keep the project&apos;s current choice.</p>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {MODEL_OPTIONS.map((m) => {
+                  const selected = draft.modelIds.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setDraft({ ...draft, modelIds: toggleId(draft.modelIds, m.id) })}
+                      className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition-colors ${
+                        selected ? "bg-neutral-900 text-white" : "border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300"
+                      }`}
+                    >
+                      {selected ? "✓ " : ""}{m.label}
+                    </button>
+                  );
+                })}
               </div>
+              {draft.modelIds.length > 1 && (
+                <p className="text-[11px] text-cyan-700">Comparing {draft.modelIds.length} models — costs more per run.</p>
+              )}
             </div>
           </div>
 
@@ -234,7 +217,7 @@ export default function StylesPage() {
           <p className="mx-auto mt-2 max-w-sm text-sm text-neutral-500">
             Create a reusable look once, then apply it in any project to keep your renders consistent.
           </p>
-          <button type="button" onClick={() => { setDraft({ ...EMPTY_DRAFT, brief: [] }); }} className="mt-6 min-h-[44px] rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800">
+          <button type="button" onClick={() => { setDraft({ ...EMPTY_DRAFT }); }} className="mt-6 min-h-[44px] rounded-lg bg-neutral-900 px-5 text-sm font-medium text-white hover:bg-neutral-800">
             + Create your first style
           </button>
         </div>
@@ -246,7 +229,7 @@ export default function StylesPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {visible.map((s) => {
             const preset = OUTPUT_PRESETS.find((p) => p.aspectRatio === s.aspectRatio && p.seedreamSize === s.seedreamSize);
-            const brief = styleBrief(s);
+            const models = styleModels(s);
             return (
               <div key={s.id} className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
                 <div className="mb-2 flex items-start justify-between gap-2">
@@ -259,11 +242,11 @@ export default function StylesPage() {
                   {preset?.label ?? "Custom framing"}
                 </span>
                 <div className="mb-3 flex flex-1 flex-wrap content-start gap-1">
-                  {brief.length === 0 ? (
-                    <span className="text-[11px] italic text-neutral-300">No brief keywords</span>
+                  {models.length === 0 ? (
+                    <span className="text-[11px] italic text-neutral-300">Any model (project default)</span>
                   ) : (
-                    brief.slice(0, 8).map((b) => (
-                      <span key={b} className="rounded-md border border-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-600">{b}</span>
+                    models.map((m) => (
+                      <span key={m} className="rounded-md border border-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-600">{shortModelName(m)}</span>
                     ))
                   )}
                 </div>
