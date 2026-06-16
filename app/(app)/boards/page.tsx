@@ -82,10 +82,12 @@ const ASPECT_CLASS: Record<AspectKey, string> = {
   tall: "aspect-[3/4]",
 };
 
-const THEME_STYLES: Record<Theme, { sheet: string; title: string; sub: string; meta: string; caption: string; rule: string; font: string; titleAlign: string }> = {
-  light: { sheet: "bg-white text-neutral-900", title: "text-neutral-900", sub: "text-neutral-500", meta: "text-neutral-400", caption: "text-neutral-600", rule: "border-neutral-200", font: "", titleAlign: "text-left" },
-  dark: { sheet: "bg-neutral-900 text-white", title: "text-white", sub: "text-neutral-300", meta: "text-neutral-400", caption: "text-neutral-300", rule: "border-neutral-700", font: "", titleAlign: "text-left" },
-  editorial: { sheet: "bg-white text-neutral-900", title: "text-neutral-900", sub: "text-neutral-500", meta: "text-neutral-400", caption: "text-neutral-600", rule: "border-neutral-300", font: "font-serif", titleAlign: "text-center" },
+// Each template seeds the editable config (background / font / alignment); the user
+// can then override any of them. Format applies to every template.
+const TEMPLATE_DEFAULTS: Record<Theme, { bg: string; font: string; align: Align }> = {
+  light: { bg: "white", font: "sans", align: "left" },
+  dark: { bg: "graphite", font: "sans", align: "left" },
+  editorial: { bg: "paper", font: "serif", align: "center" },
 };
 
 export default function BoardsPage() {
@@ -107,18 +109,29 @@ export default function BoardsPage() {
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
-  const theme = THEME_STYLES[template.theme];
   const ff = !!template.freeform;
 
-  // In freeform the board-level config drives the look; other templates use their theme.
+  // Selecting a template seeds the editable config; the user can then override any of it.
+  function selectTemplate(id: string) {
+    const t = TEMPLATES.find((x) => x.id === id) ?? TEMPLATES[0];
+    const d = TEMPLATE_DEFAULTS[t.theme];
+    setTemplateId(id);
+    setBg(d.bg);
+    setFont(d.font);
+    setTitleAlign(d.align);
+    setEditingId(null);
+  }
+
+  // Board-level config drives the look across all templates.
   const bgOpt = BG_OPTIONS.find((b) => b.id === bg) ?? BG_OPTIONS[0];
-  const fontCls = ff ? FONT_OPTIONS.find((f) => f.id === font)?.cls ?? "font-sans" : theme.font;
-  const sheetCls = ff ? `${bgOpt.cls} ${bgOpt.text}` : theme.sheet;
-  const titleCls = ff ? bgOpt.text : theme.title;
-  const subCls = ff ? bgOpt.sub : theme.sub;
-  const metaCls = ff ? bgOpt.sub : theme.meta;
-  const ruleCls = ff ? (bgOpt.dark ? "border-white/20" : "border-neutral-200") : theme.rule;
-  const alignCls = ff ? ALIGN_CLASS[titleAlign] : theme.titleAlign;
+  const fontCls = FONT_OPTIONS.find((f) => f.id === font)?.cls ?? "font-sans";
+  const sheetCls = `${bgOpt.cls} ${bgOpt.text}`;
+  const titleCls = bgOpt.text;
+  const subCls = bgOpt.sub;
+  const metaCls = bgOpt.sub;
+  const captionCls = bgOpt.sub;
+  const ruleCls = bgOpt.dark ? "border-white/20" : "border-neutral-200";
+  const alignCls = ALIGN_CLASS[titleAlign];
   const pageRatio = FORMAT_OPTIONS.find((f) => f.id === format)?.ratio ?? "297 / 210";
 
   const setGeom = useCallback((id: string, g: Geom) => setGeoms((prev) => ({ ...prev, [id]: g })), []);
@@ -197,7 +210,7 @@ export default function BoardsPage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTemplateId(t.id)}
+                onClick={() => selectTemplate(t.id)}
                 className={`flex flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors ${active ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400"}`}
               >
                 <span className="text-sm font-semibold">{t.name}</span>
@@ -207,8 +220,7 @@ export default function BoardsPage() {
           })}
         </div>
 
-        {ff && (
-          <div className="mt-4 grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 rounded-lg border border-neutral-200 bg-neutral-50/60 p-3 sm:grid-cols-2 lg:grid-cols-4">
             <ConfigGroup label="Format">
               {FORMAT_OPTIONS.map((o) => <Pill key={o.id} active={format === o.id} onClick={() => setFormat(o.id)}>{o.label}</Pill>)}
             </ConfigGroup>
@@ -230,7 +242,6 @@ export default function BoardsPage() {
               {(["left", "center", "right"] as Align[]).map((a) => <Pill key={a} active={titleAlign === a} onClick={() => setTitleAlign(a)}>{a === "left" ? "▤" : a === "center" ? "▥" : "▦"}</Pill>)}
             </ConfigGroup>
           </div>
-        )}
 
         <div className="mt-4 flex flex-wrap items-center gap-4">
           <label className="flex items-center gap-2 text-sm text-neutral-600">
@@ -359,7 +370,7 @@ export default function BoardsPage() {
                         </button>
 
                         {showCaptions && (
-                          <figcaption className={`mt-2 text-xs font-medium ${theme.caption}`}>
+                          <figcaption className={`mt-2 text-xs font-medium ${captionCls}`}>
                             {s.caption ?? r.title ?? r.projectTitle}
                           </figcaption>
                         )}
@@ -432,7 +443,7 @@ export default function BoardsPage() {
 
       <style jsx global>{`
         @media print {
-          @page { margin: 1.5cm; }
+          @page { size: ${format === "a4p" ? "A4 portrait" : format === "a4l" ? "A4 landscape" : format === "square" ? "210mm 210mm" : "auto"}; margin: 1.5cm; }
           body { background: #fff; }
           .board-sheet {
             border: none !important;
