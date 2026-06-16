@@ -15,7 +15,11 @@ import {
   removeStyle,
   styleModels,
   type SavedStyle,
+  type StyleSpec,
 } from "@/lib/studio/styleLibrary";
+import { fileToThumb } from "@/lib/studio/imageThumb";
+
+const MAX_REFERENCES = 6;
 
 const MODEL_OPTIONS = ALL_ADAPTERS.map((a) => ({ id: a.id, label: shortModelName(a.id) }));
 
@@ -57,6 +61,8 @@ interface Draft {
   seedreamSize: SeedreamImageSize;
   geometryLock: boolean;
   modelIds: string[];
+  references: string[];
+  specs: StyleSpec[];
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -67,6 +73,8 @@ const EMPTY_DRAFT: Draft = {
   seedreamSize: OUTPUT_PRESETS[0].seedreamSize,
   geometryLock: true,
   modelIds: [],
+  references: [],
+  specs: [],
 };
 
 export default function StylesPage() {
@@ -91,12 +99,24 @@ export default function StylesPage() {
       seedreamSize: s.seedreamSize,
       geometryLock: s.geometryLock,
       modelIds: styleModels(s),
+      references: s.references ?? [],
+      specs: s.specs ?? [],
     });
     setAdvanced(false);
   }
 
+  async function addReferences(files: FileList | null) {
+    if (!files || !draft) return;
+    const room = MAX_REFERENCES - draft.references.length;
+    const thumbs = (await Promise.all(Array.from(files).slice(0, room).map((f) => fileToThumb(f)))).filter(
+      (t): t is string => !!t,
+    );
+    setDraft((d) => (d ? { ...d, references: [...d.references, ...thumbs].slice(0, MAX_REFERENCES) } : d));
+  }
+
   function save() {
     if (!draft || !draft.name.trim()) return;
+    const specs = draft.specs.map((s) => ({ item: s.item.trim(), detail: s.detail.trim() })).filter((s) => s.item || s.detail);
     const base = {
       name: draft.name.trim(),
       description: draft.description.trim() || undefined,
@@ -104,6 +124,8 @@ export default function StylesPage() {
       seedreamSize: draft.seedreamSize,
       geometryLock: draft.geometryLock,
       modelIds: draft.modelIds.length > 0 ? draft.modelIds : undefined,
+      references: draft.references.length > 0 ? draft.references : undefined,
+      specs: specs.length > 0 ? specs : undefined,
     };
     persist(draft.id ? updateStyle(styles, draft.id, base) : addStyle(styles, { id: newStyleId(), ...base }));
     setDraft(null);
@@ -265,7 +287,73 @@ export default function StylesPage() {
             </div>
           </div>
 
-          <div className="mt-4 flex items-center gap-2">
+          {/* Reference images */}
+          <div className="mt-5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-neutral-700">Reference images <span className="font-normal text-neutral-400">(furniture, structures, materials)</span></label>
+              <span className="text-[10px] text-neutral-400">{draft.references.length}/{MAX_REFERENCES}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {draft.references.map((src, i) => (
+                <div key={i} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-neutral-200">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt="" className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, references: draft.references.filter((_, j) => j !== i) })}
+                    aria-label="Remove reference"
+                    className="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              {draft.references.length < MAX_REFERENCES && (
+                <label className="flex h-20 w-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-neutral-300 text-[10px] text-neutral-400 hover:border-neutral-400 hover:text-neutral-600">
+                  <span className="text-lg">+</span>
+                  Add
+                  <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void addReferences(e.target.files); e.target.value = ""; }} />
+                </label>
+              )}
+            </div>
+          </div>
+
+          {/* Required elements / spec */}
+          <div className="mt-5">
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="text-xs font-medium text-neutral-700">Required elements <span className="font-normal text-neutral-400">(what the style must include)</span></label>
+              <button type="button" onClick={() => setDraft({ ...draft, specs: [...draft.specs, { item: "", detail: "" }] })} className="text-[11px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline">
+                + Add item
+              </button>
+            </div>
+            {draft.specs.length === 0 ? (
+              <p className="text-[11px] text-neutral-400">e.g. Sofa · L-shaped, 240cm, oak frame · Pendant light · 3 units</p>
+            ) : (
+              <div className="space-y-1.5">
+                {draft.specs.map((row, i) => (
+                  <div key={i} className="flex items-center gap-1.5">
+                    <input
+                      value={row.item}
+                      onChange={(e) => setDraft({ ...draft, specs: draft.specs.map((r, j) => (j === i ? { ...r, item: e.target.value } : r)) })}
+                      placeholder="Element (e.g. Sofa)"
+                      maxLength={40}
+                      className="h-9 w-44 shrink-0 rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                    />
+                    <input
+                      value={row.detail}
+                      onChange={(e) => setDraft({ ...draft, specs: draft.specs.map((r, j) => (j === i ? { ...r, detail: e.target.value } : r)) })}
+                      placeholder="Details / dimensions (e.g. 240cm, oak)"
+                      maxLength={120}
+                      className="h-9 flex-1 rounded-lg border border-neutral-200 px-2 text-xs outline-none focus:border-neutral-400"
+                    />
+                    <button type="button" onClick={() => setDraft({ ...draft, specs: draft.specs.filter((_, j) => j !== i) })} aria-label="Remove element" className="px-1.5 text-neutral-300 hover:text-red-500">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 flex items-center gap-2">
             <button type="button" onClick={save} disabled={!draft.name.trim()} className="h-10 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-40">
               {draft.id ? "Save changes" : "Create style"}
             </button>
@@ -321,13 +409,27 @@ export default function StylesPage() {
                 <span className="mb-2 w-fit rounded-md bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600">
                   {preset?.label ?? `${s.aspectRatio} · ${s.seedreamSize}`}
                 </span>
-                <div className="mb-3 flex flex-1 flex-wrap content-start gap-1">
+                <div className="mb-2 flex flex-wrap gap-1">
                   {models.length === 0 ? (
                     <span className="text-[11px] italic text-neutral-300">Any model (project default)</span>
                   ) : (
                     models.map((m) => (
                       <span key={m} className="rounded-md border border-neutral-200 px-1.5 py-0.5 text-[10px] text-neutral-600">{shortModelName(m)}</span>
                     ))
+                  )}
+                </div>
+                {s.references && s.references.length > 0 && (
+                  <div className="mb-2 flex gap-1">
+                    {s.references.slice(0, 4).map((src, i) => (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img key={i} src={src} alt="" className="h-10 w-10 rounded-md border border-neutral-200 object-cover" />
+                    ))}
+                    {s.references.length > 4 && <span className="flex h-10 w-10 items-center justify-center rounded-md bg-neutral-100 text-[10px] text-neutral-500">+{s.references.length - 4}</span>}
+                  </div>
+                )}
+                <div className="mb-3 flex-1">
+                  {s.specs && s.specs.length > 0 && (
+                    <p className="text-[10px] text-neutral-500">{s.specs.length} required element{s.specs.length > 1 ? "s" : ""}: {s.specs.map((sp) => sp.item).filter(Boolean).slice(0, 3).join(", ")}{s.specs.length > 3 ? "…" : ""}</p>
                   )}
                 </div>
                 <div className="flex gap-1.5">

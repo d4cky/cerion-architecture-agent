@@ -17,10 +17,19 @@ export interface SavedStyle {
   resolution?: "draft" | "final";
   /** Model adapter ids this style runs (one = single, several = compare). Empty = leave as-is. */
   modelIds?: string[];
+  /** Reference image thumbnails (data URLs) — furniture, structures, materials the style implies. */
+  references?: string[];
+  /** Required elements the style must contain (e.g. furniture + dimensions). */
+  specs?: StyleSpec[];
   /** @deprecated styles no longer carry prompt/brief text — kept so old records still parse. */
   brief?: string[];
   /** @deprecated see `brief`. */
   note?: string;
+}
+
+export interface StyleSpec {
+  item: string;
+  detail: string;
 }
 
 export function styleModels(style: SavedStyle): string[] {
