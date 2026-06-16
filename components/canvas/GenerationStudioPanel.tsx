@@ -203,6 +203,7 @@ export function GenerationStudioPanel({
   const [editLock, setEditLock] = useState(true);
   // Custom keyword draft for the brief, keyed by generator id.
   const [keywordDraft, setKeywordDraft] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => { setStyles(loadStyles()); }, []);
 
@@ -525,14 +526,30 @@ export function GenerationStudioPanel({
               </label>
             )}
 
-            {(generator.prompt.trim() || generator.brief.length > 0) && (
-              <div className="mt-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2">
-                <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Final prompt sent</p>
-                <p className="break-words text-[11px] leading-relaxed text-neutral-600">
-                  {composeBrief(generator.prompt, generator.brief) || "—"}
-                </p>
-              </div>
-            )}
+            {(generator.prompt.trim() || generator.brief.length > 0) && (() => {
+              const finalPrompt = composeBrief(generator.prompt, generator.brief);
+              return (
+                <div className="mt-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2">
+                  <div className="mb-0.5 flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-400">Final prompt sent</p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] tabular-nums text-neutral-400">{finalPrompt.length} chars</span>
+                      <button
+                        type="button"
+                        onClick={() => { void navigator.clipboard?.writeText(finalPrompt); setCopiedId(generator.id); setTimeout(() => setCopiedId((c) => (c === generator.id ? null : c)), 1500); }}
+                        className="text-[10px] font-medium text-neutral-500 hover:text-neutral-800 hover:underline"
+                      >
+                        {copiedId === generator.id ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="break-words text-[11px] leading-relaxed text-neutral-600">{finalPrompt || "—"}</p>
+                  {showGeometryLock && geometryLock && (
+                    <p className="mt-1 text-[10px] text-neutral-400">🔒 Geometry lock adds a preserve-layout instruction.</p>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div>
