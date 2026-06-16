@@ -14,6 +14,12 @@ import type { RenderItem } from "@/app/api/renders/route";
 // The revise model used across the batch — pinned so the cost preflight matches what runs.
 const REVISE_MODEL = "fal-ai/nano-banana-pro/edit";
 
+// Mirrors the engine: nanoResolutionParam maps draft -> 1K, final -> 4K (lib/engine/adapters.ts).
+const RESOLUTION_OPTIONS: { value: Resolution; label: string; px: string; hint: string }[] = [
+  { value: "draft", label: "Draft", px: "1K", hint: "Fast working render — best for iterating on a brief" },
+  { value: "final", label: "Final", px: "4K", hint: "Full-resolution production render for delivery" },
+];
+
 interface RenderResult {
   status: CardStatus;
   failReason?: string;
@@ -238,17 +244,36 @@ export default function BatchPage() {
                 placeholder="e.g. Warm the lighting to golden hour and add greenery to the foreground."
                 className="w-full rounded-lg border border-neutral-300 p-3 text-sm outline-none focus:border-neutral-400 disabled:bg-neutral-50"
               />
-              <div className="mt-3 flex flex-wrap items-center gap-4">
-                <label className="flex items-center gap-2 text-sm text-neutral-600">
-                  Resolution
-                  <select value={resolution} onChange={(e) => setResolution(e.target.value as Resolution)} disabled={running} className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm">
-                    <option value="draft">Draft</option>
-                    <option value="final">Final</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-2 text-sm text-neutral-600">
+              <div className="mt-4">
+                <p className="mb-1.5 text-xs font-medium text-neutral-500">Output resolution</p>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Output resolution">
+                  {RESOLUTION_OPTIONS.map((opt) => {
+                    const active = resolution === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={running}
+                        onClick={() => setResolution(opt.value)}
+                        className={`flex flex-col gap-0.5 rounded-lg border p-3 text-left transition-colors disabled:opacity-50 ${
+                          active ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-200 bg-white text-neutral-800 hover:border-neutral-400"
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-sm font-semibold">
+                          {opt.label}
+                          <span className={`rounded px-1 py-0.5 text-[9px] font-bold tabular-nums ${active ? "bg-white/20 text-white" : "bg-neutral-100 text-neutral-500"}`}>{opt.px}</span>
+                        </span>
+                        <span className={`text-[11px] leading-snug ${active ? "text-white/70" : "text-neutral-500"}`}>{opt.hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="mt-3 flex items-center gap-2 text-sm text-neutral-600">
                   <input type="checkbox" checked={geometryLock} onChange={(e) => setGeometryLock(e.target.checked)} disabled={running} />
                   Lock geometry
+                  <span className="text-xs text-neutral-400">— keep building shape, only change what the brief says</span>
                 </label>
               </div>
 
