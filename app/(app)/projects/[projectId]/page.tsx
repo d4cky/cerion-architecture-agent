@@ -90,16 +90,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     };
   }, [current?.id, current?.title, projectId, queryClient]);
 
-  async function handleRenameVersion(versionId: string, title: string) {
-    const res = await fetch(`/api/versions/${versionId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
-    });
-    if (!res.ok) throw new Error("rename failed");
-    patchVersionTitle(queryClient, projectId, versionId, title);
-  }
-
   const projectInputKind = data?.project.input_kind ?? "photoreal_edit";
   const activeInputKind = effectiveInputKind(projectInputKind, current);
 
@@ -141,7 +131,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
       geometryLock: controls?.geometryLock,
-      referenceImageUrls: controls?.referenceImageUrls,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
@@ -205,25 +194,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
     setCurrentId(version.id);
     setSidebarTab("history");
-  }
-
-  async function handleCompare() {
-    if (!current?.feedback_text) return;
-    await runGenerate(
-      current.feedback_text,
-      "draft",
-      {
-        mode: "quality",
-        models: undefined,
-        aspectRatio: (current.aspect_ratio as import("@/lib/engine/types").AspectRatio | null) ?? undefined,
-        seedreamSize: (current.seedream_size as import("@/lib/engine/types").SeedreamImageSize | null) ?? undefined,
-      },
-      {
-        parentVersionId: current.id,
-        sourceImageUrl: current.signedUrl,
-        source: "compare",
-      },
-    );
   }
 
   function handleRetry() {
@@ -482,7 +452,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                   currentPrompt={current?.feedback_text}
                   suggestedModelId={current?.model_used}
                   onDeleteCandidate={removeCandidate}
-                  onCompareCurrent={canRenderFinal ? handleCompare : undefined}
                   onSubmit={handleGenerate}
                 />
               </div>
