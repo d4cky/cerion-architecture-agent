@@ -15,8 +15,10 @@ describe("composeInstruction (Geometry Lock)", () => {
     expect(out).toContain("Instruction: swap the chair");
   });
 
-  it("applies to lineart renders too", () => {
-    expect(composeInstruction("lineart_render", "render it", true)).toMatch(/Preserve the existing building geometry/i);
+  it("applies a lineart-specific preamble for lineart renders", () => {
+    const out = composeInstruction("lineart_render", "render it", true);
+    expect(out).toMatch(/Architectural lineart-to-render/i);
+    expect(out).toContain("User instruction: render it");
   });
 
   it("passes text-to-image through untouched (nothing to preserve)", () => {

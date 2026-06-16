@@ -16,6 +16,8 @@ const GEOMETRY_LOCK_PREAMBLE =
   "Preserve the existing building geometry, camera angle, proportions, layout, and openings exactly. Change only what the instruction requests.";
 const GEOMETRY_FREE_PREAMBLE =
   "You may reinterpret the structure, massing, and composition freely to best realize the instruction.";
+const LINEART_PREAMBLE =
+  "Architectural lineart-to-render: convert the lineart sketch into a photorealistic architectural render. Preserve the geometry, proportions, and layout of the sketch exactly.";
 
 /**
  * The exact instruction sent to the model. For image edits a geometry directive is prepended
@@ -28,6 +30,7 @@ export function composeInstruction(
   geometryLock = true,
 ): string {
   if (inputType === "text_to_image") return instruction;
+  if (inputType === "lineart_render") return `${LINEART_PREAMBLE}\n\nUser instruction: ${instruction}`;
   const preamble = geometryLock ? GEOMETRY_LOCK_PREAMBLE : GEOMETRY_FREE_PREAMBLE;
   return `${preamble}\n\nInstruction: ${instruction}`;
 }
