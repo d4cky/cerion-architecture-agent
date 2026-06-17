@@ -7,6 +7,7 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
 import { estimateLoopCost } from "@/lib/engine/adapters";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import ImageLightbox, { downloadImage, type LightboxImage } from "@/components/canvas/ImageLightbox";
 import type { Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
 import type { RenderItem } from "@/app/api/renders/route";
@@ -44,6 +45,7 @@ export default function BatchPage() {
   const [running, setRunning] = useState(false);
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, RenderResult>>({});
+  const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(null);
 
   const byId = useMemo(() => new Map((renders ?? []).map((r) => [r.id, r])), [renders]);
 
@@ -75,6 +77,31 @@ export default function BatchPage() {
   const estCost = perRenderCost * selected.length;
   const done = Object.values(results).filter((r) => r.status === "done").length;
   const failed = Object.entries(results).filter(([, r]) => r.status === "failed");
+
+  // Finished results grouped by project, pairing each original with its rendered output.
+  const resultGroups = useMemo(() => {
+    const map = new Map<string, { projectId: string; title: string; items: { r: RenderItem; resultUrl?: string; qc?: number }[] }>();
+    for (const [id, res] of Object.entries(results)) {
+      if (res.status !== "done" || !res.resultUrl) continue;
+      const r = byId.get(id);
+      if (!r) continue;
+      const g = map.get(r.projectId) ?? { projectId: r.projectId, title: r.projectTitle, items: [] };
+      g.items.push({ r, resultUrl: res.resultUrl, qc: res.qcScore });
+      map.set(r.projectId, g);
+    }
+    return [...map.values()];
+  }, [results, byId]);
+
+  const allResultUrls = resultGroups.flatMap((g) => g.items.map((it) => it.resultUrl).filter((u): u is string => !!u));
+
+  function openLightbox(images: LightboxImage[], index: number) {
+    setLightbox({ images, index });
+  }
+  async function downloadAll() {
+    for (let i = 0; i < allResultUrls.length; i++) {
+      await downloadImage(allResultUrls[i], `batch-render-${i + 1}.png`);
+    }
+  }
 
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -331,7 +358,94 @@ export default function BatchPage() {
           </aside>
         </div>
       )}
+
+      {/* Results — original vs rendered, per project, with viewer + export */}
+      {resultGroups.length > 0 && (
+        <section className="mt-10 border-t border-neutral-200 pt-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight text-neutral-900">Results</h2>
+              <p className="mt-0.5 text-sm text-neutral-500">{allResultUrls.length} render{allResultUrls.length !== 1 ? "s" : ""} across {resultGroups.length} project{resultGroups.length !== 1 ? "s" : ""}</p>
+            </div>
+            {allResultUrls.length > 0 && (
+              <button type="button" onClick={downloadAll} className="min-h-[40px] rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800">
+                Download all ({allResultUrls.length})
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-6">
+            {resultGroups.map((g) => {
+              const originals: LightboxImage[] = g.items.map((it) => ({ url: it.r.signedUrl, title: it.r.title ?? g.title, subtitle: "Original", filename: `${g.title}-original.png` }));
+              const rendered: LightboxImage[] = g.items.map((it) => ({ url: it.resultUrl!, title: it.r.title ?? g.title, subtitle: "Rendered", filename: `${g.title}-rendered.png` }));
+              return (
+                <div key={g.projectId} className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <p className="truncate font-medium text-neutral-800">{g.title}</p>
+                    <Link href={`/projects/${g.projectId}`} className="shrink-0 text-xs font-medium text-neutral-500 hover:text-neutral-800">Open project →</Link>
+                  </div>
+                  <div className="grid gap-5 md:grid-cols-2">
+                    <ResultColumn label="Original" tone="neutral" items={g.items.map((it) => ({ url: it.r.signedUrl }))} onOpen={(i) => openLightbox(originals, i)} />
+                    <ResultColumn label="Rendered" tone="green" items={g.items.map((it) => ({ url: it.resultUrl!, qc: it.qc }))} onOpen={(i) => openLightbox(rendered, i)} onDownload={(i) => downloadImage(rendered[i].url, rendered[i].filename ?? "render.png")} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onIndex={(i) => setLightbox((lb) => (lb ? { ...lb, index: i } : lb))}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </main>
+  );
+}
+
+function ResultColumn({
+  label,
+  tone,
+  items,
+  onOpen,
+  onDownload,
+}: {
+  label: string;
+  tone: "neutral" | "green";
+  items: { url: string; qc?: number }[];
+  onOpen: (i: number) => void;
+  onDownload?: (i: number) => void;
+}) {
+  return (
+    <div>
+      <p className={`mb-2 text-[11px] font-semibold uppercase tracking-wide ${tone === "green" ? "text-green-700" : "text-neutral-400"}`}>{label}</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {items.map((it, i) => (
+          <div key={i} className="group relative overflow-hidden rounded-lg border border-neutral-200">
+            <button type="button" onClick={() => onOpen(i)} className="block w-full cursor-zoom-in">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={it.url} alt={label} className="aspect-square w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />
+            </button>
+            {it.qc != null && (
+              <span className="absolute left-1.5 top-1.5 rounded bg-green-600/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">QC {Math.round(it.qc * 100)}%</span>
+            )}
+            {onDownload && (
+              <button
+                type="button"
+                onClick={() => onDownload(i)}
+                className="absolute bottom-1.5 right-1.5 rounded-md bg-neutral-900/80 px-2 py-1 text-[10px] font-medium text-white opacity-0 transition-opacity group-hover:opacity-100"
+              >
+                Download
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
