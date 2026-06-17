@@ -1,13 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+
+const NAV: { label: string; href: string; icon: string }[] = [
+  { label: "Studio", href: "/dashboard", icon: "⌂" },
+  { label: "Render insights", href: "/insights", icon: "◷" },
+  { label: "Team & sharing", href: "/team", icon: "⚯" },
+  { label: "Style library", href: "/styles", icon: "⧉" },
+];
 
 export default function AccountMenu({ email }: { email: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   const initial = email.trim().charAt(0).toUpperCase() || "?";
@@ -17,9 +26,20 @@ export default function AccountMenu({ email }: { email: string }) {
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
+
+  async function copyEmail() {
+    await navigator.clipboard.writeText(email);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
 
   async function signOut() {
     setSigningOut(true);
@@ -41,18 +61,45 @@ export default function AccountMenu({ email }: { email: string }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg">
-          <div className="border-b border-neutral-100 px-4 py-3">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Signed in as</p>
-            <p className="mt-0.5 truncate text-sm font-medium text-neutral-800">{email}</p>
+        <div className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg">
+          <div className="flex items-center gap-3 border-b border-neutral-100 px-4 py-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white">{initial}</span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Signed in</p>
+              <p className="truncate text-sm font-medium text-neutral-800">{email}</p>
+            </div>
           </div>
+
           <div className="p-1.5">
+            {NAV.map((n) => (
+              <Link
+                key={n.href}
+                href={n.href}
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+              >
+                <span className="w-4 text-center text-neutral-400">{n.icon}</span>
+                {n.label}
+              </Link>
+            ))}
+          </div>
+
+          <div className="border-t border-neutral-100 p-1.5">
+            <button
+              type="button"
+              onClick={copyEmail}
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100"
+            >
+              <span className="w-4 text-center text-neutral-400">⧉</span>
+              {copied ? "Copied!" : "Copy email"}
+            </button>
             <button
               type="button"
               onClick={signOut}
               disabled={signingOut}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
             >
+              <span className="w-4 text-center">⏻</span>
               {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
