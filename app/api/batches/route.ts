@@ -29,11 +29,14 @@ export async function GET() {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
+  // Batch-render runs are source="revise" WITH a batch_id. (batch_id alone also
+  // covers board- and compare-mode generations, which we must not list here.)
   const { data, error } = await supabase
     .from("render_versions")
     .select("id, project_id, batch_id, feedback_text, resolution, qc_score, created_at, image_url, status, projects!inner(title, user_id, deleted_at)")
     .eq("projects.user_id", user.id)
     .is("projects.deleted_at", null)
+    .eq("source", "revise")
     .not("batch_id", "is", null)
     .not("image_url", "is", null)
     .order("created_at", { ascending: false })

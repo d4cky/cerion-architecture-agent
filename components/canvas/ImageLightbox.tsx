@@ -44,6 +44,8 @@ export default function ImageLightbox({
   const hasNav = images.length > 1;
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  // Per-URL load state so the viewer shows a spinner / error instead of a silent blank.
+  const [loadState, setLoadState] = useState<Record<string, "ok" | "err">>({});
   const stageRef = useRef<HTMLDivElement>(null);
 
   const reset = useCallback(() => {
@@ -135,16 +137,28 @@ export default function ImageLightbox({
           </>
         )}
         <div className="flex h-full w-full items-center justify-center p-4 sm:p-10">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={img.url}
-            alt={img.title ?? "Image"}
-            draggable={false}
-            onPointerDown={startPan}
-            onDoubleClick={() => (scale > 1 ? reset() : zoomBy(1))}
-            style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, cursor: scale > 1 ? "grab" : "zoom-in" }}
-            className="max-h-full max-w-full select-none rounded-lg shadow-2xl transition-transform duration-100"
-          />
+          {!loadState[img.url] && (
+            <span className="absolute h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-label="Loading" />
+          )}
+          {loadState[img.url] === "err" ? (
+            <div className="text-center text-sm text-white/70">
+              <p>Couldn&apos;t load this image.</p>
+              <a href={img.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20">Open in new tab</a>
+            </div>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={img.url}
+              alt={img.title ?? "Image"}
+              draggable={false}
+              onLoad={() => setLoadState((s) => ({ ...s, [img.url]: "ok" }))}
+              onError={() => setLoadState((s) => ({ ...s, [img.url]: "err" }))}
+              onPointerDown={startPan}
+              onDoubleClick={() => (scale > 1 ? reset() : zoomBy(1))}
+              style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, cursor: scale > 1 ? "grab" : "zoom-in", opacity: loadState[img.url] === "ok" ? 1 : 0 }}
+              className="max-h-full max-w-full select-none rounded-lg shadow-2xl transition-transform duration-100"
+            />
+          )}
         </div>
       </div>
       <p className="pb-3 text-center text-[11px] text-white/40">Scroll or +/− to zoom · double-click to toggle · drag to pan{hasNav ? " · ← → to browse" : ""}</p>
