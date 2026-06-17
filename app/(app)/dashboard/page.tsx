@@ -12,6 +12,7 @@ import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSo
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
+import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, type LucideIcon } from "lucide-react";
 
 const RENDERS_BUCKET = "renders";
 
@@ -46,12 +47,12 @@ async function fetchRecentRenders(): Promise<RenderItem[]> {
   return ((await res.json()) as { renders: RenderItem[] }).renders;
 }
 
-const TOOLS: { icon: string; title: string; desc: string; href: string }[] = [
-  { icon: "⚡", title: "Batch render", desc: "One brief across many renders", href: "/batch" },
-  { icon: "▦", title: "Presentation boards", desc: "Client-ready PDF boards", href: "/boards" },
-  { icon: "◷", title: "Render insights", desc: "QC, spend & model trends", href: "/insights" },
-  { icon: "⚯", title: "Team & sharing", desc: "Read-only share links", href: "/team" },
-  { icon: "⧉", title: "Style library", desc: "Reusable generation presets", href: "/styles" },
+const TOOLS: { icon: LucideIcon; title: string; desc: string; href: string }[] = [
+  { icon: Zap, title: "Batch render", desc: "One brief across many renders", href: "/batch" },
+  { icon: LayoutGrid, title: "Presentation boards", desc: "Client-ready PDF boards", href: "/boards" },
+  { icon: LineChart, title: "Render insights", desc: "QC, spend & model trends", href: "/insights" },
+  { icon: Share2, title: "Team & sharing", desc: "Read-only share links", href: "/team" },
+  { icon: Layers, title: "Style library", desc: "Reusable generation presets", href: "/styles" },
 ];
 
 function formatDate(iso: string) {
@@ -166,7 +167,7 @@ export default function DashboardPage() {
             />
             <Link href="/insights" className="group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>
-              <p className="mt-1.5 flex items-center gap-1 text-base font-semibold">View trends <span className="transition-transform group-hover:translate-x-0.5">→</span></p>
+              <p className="mt-1.5 flex items-center gap-1 text-base font-semibold">View trends <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></p>
               <p className="mt-0.5 text-[11px] text-white/50">QC · spend · models</p>
             </Link>
           </div>
@@ -177,10 +178,10 @@ export default function DashboardPage() {
               <Link
                 key={t.href}
                 href={t.href}
-                className="group flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
+                className="group flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-lg text-white shadow-sm">{t.icon}</span>
-                <span className="mt-1 text-sm font-medium text-neutral-800">{t.title}</span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-white shadow-sm dark:bg-neutral-100 dark:text-neutral-900"><t.icon className="h-[18px] w-[18px]" /></span>
+                <span className="mt-1 text-sm font-medium text-neutral-800 dark:text-neutral-100">{t.title}</span>
                 <span className="text-[11px] leading-snug text-neutral-500">{t.desc}</span>
               </Link>
             ))}
@@ -235,7 +236,7 @@ export default function DashboardPage() {
       {projects && projects.length > 0 && (
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">⌕</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
             <input
               type="search"
               value={search}
@@ -250,7 +251,7 @@ export default function DashboardPage() {
                 aria-label="Clear search"
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
               >
-                ✕
+                <X className="h-4 w-4" />
               </button>
             )}
           </div>
@@ -297,8 +298,8 @@ export default function DashboardPage() {
 
       {projects && projects.length === 0 && !showForm && tab === "active" && (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">
-            ◻
+          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400">
+            <FolderPlus className="h-7 w-7" />
           </div>
           <h2 className="text-lg font-medium text-neutral-800">No projects yet</h2>
           <p className="mt-2 max-w-sm text-sm text-neutral-500">

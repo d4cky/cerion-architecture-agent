@@ -11,10 +11,21 @@ function fmtDate(iso?: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
 }
 
+const PLANS: Record<string, { label: string; blurb: string }> = {
+  free: { label: "Free", blurb: "Basic access for trying things out." },
+  studio: { label: "Studio", blurb: "Full studio workflow, batch render, boards & sharing." },
+  pro: { label: "Pro", blurb: "Higher limits and priority rendering." },
+  team: { label: "Team", blurb: "Shared workspace and collaboration." },
+};
+
 export default async function AccountPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+
+  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
+  const plan = PLANS[planKey] ?? PLANS.studio;
 
   return (
     <main className="mx-auto max-w-[720px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
@@ -42,6 +53,23 @@ export default async function AccountPage() {
             <dd className="font-medium capitalize text-neutral-800 dark:text-neutral-100">{user.app_metadata?.provider ?? "email"}</dd>
           </div>
         </dl>
+      </section>
+
+      {/* Subscription */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Subscription</h2>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2">
+              <span className="text-base font-semibold text-neutral-900 dark:text-neutral-100">{plan.label} plan</span>
+              <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white dark:bg-neutral-100 dark:text-neutral-900">Current</span>
+            </p>
+            <p className="mt-1 text-sm text-neutral-500">{plan.blurb}</p>
+          </div>
+          <button type="button" disabled title="Billing coming soon" className="shrink-0 cursor-not-allowed rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-400 dark:border-neutral-700">
+            Manage plan
+          </button>
+        </div>
       </section>
 
       {/* Appearance */}

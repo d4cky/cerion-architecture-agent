@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ZoomIn, ZoomOut, X, ChevronLeft, ChevronRight, Download } from "lucide-react";
 
 export interface LightboxImage {
   url: string;
@@ -121,21 +122,21 @@ export default function ImageLightbox({
         </div>
         <div className="flex items-center gap-2 text-sm">
           {hasNav && <span className="hidden tabular-nums text-white/60 sm:inline">{index + 1} / {images.length}</span>}
-          <button type="button" onClick={() => zoomBy(-0.5)} className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-lg hover:bg-white/20" aria-label="Zoom out">−</button>
+          <button type="button" onClick={() => zoomBy(-0.5)} className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20" aria-label="Zoom out"><ZoomOut className="h-4 w-4" /></button>
           <span className="w-12 text-center tabular-nums text-white/70">{Math.round(scale * 100)}%</span>
-          <button type="button" onClick={() => zoomBy(0.5)} className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-lg hover:bg-white/20" aria-label="Zoom in">+</button>
+          <button type="button" onClick={() => zoomBy(0.5)} className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20" aria-label="Zoom in"><ZoomIn className="h-4 w-4" /></button>
           {allowDownload && (
-            <button type="button" onClick={() => downloadImage(img.url, img.filename ?? "render.png")} className="ml-1 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20">Download</button>
+            <button type="button" onClick={() => downloadImage(img.url, img.filename ?? "render.png")} className="ml-1 flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20"><Download className="h-3.5 w-3.5" /> Download</button>
           )}
-          <button type="button" onClick={onClose} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 text-lg hover:bg-white/20" aria-label="Close">✕</button>
+          <button type="button" onClick={onClose} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
       </div>
 
       <div ref={stageRef} className="relative flex-1 overflow-hidden" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         {hasNav && (
           <>
-            <button type="button" onClick={() => go(-1)} className="absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-xl text-white hover:bg-white/20" aria-label="Previous">‹</button>
-            <button type="button" onClick={() => go(1)} className="absolute right-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-xl text-white hover:bg-white/20" aria-label="Next">›</button>
+            <button type="button" onClick={() => go(-1)} className="absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Previous"><ChevronLeft className="h-5 w-5" /></button>
+            <button type="button" onClick={() => go(1)} className="absolute right-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20" aria-label="Next"><ChevronRight className="h-5 w-5" /></button>
           </>
         )}
         <div className="flex h-full w-full items-center justify-center p-4 sm:p-10">

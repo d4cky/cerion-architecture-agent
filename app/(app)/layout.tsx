@@ -13,6 +13,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Ensure a profile row exists (RLS lets a user upsert only their own).
   await supabase.from("profiles").upsert({ id: user.id, email: user.email });
+  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  const plan = (profile as { plan?: string } | null)?.plan ?? "studio";
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
@@ -22,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-neutral-900 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900">A</span>
             Architect Loop
           </Link>
-          <AccountMenu email={user.email ?? "Account"} />
+          <AccountMenu email={user.email ?? "Account"} plan={plan} />
         </div>
       </header>
       {children}

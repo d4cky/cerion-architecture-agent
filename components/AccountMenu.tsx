@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Settings, Copy, Check, Moon, Sun, LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useThemeToggle } from "@/components/ThemeToggle";
 
-export default function AccountMenu({ email }: { email: string }) {
+const PLAN_LABELS: Record<string, string> = { studio: "Studio", pro: "Pro", free: "Free", team: "Team" };
+
+export default function AccountMenu({ email, plan }: { email: string; plan: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -15,6 +18,7 @@ export default function AccountMenu({ email }: { email: string }) {
   const ref = useRef<HTMLDivElement>(null);
 
   const initial = email.trim().charAt(0).toUpperCase() || "?";
+  const planLabel = PLAN_LABELS[plan] ?? "Studio";
 
   useEffect(() => {
     if (!open) return;
@@ -44,7 +48,7 @@ export default function AccountMenu({ email }: { email: string }) {
   }
 
   const itemCls =
-    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800";
+    "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800";
 
   return (
     <div ref={ref} className="relative">
@@ -63,22 +67,21 @@ export default function AccountMenu({ email }: { email: string }) {
           <div className="flex items-center gap-3 border-b border-neutral-100 px-4 py-3 dark:border-neutral-800">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white dark:bg-neutral-100 dark:text-neutral-900">{initial}</span>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">Signed in</p>
               <p className="truncate text-sm font-medium text-neutral-800 dark:text-neutral-100">{email}</p>
+              <span className="mt-0.5 inline-block rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500 dark:bg-neutral-800 dark:text-neutral-300">{planLabel} plan</span>
             </div>
           </div>
 
           <div className="p-1.5">
             <Link href="/account" onClick={() => setOpen(false)} className={itemCls}>
-              <span className="w-4 text-center text-neutral-400">⚙</span>
-              Account settings
+              <Settings className="h-4 w-4 text-neutral-400" /> Account settings
             </Link>
             <button type="button" onClick={copyEmail} className={itemCls}>
-              <span className="w-4 text-center text-neutral-400">⧉</span>
+              {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4 text-neutral-400" />}
               {copied ? "Copied!" : "Copy email"}
             </button>
             <button type="button" onClick={toggle} className={itemCls}>
-              <span className="w-4 text-center text-neutral-400">{dark ? "☀" : "☾"}</span>
+              {dark ? <Sun className="h-4 w-4 text-neutral-400" /> : <Moon className="h-4 w-4 text-neutral-400" />}
               {dark ? "Light mode" : "Dark mode"}
             </button>
           </div>
@@ -88,10 +91,9 @@ export default function AccountMenu({ email }: { email: string }) {
               type="button"
               onClick={signOut}
               disabled={signingOut}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-950/40"
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-950/40"
             >
-              <span className="w-4 text-center">⏻</span>
-              {signingOut ? "Signing out…" : "Sign out"}
+              <LogOut className="h-4 w-4" /> {signingOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
         </div>
