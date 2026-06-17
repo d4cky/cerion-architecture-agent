@@ -61,12 +61,19 @@ export async function signDownloads(
   ttlSeconds = 7 * 24 * 3600,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const unique = [...new Set(paths)];
-  if (unique.length === 0) return out;
-  const { data, error } = await sb.storage.from(RENDERS_BUCKET).createSignedUrls(unique, ttlSeconds);
-  if (error || !data) return out;
-  for (const row of data) {
-    if (row.signedUrl && row.path) out.set(row.path, row.signedUrl);
+  let pending = [...new Set(paths)];
+  if (pending.length === 0) return out;
+
+  // Retry the signing call (and any individually-failed paths) through a transient 504.
+  for (let attempt = 0; attempt < 3 && pending.length > 0; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+    const { data } = await sb.storage.from(RENDERS_BUCKET).createSignedUrls(pending, ttlSeconds);
+    if (data) {
+      for (const row of data) {
+        if (row.signedUrl && row.path) out.set(row.path, row.signedUrl);
+      }
+    }
+    pending = pending.filter((p) => !out.has(p));
   }
   return out;
 }

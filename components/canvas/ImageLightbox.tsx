@@ -46,6 +46,7 @@ export default function ImageLightbox({
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   // Per-URL load state so the viewer shows a spinner / error instead of a silent blank.
   const [loadState, setLoadState] = useState<Record<string, "ok" | "err">>({});
+  const [attempts, setAttempts] = useState<Record<string, number>>({});
   const stageRef = useRef<HTMLDivElement>(null);
 
   const reset = useCallback(() => {
@@ -143,16 +144,31 @@ export default function ImageLightbox({
           {loadState[img.url] === "err" ? (
             <div className="text-center text-sm text-white/70">
               <p>Couldn&apos;t load this image.</p>
-              <a href={img.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20">Open in new tab</a>
+              <div className="mt-2 flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setLoadState((s) => { const n = { ...s }; delete n[img.url]; return n; }); setAttempts((a) => ({ ...a, [img.url]: (a[img.url] ?? 0) + 1 })); }}
+                  className="rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20"
+                >
+                  Retry
+                </button>
+                <a href={img.url} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20">Open in new tab</a>
+              </div>
             </div>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={img.url}
+              // Cache-busting attempt counter auto-retries a transient load failure before erroring.
+              key={`${img.url}#${attempts[img.url] ?? 0}`}
+              src={(attempts[img.url] ?? 0) > 0 ? `${img.url}${img.url.includes("?") ? "&" : "?"}r=${attempts[img.url]}` : img.url}
               alt={img.title ?? "Image"}
               draggable={false}
               onLoad={() => setLoadState((s) => ({ ...s, [img.url]: "ok" }))}
-              onError={() => setLoadState((s) => ({ ...s, [img.url]: "err" }))}
+              onError={() => {
+                const n = attempts[img.url] ?? 0;
+                if (n < 2) setAttempts((a) => ({ ...a, [img.url]: n + 1 }));
+                else setLoadState((s) => ({ ...s, [img.url]: "err" }));
+              }}
               onPointerDown={startPan}
               onDoubleClick={() => (scale > 1 ? reset() : zoomBy(1))}
               style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, cursor: scale > 1 ? "grab" : "zoom-in", opacity: loadState[img.url] === "ok" ? 1 : 0 }}
