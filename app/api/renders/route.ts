@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { signDownloads } from "@/lib/storage";
 import type { InputType } from "@/lib/engine/types";
 
 export interface RenderItem {
@@ -47,23 +47,28 @@ export async function GET() {
     projects: { title: string; input_kind: InputType } | { title: string; input_kind: InputType }[];
   };
 
+  const rows = (data ?? []) as unknown as Row[];
   const service = createServiceClient();
-  const items: RenderItem[] = await Promise.all(
-    ((data ?? []) as unknown as Row[]).map(async (r) => {
-      const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;
-      return {
-        id: r.id,
-        projectId: r.project_id,
-        projectTitle: project?.title ?? "Untitled",
-        inputKind: project?.input_kind ?? "photoreal_edit",
-        title: r.title,
-        modelUsed: r.model_used,
-        qcScore: r.qc_score,
-        createdAt: r.created_at,
-        signedUrl: await signDownload(service, r.image_url),
-      };
-    }),
-  );
+
+  // One batched signing call instead of N — avoids the 504/timeout when there are many renders.
+  const signed = await signDownloads(service, rows.map((r) => r.image_url));
+
+  const items: RenderItem[] = rows.flatMap((r) => {
+    const url = signed.get(r.image_url);
+    if (!url) return []; // skip renders we couldn't sign rather than failing the whole request
+    const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;
+    return [{
+      id: r.id,
+      projectId: r.project_id,
+      projectTitle: project?.title ?? "Untitled",
+      inputKind: project?.input_kind ?? "photoreal_edit",
+      title: r.title,
+      modelUsed: r.model_used,
+      qcScore: r.qc_score,
+      createdAt: r.created_at,
+      signedUrl: url,
+    }];
+  });
 
   return NextResponse.json({ renders: items });
 }

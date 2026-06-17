@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface LightboxImage {
   url: string;
@@ -44,6 +44,7 @@ export default function ImageLightbox({
   const hasNav = images.length > 1;
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const stageRef = useRef<HTMLDivElement>(null);
 
   const reset = useCallback(() => {
     setScale(1);
@@ -77,6 +78,18 @@ export default function ImageLightbox({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, go, hasNav, zoomBy]);
+
+  // Non-passive wheel listener so preventDefault actually works (React's onWheel is passive).
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 0.3 : -0.3);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomBy]);
 
   if (!img) return null;
 
@@ -114,7 +127,7 @@ export default function ImageLightbox({
         </div>
       </div>
 
-      <div className="relative flex-1 overflow-hidden" onWheel={(e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 0.3 : -0.3); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={stageRef} className="relative flex-1 overflow-hidden" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         {hasNav && (
           <>
             <button type="button" onClick={() => go(-1)} className="absolute left-3 top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-xl text-white hover:bg-white/20" aria-label="Previous">‹</button>

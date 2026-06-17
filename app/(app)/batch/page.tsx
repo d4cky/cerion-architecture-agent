@@ -178,6 +178,40 @@ export default function BatchPage() {
     }
   }
 
+  const resultsSection = resultGroups.length > 0 && (
+    <section className="mt-6 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-neutral-900">Results</h2>
+          <p className="mt-0.5 text-sm text-neutral-500">{allResultUrls.length} render{allResultUrls.length !== 1 ? "s" : ""} across {resultGroups.length} project{resultGroups.length !== 1 ? "s" : ""}</p>
+        </div>
+        {allResultUrls.length > 0 && (
+          <button type="button" onClick={downloadAll} className="min-h-[40px] rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800">
+            Download all ({allResultUrls.length})
+          </button>
+        )}
+      </div>
+      <div className="flex flex-col gap-6">
+        {resultGroups.map((g) => {
+          const originals: LightboxImage[] = g.items.map((it) => ({ url: it.r.signedUrl, title: it.r.title ?? g.title, subtitle: "Original", filename: `${g.title}-original.png` }));
+          const rendered: LightboxImage[] = g.items.map((it) => ({ url: it.resultUrl!, title: it.r.title ?? g.title, subtitle: "Rendered", filename: `${g.title}-rendered.png` }));
+          return (
+            <div key={g.projectId} className="rounded-xl border border-neutral-200 p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="truncate font-medium text-neutral-800">{g.title}</p>
+                <Link href={`/projects/${g.projectId}`} className="shrink-0 text-xs font-medium text-neutral-500 hover:text-neutral-800">Open project →</Link>
+              </div>
+              <div className="grid gap-5 md:grid-cols-2">
+                <ResultColumn label="Original" tone="neutral" items={g.items.map((it) => ({ url: it.r.signedUrl }))} onOpen={(i) => openLightbox(originals, i)} />
+                <ResultColumn label="Rendered" tone="green" items={g.items.map((it) => ({ url: it.resultUrl!, qc: it.qc }))} onOpen={(i) => openLightbox(rendered, i)} onDownload={(i) => downloadImage(rendered[i].url, rendered[i].filename ?? "render.png")} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
   return (
     <main className="mx-auto max-w-[1400px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400">
@@ -187,6 +221,9 @@ export default function BatchPage() {
       </div>
       <h1 className="text-2xl font-semibold tracking-tight">Batch render</h1>
       <p className="mt-1 text-sm text-neutral-500">Pick renders from any project, group them, and apply one brief to the whole group.</p>
+
+      {/* Results surface right under the header once a run finishes — in eyesight. */}
+      {resultsSection}
 
       {isLoading && (
         <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
@@ -357,42 +394,6 @@ export default function BatchPage() {
             )}
           </aside>
         </div>
-      )}
-
-      {/* Results — original vs rendered, per project, with viewer + export */}
-      {resultGroups.length > 0 && (
-        <section className="mt-10 border-t border-neutral-200 pt-8">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight text-neutral-900">Results</h2>
-              <p className="mt-0.5 text-sm text-neutral-500">{allResultUrls.length} render{allResultUrls.length !== 1 ? "s" : ""} across {resultGroups.length} project{resultGroups.length !== 1 ? "s" : ""}</p>
-            </div>
-            {allResultUrls.length > 0 && (
-              <button type="button" onClick={downloadAll} className="min-h-[40px] rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800">
-                Download all ({allResultUrls.length})
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-6">
-            {resultGroups.map((g) => {
-              const originals: LightboxImage[] = g.items.map((it) => ({ url: it.r.signedUrl, title: it.r.title ?? g.title, subtitle: "Original", filename: `${g.title}-original.png` }));
-              const rendered: LightboxImage[] = g.items.map((it) => ({ url: it.resultUrl!, title: it.r.title ?? g.title, subtitle: "Rendered", filename: `${g.title}-rendered.png` }));
-              return (
-                <div key={g.projectId} className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <p className="truncate font-medium text-neutral-800">{g.title}</p>
-                    <Link href={`/projects/${g.projectId}`} className="shrink-0 text-xs font-medium text-neutral-500 hover:text-neutral-800">Open project →</Link>
-                  </div>
-                  <div className="grid gap-5 md:grid-cols-2">
-                    <ResultColumn label="Original" tone="neutral" items={g.items.map((it) => ({ url: it.r.signedUrl }))} onOpen={(i) => openLightbox(originals, i)} />
-                    <ResultColumn label="Rendered" tone="green" items={g.items.map((it) => ({ url: it.resultUrl!, qc: it.qc }))} onOpen={(i) => openLightbox(rendered, i)} onDownload={(i) => downloadImage(rendered[i].url, rendered[i].filename ?? "render.png")} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
       )}
 
       {lightbox && (

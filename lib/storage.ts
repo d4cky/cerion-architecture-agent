@@ -49,3 +49,24 @@ export async function signDownload(sb: SupabaseClient, path: string, ttlSeconds 
   if (error) throw error;
   return data.signedUrl;
 }
+
+/**
+ * Sign many paths in ONE Storage round-trip. Far faster and more robust than N
+ * createSignedUrl calls (which can pile up and time out with a 504). Returns a
+ * path -> signedUrl map; paths that fail to sign are simply omitted.
+ */
+export async function signDownloads(
+  sb: SupabaseClient,
+  paths: string[],
+  ttlSeconds = 7 * 24 * 3600,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return out;
+  const { data, error } = await sb.storage.from(RENDERS_BUCKET).createSignedUrls(unique, ttlSeconds);
+  if (error || !data) return out;
+  for (const row of data) {
+    if (row.signedUrl && row.path) out.set(row.path, row.signedUrl);
+  }
+  return out;
+}
