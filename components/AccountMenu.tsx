@@ -4,35 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-
-const NAV: { label: string; href: string; icon: string }[] = [
-  { label: "Studio", href: "/dashboard", icon: "⌂" },
-  { label: "Render insights", href: "/insights", icon: "◷" },
-  { label: "Team & sharing", href: "/team", icon: "⚯" },
-  { label: "Style library", href: "/styles", icon: "⧉" },
-];
+import { useThemeToggle } from "@/components/ThemeToggle";
 
 export default function AccountMenu({ email }: { email: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [dark, setDark] = useState(false);
+  const { dark, toggle } = useThemeToggle();
   const ref = useRef<HTMLDivElement>(null);
-
-  // Sync toggle state with the class set by the no-FOUC script.
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
-  }, []);
-
-  function toggleTheme() {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("theme", next ? "dark" : "light");
-    } catch {}
-  }
 
   const initial = email.trim().charAt(0).toUpperCase() || "?";
 
@@ -63,6 +43,9 @@ export default function AccountMenu({ email }: { email: string }) {
     router.refresh();
   }
 
+  const itemCls =
+    "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800";
+
   return (
     <div ref={ref} className="relative">
       <button
@@ -70,7 +53,7 @@ export default function AccountMenu({ email }: { email: string }) {
         onClick={() => setOpen((o) => !o)}
         aria-label="Account"
         aria-expanded={open}
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white transition-transform hover:scale-105 active:scale-95"
+        className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white transition-transform hover:scale-105 active:scale-95 dark:bg-neutral-100 dark:text-neutral-900"
       >
         {initial}
       </button>
@@ -86,36 +69,21 @@ export default function AccountMenu({ email }: { email: string }) {
           </div>
 
           <div className="p-1.5">
-            {NAV.map((n) => (
-              <Link
-                key={n.href}
-                href={n.href}
-                onClick={() => setOpen(false)}
-                className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
-              >
-                <span className="w-4 text-center text-neutral-400">{n.icon}</span>
-                {n.label}
-              </Link>
-            ))}
-          </div>
-
-          <div className="border-t border-neutral-100 p-1.5 dark:border-neutral-800">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
-            >
-              <span className="w-4 text-center text-neutral-400">{dark ? "☀" : "☾"}</span>
-              {dark ? "Light mode" : "Dark mode"}
-            </button>
-            <button
-              type="button"
-              onClick={copyEmail}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800"
-            >
+            <Link href="/account" onClick={() => setOpen(false)} className={itemCls}>
+              <span className="w-4 text-center text-neutral-400">⚙</span>
+              Account settings
+            </Link>
+            <button type="button" onClick={copyEmail} className={itemCls}>
               <span className="w-4 text-center text-neutral-400">⧉</span>
               {copied ? "Copied!" : "Copy email"}
             </button>
+            <button type="button" onClick={toggle} className={itemCls}>
+              <span className="w-4 text-center text-neutral-400">{dark ? "☀" : "☾"}</span>
+              {dark ? "Light mode" : "Dark mode"}
+            </button>
+          </div>
+
+          <div className="border-t border-neutral-100 p-1.5 dark:border-neutral-800">
             <button
               type="button"
               onClick={signOut}
