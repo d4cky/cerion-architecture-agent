@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import AccountMenu from "@/components/AccountMenu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -12,5 +14,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Ensure a profile row exists (RLS lets a user upsert only their own).
   await supabase.from("profiles").upsert({ id: user.id, email: user.email });
 
-  return <div className="min-h-screen bg-neutral-50">{children}</div>;
+  return (
+    <div className="min-h-screen bg-neutral-50">
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/80 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-4 sm:px-6 lg:px-8">
+          <Link href="/dashboard" className="flex items-center gap-2 font-semibold tracking-tight text-neutral-900">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-neutral-900 text-sm text-white">A</span>
+            Architect Loop
+          </Link>
+          <AccountMenu email={user.email ?? "Account"} />
+        </div>
+      </header>
+      {children}
+    </div>
+  );
 }

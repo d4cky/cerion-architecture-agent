@@ -11,6 +11,7 @@ import Link from "next/link";
 import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSort";
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
+import type { RenderItem } from "@/app/api/renders/route";
 
 const RENDERS_BUCKET = "renders";
 
@@ -37,6 +38,12 @@ async function fetchSpend(): Promise<{ todaySpend: number; cap: number }> {
   const res = await fetch("/api/spend");
   if (!res.ok) throw new Error("failed to load spend");
   return (await res.json()) as { todaySpend: number; cap: number };
+}
+
+async function fetchRecentRenders(): Promise<RenderItem[]> {
+  const res = await fetch("/api/renders");
+  if (!res.ok) throw new Error("failed to load renders");
+  return ((await res.json()) as { renders: RenderItem[] }).renders;
 }
 
 const TOOLS: { icon: string; title: string; desc: string; href: string }[] = [
@@ -84,6 +91,7 @@ export default function DashboardPage() {
     queryFn: () => fetchProjects(tab === "trash"),
   });
   const { data: spend } = useQuery({ queryKey: ["spend"], queryFn: fetchSpend });
+  const { data: recentRenders } = useQuery({ queryKey: ["renders"], queryFn: fetchRecentRenders });
 
   const visibleProjects = useMemo(
     () => filterAndSortProjects(projects ?? [], search, sort),
@@ -154,6 +162,7 @@ export default function DashboardPage() {
               label="Spend today"
               value={spend ? `$${spend.todaySpend.toFixed(2)}` : "—"}
               hint={spend ? `cap $${spend.cap.toFixed(2)}` : undefined}
+              tone={spend && spend.todaySpend >= spend.cap * 0.8 ? "danger" : undefined}
             />
             <Link href="/insights" className="group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>
@@ -176,6 +185,29 @@ export default function DashboardPage() {
               </Link>
             ))}
           </div>
+
+          {recentRenders && recentRenders.length > 0 && (
+            <div className="mb-7">
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-neutral-700">Recent renders</h2>
+                <Link href="/boards" className="text-xs font-medium text-neutral-400 hover:text-neutral-700">Build a board →</Link>
+              </div>
+              <div className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+                {recentRenders.slice(0, 12).map((r) => (
+                  <Link
+                    key={r.id}
+                    href={`/projects/${r.projectId}`}
+                    title={`${r.title ?? r.projectTitle}`}
+                    className="group relative w-40 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={r.signedUrl} alt="" className="aspect-[4/3] w-full object-cover" />
+                    <span className="block truncate px-2.5 py-1.5 text-[11px] text-neutral-500">{r.projectTitle}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -209,14 +241,24 @@ export default function DashboardPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={`Search ${tab === "trash" ? "trash" : "projects"}…`}
-              className="min-h-[42px] w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5"
+              className="min-h-[44px] w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-9 text-sm outline-none focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+              >
+                ✕
+              </button>
+            )}
           </div>
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as ProjectSort)}
             aria-label="Sort projects"
-            className="min-h-[42px] rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
+            className="min-h-[44px] rounded-xl border border-neutral-200 bg-white px-3 text-sm text-neutral-700 outline-none focus:border-neutral-400"
           >
             <option value="newest">Newest first</option>
             <option value="oldest">Oldest first</option>
@@ -395,14 +437,15 @@ export default function DashboardPage() {
   );
 }
 
-function StatTile({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+function StatTile({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: "danger" }) {
+  const danger = tone === "danger";
   return (
-    <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
+    <div className={`rounded-2xl border p-4 shadow-sm ${danger ? "border-red-200 bg-red-50" : "border-neutral-200 bg-white"}`}>
       <div className="flex items-center justify-between">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{label}</p>
-        {hint && <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-neutral-400">{hint}</span>}
+        <p className={`text-[11px] font-medium uppercase tracking-wide ${danger ? "text-red-400" : "text-neutral-400"}`}>{label}</p>
+        {hint && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${danger ? "bg-red-100 text-red-500" : "bg-neutral-100 text-neutral-400"}`}>{hint}</span>}
       </div>
-      <p className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">{value}</p>
+      <p className={`mt-1.5 text-2xl font-semibold tracking-tight ${danger ? "text-red-700" : "text-neutral-900"}`}>{value}</p>
     </div>
   );
 }
