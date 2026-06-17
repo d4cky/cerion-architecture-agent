@@ -28,11 +28,20 @@ export async function fetchWithRetry(url: string, attempts = 2, delayMs = 400): 
 export async function persistFromUrl(sb: SupabaseClient, path: string, url: string) {
   const res = await fetchWithRetry(url);
   const buf = Buffer.from(await res.arrayBuffer());
-  const { error } = await sb.storage
-    .from(RENDERS_BUCKET)
-    .upload(path, buf, { contentType: "image/png", upsert: true });
-  if (error) throw error;
-  return path;
+
+  // The upload to Supabase Storage can also hit a transient network/DNS error
+  // (e.g. getaddrinfo ENOTFOUND on a momentary blip). Retry before failing —
+  // otherwise a render that already cost money is lost.
+  let lastErr: unknown;
+  for (let i = 0; i < 3; i++) {
+    const { error } = await sb.storage
+      .from(RENDERS_BUCKET)
+      .upload(path, buf, { contentType: "image/png", upsert: true });
+    if (!error) return path;
+    lastErr = error;
+    await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+  }
+  throw lastErr;
 }
 
 export async function signDownload(sb: SupabaseClient, path: string, ttlSeconds = 7 * 24 * 3600) {
