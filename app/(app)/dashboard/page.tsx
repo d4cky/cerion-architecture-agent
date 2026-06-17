@@ -33,6 +33,20 @@ async function fetchProjects(trash: boolean): Promise<ProjectRow[]> {
   return data.projects;
 }
 
+async function fetchSpend(): Promise<{ todaySpend: number; cap: number }> {
+  const res = await fetch("/api/spend");
+  if (!res.ok) throw new Error("failed to load spend");
+  return (await res.json()) as { todaySpend: number; cap: number };
+}
+
+const TOOLS: { icon: string; title: string; desc: string; href: string }[] = [
+  { icon: "⚡", title: "Batch render", desc: "One brief across many renders", href: "/batch" },
+  { icon: "▦", title: "Presentation boards", desc: "Client-ready PDF boards", href: "/boards" },
+  { icon: "◷", title: "Render insights", desc: "QC, spend & model trends", href: "/insights" },
+  { icon: "⚯", title: "Team & sharing", desc: "Read-only share links", href: "/team" },
+  { icon: "⧉", title: "Style library", desc: "Reusable generation presets", href: "/styles" },
+];
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
@@ -69,6 +83,7 @@ export default function DashboardPage() {
     queryKey: ["projects", tab],
     queryFn: () => fetchProjects(tab === "trash"),
   });
+  const { data: spend } = useQuery({ queryKey: ["spend"], queryFn: fetchSpend });
 
   const visibleProjects = useMemo(
     () => filterAndSortProjects(projects ?? [], search, sort),
@@ -131,12 +146,37 @@ export default function DashboardPage() {
       </div>
 
       {tab === "active" && (
-        <div className="mb-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="Projects" value={projectCount} />
-          <StatTile label="Total renders" value={totalRenders} />
-          <StatTile label="Credits" value="172" hint="Mock" />
-          <StatTile label="Plan" value="Studio" hint="Mock" />
-        </div>
+        <>
+          <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile label="Projects" value={projectCount} />
+            <StatTile label="Total renders" value={totalRenders} />
+            <StatTile
+              label="Spend today"
+              value={spend ? `$${spend.todaySpend.toFixed(2)}` : "—"}
+              hint={spend ? `cap $${spend.cap.toFixed(2)}` : undefined}
+            />
+            <Link href="/insights" className="group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>
+              <p className="mt-1.5 flex items-center gap-1 text-base font-semibold">View trends <span className="transition-transform group-hover:translate-x-0.5">→</span></p>
+              <p className="mt-0.5 text-[11px] text-white/50">QC · spend · models</p>
+            </Link>
+          </div>
+
+          {/* Quick-access tools */}
+          <div className="mb-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {TOOLS.map((t) => (
+              <Link
+                key={t.href}
+                href={t.href}
+                className="group flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
+              >
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-lg text-white shadow-sm">{t.icon}</span>
+                <span className="mt-1 text-sm font-medium text-neutral-800">{t.title}</span>
+                <span className="text-[11px] leading-snug text-neutral-500">{t.desc}</span>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
 
       <div className="mb-6 flex rounded-xl border border-neutral-200 bg-neutral-100 p-1">
@@ -351,22 +391,6 @@ export default function DashboardPage() {
         })}
       </ul>
 
-      {tab === "active" && !isLoading && (
-        <div className="mt-10 border-t border-neutral-200 pt-8">
-          <Link
-            href="/styles"
-            className="group mb-10 flex items-center gap-4 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-neutral-900 text-xl text-white">⧉</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-neutral-900">Style library</p>
-              <p className="mt-0.5 text-xs text-neutral-500">Reusable generation presets — output framing, geometry lock &amp; model — applied across every project.</p>
-            </div>
-            <span className="shrink-0 text-sm font-medium text-neutral-400 group-hover:text-neutral-800">Manage →</span>
-          </Link>
-          <ComingSoonSection />
-        </div>
-      )}
     </main>
   );
 }
@@ -380,65 +404,6 @@ function StatTile({ label, value, hint }: { label: string; value: string | numbe
       </div>
       <p className="mt-1.5 text-2xl font-semibold tracking-tight text-neutral-900">{value}</p>
     </div>
-  );
-}
-
-const MORE_TOOLS: { icon: string; title: string; desc: string; href?: string }[] = [
-  { icon: "▦", title: "Presentation boards", desc: "Arrange renders into a client-ready board and export to PDF.", href: "/boards" },
-  { icon: "▤", title: "Batch render", desc: "Apply one brief across multiple projects in a single run.", href: "/batch" },
-  { icon: "◎", title: "Team & sharing", desc: "Share a read-only link to a project's renders.", href: "/team" },
-  { icon: "◷", title: "Render insights", desc: "Track QC scores, costs and model performance over time.", href: "/insights" },
-];
-
-function ComingSoonSection() {
-  const hasLive = MORE_TOOLS.some((t) => t.href);
-  return (
-    <section className="mt-10">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-sm font-semibold text-neutral-700">More tools</h2>
-        {!hasLive && (
-          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-            Coming soon
-          </span>
-        )}
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {MORE_TOOLS.map((t) => {
-          if (t.href) {
-            return (
-              <Link
-                key={t.title}
-                href={t.href}
-                className="group flex flex-col gap-2 rounded-xl border border-neutral-200 bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md"
-              >
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-lg text-white shadow-sm">
-                  {t.icon}
-                </span>
-                <span className="text-sm font-medium text-neutral-800">{t.title}</span>
-                <span className="text-[11px] leading-snug text-neutral-500">{t.desc}</span>
-                <span className="mt-1 text-[11px] font-medium text-neutral-400 group-hover:text-neutral-700">Open →</span>
-              </Link>
-            );
-          }
-          return (
-            <button
-              key={t.title}
-              type="button"
-              disabled
-              title="Coming soon"
-              className="flex cursor-not-allowed flex-col gap-2 rounded-xl border border-dashed border-neutral-200 bg-neutral-50/60 p-4 text-left"
-            >
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white text-lg text-neutral-400 shadow-sm">
-                {t.icon}
-              </span>
-              <span className="text-sm font-medium text-neutral-600">{t.title}</span>
-              <span className="text-[11px] leading-snug text-neutral-400">{t.desc}</span>
-              <span className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-300">Coming soon</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 
