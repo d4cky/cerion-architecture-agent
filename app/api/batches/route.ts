@@ -2,24 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { signDownloads } from "@/lib/storage";
+import { groupBatches, type BatchGroupRow } from "@/lib/batches/group";
 
-export interface BatchHistoryItem {
-  id: string;
-  projectId: string;
-  projectTitle: string;
-  qcScore: number | null;
-  signedUrl: string;
-}
-
-export interface BatchHistoryEntry {
-  batchId: string;
-  createdAt: string;
-  brief: string;
-  resolution: string;
-  count: number;
-  projectTitles: string[];
-  items: BatchHistoryItem[];
-}
+export type { BatchHistoryEntry, BatchHistoryItem } from "@/lib/batches/group";
 
 /** Past batch runs (render_versions sharing a batch_id), newest first. */
 export async function GET() {
@@ -60,32 +45,22 @@ export async function GET() {
   const service = createServiceClient();
   const signed = await signDownloads(service, rows.map((r) => r.image_url));
 
-  const map = new Map<string, BatchHistoryEntry>();
-  for (const r of rows) {
+  const groupRows: BatchGroupRow[] = rows.flatMap((r) => {
     const url = signed.get(r.image_url);
-    if (!url) continue;
+    if (!url) return [];
     const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;
-    const title = project?.title ?? "Untitled";
-    let entry = map.get(r.batch_id);
-    if (!entry) {
-      entry = {
-        batchId: r.batch_id,
-        createdAt: r.created_at,
-        brief: r.feedback_text ?? "",
-        resolution: r.resolution ?? "draft",
-        count: 0,
-        projectTitles: [],
-        items: [],
-      };
-      map.set(r.batch_id, entry);
-    }
-    entry.items.push({ id: r.id, projectId: r.project_id, projectTitle: title, qcScore: r.qc_score, signedUrl: url });
-    entry.count += 1;
-    if (!entry.projectTitles.includes(title)) entry.projectTitles.push(title);
-    // Keep the newest timestamp for the batch.
-    if (r.created_at > entry.createdAt) entry.createdAt = r.created_at;
-  }
+    return [{
+      id: r.id,
+      project_id: r.project_id,
+      batch_id: r.batch_id,
+      feedback_text: r.feedback_text,
+      resolution: r.resolution,
+      qc_score: r.qc_score,
+      created_at: r.created_at,
+      project_title: project?.title ?? "Untitled",
+      signedUrl: url,
+    }];
+  });
 
-  const batches = [...map.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return NextResponse.json({ batches });
+  return NextResponse.json({ batches: groupBatches(groupRows) });
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { signDownload } from "@/lib/storage";
+import { isExpired } from "@/lib/share/expiry";
 
 export interface SharedRender {
   id: string;
@@ -33,9 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
     .eq("token", token)
     .maybeSingle();
   if (!share || share.revoked_at) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  if (share.expires_at && new Date(share.expires_at) < new Date()) {
-    return NextResponse.json({ error: "expired" }, { status: 410 });
-  }
+  if (isExpired(share.expires_at)) return NextResponse.json({ error: "expired" }, { status: 410 });
 
   const { data: project } = await service
     .from("projects")

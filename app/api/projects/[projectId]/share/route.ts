@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { logEvent } from "@/lib/events";
+import { expiryFromDays } from "@/lib/share/expiry";
 
 type Ctx = { params: Promise<{ projectId: string }> };
 
@@ -13,12 +14,6 @@ const optionsSchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
   allowDownload: z.boolean().optional(),
 });
-
-function expiryFromDays(days: number | null | undefined): string | null | undefined {
-  if (days === undefined) return undefined; // leave unchanged
-  if (days === null) return null; // clear
-  return new Date(Date.now() + days * 86_400_000).toISOString();
-}
 
 async function requireOwner(projectId: string) {
   const supabase = await createClient();
