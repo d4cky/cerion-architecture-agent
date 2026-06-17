@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 export interface LightboxImage {
   url: string;
@@ -94,7 +95,7 @@ export default function ImageLightbox({
     return () => el.removeEventListener("wheel", onWheel);
   }, [zoomBy]);
 
-  if (!img) return null;
+  if (!img || typeof document === "undefined") return null;
 
   const startPan = (e: React.PointerEvent) => {
     if (scale <= 1) return;
@@ -111,7 +112,7 @@ export default function ImageLightbox({
     window.addEventListener("pointerup", up);
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm" role="dialog" aria-modal="true">
       <div className="flex items-center justify-between gap-3 px-4 py-3 text-white">
         <div className="min-w-0">
@@ -178,6 +179,7 @@ export default function ImageLightbox({
         </div>
       </div>
       <p className="pb-3 text-center text-[11px] text-white/40">Scroll or +/− to zoom · double-click to toggle · drag to pan{hasNav ? " · ← → to browse" : ""}</p>
-    </div>
+    </div>,
+    document.body,
   );
 }
