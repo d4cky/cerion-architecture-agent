@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Search, Lock, LockOpen } from "lucide-react";
 import { OUTPUT_PRESETS } from "@/lib/studio/outputPresets";
 import { ALL_ADAPTERS } from "@/lib/engine/adapters";
 import { shortModelName } from "@/lib/ui/modelLabel";
@@ -143,7 +144,7 @@ export default function StylesPage() {
   }, [styles, search]);
 
   return (
-    <main className="mx-auto max-w-[1400px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+    <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-800">
         ← Studio
       </Link>
@@ -365,7 +366,7 @@ export default function StylesPage() {
       {/* Search */}
       {styles.length > 0 && (
         <div className="relative mb-5 max-w-md">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">⌕</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             type="search"
             value={search}
@@ -401,8 +402,12 @@ export default function StylesPage() {
               <div key={s.id} className="flex flex-col rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <p className="truncate text-sm font-semibold text-neutral-900">{s.name}</p>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase ${s.geometryLock ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}>
-                    {s.geometryLock ? "Locked" : "Free"}
+                  <span
+                    title={s.geometryLock ? "Geometry lock on — keeps the building shape" : "Geometry lock off — free reinterpretation"}
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase ${s.geometryLock ? "bg-neutral-900 text-white" : "bg-neutral-100 text-neutral-500"}`}
+                  >
+                    {s.geometryLock ? <Lock className="h-2.5 w-2.5" /> : <LockOpen className="h-2.5 w-2.5" />}
+                    {s.geometryLock ? "Geometry" : "Free"}
                   </span>
                 </div>
                 {s.description && <p className="mb-2 line-clamp-2 text-[11px] text-neutral-500">{s.description}</p>}

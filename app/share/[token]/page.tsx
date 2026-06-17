@@ -37,7 +37,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
 
   return (
     <main className="min-h-screen bg-neutral-50">
-      <div className="mx-auto max-w-[1100px] px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full px-4 py-10 sm:px-6 lg:px-8">
         <header className="mb-8 border-b border-neutral-200 pb-5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-400">Shared render set · read-only</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-neutral-900">{label || projectTitle}</h1>

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { LayoutGrid, ArrowUp, ArrowDown, X, AlignLeft, AlignCenter, AlignRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import type { RenderItem } from "@/app/api/renders/route";
@@ -45,8 +46,8 @@ const FONT_OPTIONS: { id: string; label: string; cls: string }[] = [
   { id: "mono", label: "Mono", cls: "font-mono" },
 ];
 const FORMAT_OPTIONS: { id: string; label: string; ratio: string }[] = [
-  { id: "a4l", label: "A4 ↔", ratio: "297 / 210" },
-  { id: "a4p", label: "A4 ↕", ratio: "210 / 297" },
+  { id: "a4l", label: "A4 wide", ratio: "297 / 210" },
+  { id: "a4p", label: "A4 tall", ratio: "210 / 297" },
   { id: "wide", label: "16:9", ratio: "16 / 9" },
   { id: "square", label: "1:1", ratio: "1 / 1" },
 ];
@@ -174,7 +175,7 @@ export default function BoardsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-[1500px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+    <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400 print:hidden">
         <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
         <span>/</span>
@@ -239,7 +240,10 @@ export default function BoardsPage() {
               {FONT_OPTIONS.map((o) => <Pill key={o.id} active={font === o.id} onClick={() => setFont(o.id)}>{o.label}</Pill>)}
             </ConfigGroup>
             <ConfigGroup label="Title align">
-              {(["left", "center", "right"] as Align[]).map((a) => <Pill key={a} active={titleAlign === a} onClick={() => setTitleAlign(a)}>{a === "left" ? "▤" : a === "center" ? "▥" : "▦"}</Pill>)}
+              {(["left", "center", "right"] as Align[]).map((a) => {
+                const Icon = a === "left" ? AlignLeft : a === "center" ? AlignCenter : AlignRight;
+                return <Pill key={a} active={titleAlign === a} onClick={() => setTitleAlign(a)}><Icon className="h-3.5 w-3.5" /></Pill>;
+              })}
             </ConfigGroup>
           </div>
 
@@ -265,7 +269,7 @@ export default function BoardsPage() {
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">Could not load renders. Refresh the page to try again.</p>}
       {data && data.length === 0 && (
         <div className="rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
-          <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">▦</div>
+          <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400"><LayoutGrid className="h-7 w-7" /></div>
           <h2 className="text-lg font-medium text-neutral-800">No renders to arrange yet</h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-neutral-500">Generate some renders, then come back to build a board.</p>
         </div>
@@ -378,9 +382,9 @@ export default function BoardsPage() {
                         {/* Quick reorder/remove on hover (hidden in print) */}
                         {!editing && (
                           <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 print:hidden">
-                            <button type="button" onClick={() => move(r.id, -1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move earlier">↑</button>
-                            <button type="button" onClick={() => move(r.id, 1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-xs text-white" aria-label="Move later">↓</button>
-                            <button type="button" onClick={() => toggle(r.id)} className="flex h-7 w-7 items-center justify-center rounded bg-red-600/90 text-xs text-white" aria-label="Remove">✕</button>
+                            <button type="button" onClick={() => move(r.id, -1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-white" aria-label="Move earlier"><ArrowUp className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => move(r.id, 1)} className="flex h-7 w-7 items-center justify-center rounded bg-neutral-900/80 text-white" aria-label="Move later"><ArrowDown className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => toggle(r.id)} className="flex h-7 w-7 items-center justify-center rounded bg-red-600/90 text-white" aria-label="Remove"><X className="h-3.5 w-3.5" /></button>
                           </div>
                         )}
 
@@ -527,7 +531,7 @@ function FreeformItem({
       )}
       {selected && (
         <>
-          <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-xs text-white shadow print:hidden" aria-label="Remove">✕</button>
+          <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove} className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white shadow print:hidden" aria-label="Remove"><X className="h-3.5 w-3.5" /></button>
           {/* Resize handle */}
           <span
             onPointerDown={(e) => drag(e, "resize")}
@@ -588,9 +592,9 @@ function PhotoEditor({
       />
       <div className="mt-3 flex items-center justify-between">
         <div className="flex gap-1">
-          <button type="button" onClick={() => onMove(-1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-xs hover:bg-neutral-50" aria-label="Move earlier">↑</button>
-          <button type="button" onClick={() => onMove(1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 text-xs hover:bg-neutral-50" aria-label="Move later">↓</button>
-          <button type="button" onClick={onRemove} className="flex h-7 w-7 items-center justify-center rounded border border-red-200 text-xs text-red-600 hover:bg-red-50" aria-label="Remove">✕</button>
+          <button type="button" onClick={() => onMove(-1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 hover:bg-neutral-50" aria-label="Move earlier"><ArrowUp className="h-3.5 w-3.5" /></button>
+          <button type="button" onClick={() => onMove(1)} className="flex h-7 w-7 items-center justify-center rounded border border-neutral-300 hover:bg-neutral-50" aria-label="Move later"><ArrowDown className="h-3.5 w-3.5" /></button>
+          <button type="button" onClick={onRemove} className="flex h-7 w-7 items-center justify-center rounded border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remove"><X className="h-3.5 w-3.5" /></button>
         </div>
         <button type="button" onClick={onClose} className="rounded-lg bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">Done</button>
       </div>

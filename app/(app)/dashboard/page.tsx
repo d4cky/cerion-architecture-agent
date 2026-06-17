@@ -137,7 +137,7 @@ export default function DashboardPage() {
   const totalRenders = (projects ?? []).reduce((sum, p) => sum + (p.render_versions[0]?.count ?? 0), 0);
 
   return (
-    <main className="mx-auto max-w-[1600px] animate-fade-scale-in p-4 sm:p-6 lg:p-8">
+    <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Studio</h1>

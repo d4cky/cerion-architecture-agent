@@ -16,3 +16,38 @@ body { @apply bg-neutral-50 text-neutral-900 antialiased; }
 
 :root.dark { color-scheme: dark; }
 .dark body { @apply bg-neutral-950 text-neutral-100; }
+
+/*
+ * Global dark theme layer.
+ * Each `.dark .x` rule has higher specificity (0,2,0) than the Tailwind utility
+ * `.x` (0,1,0), so it themes the dominant surface/text/border patterns app-wide
+ * without annotating every element. Intentionally-dark elements (primary buttons
+ * on bg-neutral-900, the bg-black/* overlays, accent colors and text-white) are
+ * left untouched so they keep working. Components may still add explicit `dark:`
+ * variants for finer control; those win where present.
+ */
+.dark .bg-white { background-color: #1f1f1f; }
+.dark .bg-neutral-50 { background-color: #161616; }
+.dark .bg-neutral-50\/60 { background-color: rgba(22, 22, 22, 0.6); }
+.dark .bg-neutral-100 { background-color: #2a2a2a; }
+.dark .bg-neutral-100\/60 { background-color: rgba(42, 42, 42, 0.6); }
+
+.dark .border-neutral-100 { border-color: #242424; }
+.dark .border-neutral-200 { border-color: #2e2e2e; }
+.dark .border-neutral-300 { border-color: #3a3a3a; }
+.dark .border-dashed.border-neutral-300 { border-color: #3a3a3a; }
+
+.dark .text-neutral-900 { color: #fafafa; }
+.dark .text-neutral-800 { color: #ededed; }
+.dark .text-neutral-700 { color: #dcdcdc; }
+.dark .text-neutral-600 { color: #bcbcbc; }
+.dark .text-neutral-500 { color: #9a9a9a; }
+.dark .text-neutral-400 { color: #7c7c7c; }
+
+/* Form controls */
+.dark input, .dark select, .dark textarea { background-color: #1f1f1f; color: #ededed; border-color: #3a3a3a; }
+.dark input::placeholder, .dark textarea::placeholder { color: #6b6b6b; }
+
+/* Common hover states (the .dark prefix outranks the base hover utility) */
+.dark .hover\:bg-neutral-50:hover { background-color: #242424; }
+.dark .hover\:bg-neutral-100:hover { background-color: #2e2e2e; }
