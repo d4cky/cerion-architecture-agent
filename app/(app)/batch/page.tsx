@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
 import { estimateLoopCost } from "@/lib/engine/adapters";
@@ -11,6 +11,7 @@ import ImageLightbox, { downloadImage, type LightboxImage } from "@/components/c
 import type { Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
 import type { RenderItem } from "@/app/api/renders/route";
+import type { BatchHistoryEntry } from "@/app/api/batches/route";
 
 // The revise model used across the batch — pinned so the cost preflight matches what runs.
 const REVISE_MODEL = "fal-ai/nano-banana-pro/edit";
@@ -34,8 +35,16 @@ async function fetchRenders(): Promise<RenderItem[]> {
   return ((await res.json()) as { renders: RenderItem[] }).renders;
 }
 
+async function fetchBatches(): Promise<BatchHistoryEntry[]> {
+  const res = await fetch("/api/batches");
+  if (!res.ok) throw new Error("failed to load batches");
+  return ((await res.json()) as { batches: BatchHistoryEntry[] }).batches;
+}
+
 export default function BatchPage() {
+  const queryClient = useQueryClient();
   const { data: renders, isLoading, error } = useQuery({ queryKey: ["renders"], queryFn: fetchRenders });
+  const { data: batches } = useQuery({ queryKey: ["batches"], queryFn: fetchBatches });
 
   const [selected, setSelected] = useState<string[]>([]); // render ids, in pick order
   const [brief, setBrief] = useState("");
@@ -175,6 +184,9 @@ export default function BatchPage() {
       }
     } finally {
       setRunning(false);
+      // New revisions landed — refresh history and the render picker.
+      void queryClient.invalidateQueries({ queryKey: ["batches"] });
+      void queryClient.invalidateQueries({ queryKey: ["renders"] });
     }
   }
 
@@ -396,6 +408,18 @@ export default function BatchPage() {
         </div>
       )}
 
+      {batches && batches.length > 0 && (
+        <BatchHistory
+          batches={batches}
+          onOpen={(images, i) => openLightbox(images, i)}
+          onDownloadAll={async (entry) => {
+            for (let i = 0; i < entry.items.length; i++) {
+              await downloadImage(entry.items[i].signedUrl, `${entry.items[i].projectTitle}-${i + 1}.png`);
+            }
+          }}
+        />
+      )}
+
       {lightbox && (
         <ImageLightbox
           images={lightbox.images}
@@ -405,6 +429,74 @@ export default function BatchPage() {
         />
       )}
     </main>
+  );
+}
+
+function BatchHistory({
+  batches,
+  onOpen,
+  onDownloadAll,
+}: {
+  batches: BatchHistoryEntry[];
+  onOpen: (images: LightboxImage[], index: number) => void;
+  onDownloadAll: (entry: BatchHistoryEntry) => void;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  return (
+    <section className="mt-10 border-t border-neutral-200 pt-8">
+      <h2 className="text-lg font-semibold tracking-tight text-neutral-900">Batch history</h2>
+      <p className="mt-0.5 text-sm text-neutral-500">{batches.length} past run{batches.length !== 1 ? "s" : ""}</p>
+
+      <ul className="mt-5 flex flex-col gap-3">
+        {batches.map((b) => {
+          const expanded = openId === b.batchId;
+          const images: LightboxImage[] = b.items.map((it) => ({ url: it.signedUrl, title: it.projectTitle, subtitle: b.brief, filename: `${it.projectTitle}.png` }));
+          return (
+            <li key={b.batchId} className="rounded-xl border border-neutral-200 bg-white shadow-sm">
+              <button type="button" onClick={() => setOpenId(expanded ? null : b.batchId)} className="flex w-full items-center gap-4 p-4 text-left">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={b.items[0]?.signedUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-neutral-800">{b.brief || "(no brief)"}</p>
+                  <p className="mt-0.5 text-xs text-neutral-400">
+                    {new Date(b.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    {" · "}{b.count} render{b.count !== 1 ? "s" : ""}
+                    {" · "}{b.projectTitles.slice(0, 2).join(", ")}{b.projectTitles.length > 2 ? ` +${b.projectTitles.length - 2}` : ""}
+                    {" · "}{b.resolution === "final" ? "4K" : "1K"}
+                  </p>
+                </div>
+                <span className="shrink-0 text-neutral-400">{expanded ? "▲" : "▼"}</span>
+              </button>
+
+              {expanded && (
+                <div className="border-t border-neutral-100 p-4">
+                  <div className="mb-3 flex justify-end">
+                    <button type="button" onClick={() => onDownloadAll(b)} className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50">
+                      Download all ({b.count})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                    {b.items.map((it, i) => (
+                      <div key={it.id} className="group relative overflow-hidden rounded-lg border border-neutral-200">
+                        <button type="button" onClick={() => onOpen(images, i)} className="block w-full cursor-zoom-in">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={it.signedUrl} alt={it.projectTitle} className="aspect-square w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />
+                        </button>
+                        {it.qcScore != null && (
+                          <span className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white">{Math.round(it.qcScore * 100)}%</span>
+                        )}
+                        <span className="block truncate px-2 py-1 text-[10px] text-neutral-500">{it.projectTitle}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
