@@ -98,3 +98,29 @@ textarea:focus-visible,
 .dark .border-neutral-900 { border-color: #e5e5e5; }
 .dark .bg-neutral-800 { background-color: #d4d4d4; }
 .dark .group:hover .group-hover\:bg-neutral-900 { background-color: #fafafa; }
+
+/* Image editor: compact dark range sliders (always dark — modal is dark-themed). */
+.editor-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #404040;
+  cursor: pointer;
+}
+.editor-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #fafafa;
+  border: 1px solid #525252;
+}
+.editor-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #525252;
+  border-radius: 9999px;
+  background: #fafafa;
+}

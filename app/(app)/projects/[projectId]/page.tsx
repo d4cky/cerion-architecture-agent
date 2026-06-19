@@ -4,7 +4,9 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Pencil } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
+import { ImageEditorModal } from "@/components/editor/ImageEditorModal";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
@@ -215,6 +217,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const isApproved = current?.status === "approved";
   const showQcBanner = !!current && qcWarnVersionId === current.id;
   const [showPrompt, setShowPrompt] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
 
   async function handleRestoreFromTrash() {
     setProjectActionBusy(true);
@@ -348,7 +351,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       <div className="mx-auto grid max-w-none gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_480px] lg:items-start lg:gap-6 lg:px-8">
         <section className="flex min-w-0 flex-col gap-4">
           <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
-            <div className="mb-4 min-w-0">
+            <div className="mb-4 flex min-w-0 items-start justify-between gap-3">
+              <div className="min-w-0">
               <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-400">Preview</p>
               <h1 className="truncate text-lg font-semibold tracking-tight text-neutral-950">
                 {(current && !isBaseVersion(current) ? current.title : null) ?? data.project.title}
@@ -366,6 +370,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                     <p className="mt-1 text-sm leading-relaxed text-neutral-500">{current.feedback_text}</p>
                   )}
                 </div>
+              )}
+              </div>
+              {current?.signedUrl && !isTrashed && (
+                <button
+                  type="button"
+                  onClick={() => setEditorOpen(true)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:border-neutral-400 active:scale-[0.98]"
+                >
+                  <Pencil className="h-4 w-4" /> Edit
+                </button>
               )}
             </div>
             <RenderViewport
@@ -467,6 +481,19 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           </div>
         </aside>
       </div>
+
+      {editorOpen && current?.signedUrl && (
+        <ImageEditorModal
+          imageUrl={current.signedUrl}
+          projectId={projectId}
+          parentVersionId={current.id}
+          initialRecipe={current.edit_recipe}
+          onClose={() => setEditorOpen(false)}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+          }}
+        />
+      )}
     </main>
   );
 }

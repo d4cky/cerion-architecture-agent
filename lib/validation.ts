@@ -35,6 +35,8 @@ export const recordVersionSchema = z.object({
   generatorLabel: z.string().optional(),
   source: z.enum(["revise", "board", "compare", "final"]).default("revise"),
   isWinner: z.boolean().default(true),
+  // Non-destructive editor recipe (lib/editor/types.ts) when produced in-app.
+  editRecipe: z.unknown().optional(),
 });
 export type RecordVersionInput = z.infer<typeof recordVersionSchema>;
 

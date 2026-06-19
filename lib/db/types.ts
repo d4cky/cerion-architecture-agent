@@ -33,5 +33,6 @@ export interface RenderVersion {
   source: "revise" | "board" | "compare" | "final";
   is_winner: boolean;
   title: string | null;
+  edit_recipe?: unknown | null; // EditRecipe JSON when produced by the in-app editor
   signedUrl?: string; // attached at read time
 }

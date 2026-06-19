@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
       generator_label: b.generatorLabel ?? null,
       source: b.source,
       is_winner: b.isWinner,
+      edit_recipe: b.editRecipe ?? null,
     })
     .select()
     .single();
