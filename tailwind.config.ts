@@ -10,6 +10,28 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        // Body / UI — Saira (variable), with a clean sans fallback chain.
+        sans: ['"Saira"', "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
+        // Brand wordmark / display — pixel-grid face matching the logo.
+        display: ['"Bitcount Grid Double"', "ui-monospace", "monospace"],
+      },
+      colors: {
+        // Cerion brand palette, derived from the logo mark.
+        cerion: {
+          // Dark charcoal/slate — primary brand background & ink.
+          ink: "#262d34",
+          "ink-soft": "#39424c",
+          // Vibrant orange — high-contrast focal accent.
+          accent: "#ff5722",
+          "accent-soft": "#ff7a52",
+          "accent-dark": "#e64a19",
+          // Light grey — neutral balancer for UI segments.
+          gray: "#bdbdbd",
+          // True black — absolute-depth canvas.
+          black: "#000000",
+        },
+      },
       keyframes: {
         shimmer: {
           "0%": { backgroundPosition: "200% 0" },

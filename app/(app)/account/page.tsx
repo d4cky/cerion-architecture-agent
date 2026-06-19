@@ -85,7 +85,7 @@ export default async function AccountPage() {
       <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Session</h2>
         <div className="mt-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-neutral-500">Sign out of Architect Loop on this device.</p>
+          <p className="text-sm text-neutral-500">Sign out of Cerion on this device.</p>
           <SignOutButton />
         </div>
       </section>

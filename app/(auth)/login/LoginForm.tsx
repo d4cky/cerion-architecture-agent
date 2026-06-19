@@ -27,7 +27,10 @@ export function LoginForm() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-      <h1 className="text-xl font-semibold">Architect Loop</h1>
+      <div className="flex items-center gap-3">
+        <img src="/brand/cerion-logo.png" alt="Cerion" className="h-10 w-10" />
+        <h1 className="font-display text-2xl text-cerion-ink dark:text-neutral-100">Cerion</h1>
+      </div>
 
       {callbackError && (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -57,7 +60,7 @@ export function LoginForm() {
             type="button"
             onClick={signIn}
             disabled={!email.trim()}
-            className="min-h-[44px] rounded-lg bg-neutral-900 px-3 py-2 text-white disabled:opacity-40"
+            className="min-h-[44px] rounded-lg bg-cerion-accent px-3 py-2 font-medium text-white transition-colors hover:bg-cerion-accent-dark disabled:opacity-40"
           >
             Send magic link
           </button>

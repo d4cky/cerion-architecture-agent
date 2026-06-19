@@ -140,14 +140,17 @@ export default function DashboardPage() {
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Studio</h1>
+          <h1 className="flex items-center gap-2.5 text-2xl tracking-tight">
+            <span className="h-6 w-1.5 rounded-sm bg-cerion-accent" aria-hidden />
+            <span className="font-display">Studio</span>
+          </h1>
           <p className="mt-1 text-sm text-neutral-500">Your projects, renders, and reusable styles</p>
         </div>
         {tab === "active" && (
           <button
             type="button"
             onClick={() => setShowForm(true)}
-            className="min-h-[44px] shrink-0 rounded-lg bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-neutral-800 active:scale-[0.98]"
+            className="min-h-[44px] shrink-0 rounded-lg bg-cerion-accent px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-transform hover:bg-cerion-accent-dark active:scale-[0.98]"
           >
             + New project
           </button>
@@ -165,7 +168,7 @@ export default function DashboardPage() {
               hint={spend ? `cap $${spend.cap.toFixed(2)}` : undefined}
               tone={spend && spend.todaySpend >= spend.cap * 0.8 ? "danger" : undefined}
             />
-            <Link href="/insights" className="group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
+            <Link href="/insights" className="keep-dark group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>
               <p className="mt-1.5 flex items-center gap-1 text-base font-semibold">View trends <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></p>
               <p className="mt-0.5 text-[11px] text-white/50">QC · spend · models</p>
@@ -178,9 +181,9 @@ export default function DashboardPage() {
               <Link
                 key={t.href}
                 href={t.href}
-                className="group flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900"
+                className="group flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-cerion-accent/40 hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-900 text-white shadow-sm dark:bg-neutral-100 dark:text-neutral-900"><t.icon className="h-[18px] w-[18px]" /></span>
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cerion-ink text-white shadow-sm transition-colors group-hover:bg-cerion-accent dark:bg-neutral-100 dark:text-cerion-ink dark:group-hover:bg-cerion-accent dark:group-hover:text-white"><t.icon className="h-[18px] w-[18px]" /></span>
                 <span className="mt-1 text-sm font-medium text-neutral-800 dark:text-neutral-100">{t.title}</span>
                 <span className="text-[11px] leading-snug text-neutral-500">{t.desc}</span>
               </Link>

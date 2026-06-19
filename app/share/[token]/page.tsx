@@ -55,7 +55,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         )}
 
         <footer className="mt-10 text-center text-xs text-neutral-400">
-          Shared from Architect Loop · anyone with this link can view these renders.
+          Shared from Cerion · anyone with this link can view these renders.
         </footer>
       </div>
     </main>

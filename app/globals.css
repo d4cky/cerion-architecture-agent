@@ -7,12 +7,28 @@
   --surface: #fafafa;
   --panel: #ffffff;
   --border: #e5e5e5;
-  --ink: #171717;
+  --ink: #262d34;
   --muted: #737373;
-  --accent: #2563eb;
+  --accent: #ff5722;
+  --accent-dark: #e64a19;
 }
 
-body { @apply bg-neutral-50 text-neutral-900 antialiased; }
+body { @apply bg-neutral-50 text-neutral-900 antialiased font-sans; }
+
+/* Brand: orange text selection app-wide. */
+::selection { background-color: var(--accent); color: #ffffff; }
+
+/* Brand: accent keyboard-focus ring for interactive elements. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 
 :root.dark { color-scheme: dark; }
 .dark body { @apply bg-neutral-950 text-neutral-100; }
@@ -58,9 +74,26 @@ body { @apply bg-neutral-50 text-neutral-900 antialiased; }
  * light surface in dark mode (matched only when BOTH classes are present, so the
  * bg-black/* overlays and other dark elements are unaffected). The board "Dark
  * portfolio" sheet is excluded so that template stays dark by design.
+ *
+ * Spotlight cards (e.g. the dashboard "Insights" tile) are also
+ * `bg-neutral-900 text-white` but are meant to STAY dark — their muted children
+ * use `text-white/50`, which would vanish on a flipped-to-light surface. Add the
+ * `keep-dark` class to any such card to opt it out of the inversion.
  */
-.dark .bg-neutral-900.text-white:not(.board-sheet) { background-color: #ededed; color: #171717; }
-.dark .bg-neutral-900.text-white:not(.board-sheet):hover { background-color: #d4d4d4; }
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) { background-color: #ededed; color: #171717; }
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark):hover { background-color: #d4d4d4; }
+/*
+ * When a tile inverts (dark→light), its muted `text-white/NN` children and faint
+ * `bg-white/NN` chips would stay white and disappear on the now-light surface.
+ * Invert those too so secondary labels/badges inside the tile stay legible.
+ */
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .text-white\/50,
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .text-white\/60,
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .text-white\/70,
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .text-white\/80 { color: rgba(23, 23, 23, 0.6); }
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .bg-white\/10,
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .bg-white\/20 { background-color: rgba(23, 23, 23, 0.1); }
+.dark .bg-neutral-900.text-white:not(.board-sheet):not(.keep-dark) .bg-white\/20.text-white { color: #171717; }
 /* Selected outlines and chart bars read better light-on-dark. */
 .dark .border-neutral-900 { border-color: #e5e5e5; }
 .dark .bg-neutral-800 { background-color: #d4d4d4; }

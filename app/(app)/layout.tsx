@@ -18,11 +18,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
+      <div className="h-1 w-full bg-cerion-accent" aria-hidden />
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/80 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-900/80">
         <div className="mx-auto flex h-14 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/dashboard" className="flex items-center gap-2 font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-neutral-900 text-sm text-white dark:bg-neutral-100 dark:text-neutral-900">A</span>
-            Architect Loop
+          <Link href="/dashboard" className="flex items-center gap-2 tracking-tight text-cerion-ink dark:text-neutral-100">
+            <img src="/brand/cerion-logo.png" alt="Cerion" className="h-7 w-7" />
+            <span className="font-display text-lg leading-none">Cerion</span>
           </Link>
           <AccountMenu email={user.email ?? "Account"} plan={plan} />
         </div>
