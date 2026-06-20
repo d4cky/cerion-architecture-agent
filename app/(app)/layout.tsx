@@ -22,7 +22,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/80 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-900/80">
         <div className="mx-auto flex h-14 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link href="/dashboard" className="flex items-center gap-2 tracking-tight text-cerion-ink dark:text-neutral-100">
-            <img src="/brand/cerion-logo.png" alt="Cerion" className="h-7 w-7" />
+            <img src="/brand/cerion-logo-light.png" alt="Cerion" className="h-7 w-7 dark:hidden" />
+            <img src="/brand/cerion-logo-dark.png" alt="Cerion" className="hidden h-7 w-7 dark:block" />
             <span className="font-display text-lg leading-none">Cerion</span>
           </Link>
           <AccountMenu email={user.email ?? "Account"} plan={plan} />

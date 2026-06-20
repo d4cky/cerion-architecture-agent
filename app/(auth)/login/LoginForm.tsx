@@ -28,7 +28,8 @@ export function LoginForm() {
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
       <div className="flex items-center gap-3">
-        <img src="/brand/cerion-logo.png" alt="Cerion" className="h-10 w-10" />
+        <img src="/brand/cerion-logo-light.png" alt="Cerion" className="h-10 w-10 dark:hidden" />
+        <img src="/brand/cerion-logo-dark.png" alt="Cerion" className="hidden h-10 w-10 dark:block" />
         <h1 className="font-display text-2xl text-cerion-ink dark:text-neutral-100">Cerion</h1>
       </div>
 
