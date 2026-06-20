@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { LiveCandidate } from "@/hooks/useGenerateLoop";
+import { BrandThinking } from "@/components/ui/BrandThinking";
 
 const SLOT_COUNT = 3;
 
@@ -28,10 +29,10 @@ function queueLabel(c: LiveCandidate): string {
 function SkeletonSlot({ label }: { label?: string }) {
   return (
     <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-dashed border-neutral-200 bg-neutral-100">
-      <div className="h-full w-full animate-pulse bg-gradient-to-br from-neutral-100 via-neutral-200/60 to-neutral-100" />
+      <div className="h-full w-full animate-shimmer bg-gradient-to-r from-neutral-100 via-neutral-200/70 to-neutral-100 bg-[length:200%_100%]" />
       {label && (
-        <span className="absolute inset-x-0 bottom-2 text-center text-[10px] font-medium text-neutral-400">
-          {label}
+        <span className="absolute inset-0 flex items-center justify-center">
+          <BrandThinking phrases={[label]} dots={false} className="text-[11px] text-cerion-ink/70" />
         </span>
       )}
     </div>

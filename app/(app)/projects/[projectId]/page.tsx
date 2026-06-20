@@ -65,6 +65,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [currentId, setCurrentId] = useState<string | undefined>();
   const [sidebarTab, setSidebarTab] = useState<"create" | "history">("create");
   const [approving, setApproving] = useState(false);
+  const [renderingFinal, setRenderingFinal] = useState(false);
+  const [renderFinalError, setRenderFinalError] = useState<string | null>(null);
   const [qcWarnVersionId, setQcWarnVersionId] = useState<string | null>(null);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
   const [projectActionError, setProjectActionError] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
       geometryLock: controls?.geometryLock,
+      referenceImageUrls: controls?.referenceImageUrls,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
@@ -181,21 +184,36 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   }
 
   async function handleRenderFinal() {
-    if (!current || !current.feedback_text) return;
-    const res = await fetch(`/api/versions/${current.id}/enhance`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId }),
-    });
-    if (!res.ok) return;
-    const version = await res.json() as RenderVersion;
-    queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
-      if (!old) return old;
-      return { ...old, versions: [...old.versions.filter((v) => v.id !== version.id), version] };
-    });
-    await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    setCurrentId(version.id);
-    setSidebarTab("history");
+    if (!current || !current.feedback_text || renderingFinal) return;
+    setRenderingFinal(true);
+    setRenderFinalError(null);
+    try {
+      const res = await fetch(`/api/versions/${current.id}/enhance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: string };
+        const reason =
+          typeof body.error === "string" ? body.error : body.detail ?? `request failed (${res.status})`;
+        throw new Error(reason);
+      }
+      const version = (await res.json()) as RenderVersion;
+      // The response is the authoritative inserted row and carries a fresh signedUrl, so
+      // seed the cache with it directly — no refetch needed. Avoiding invalidateQueries
+      // skips a full project GET that would re-sign every existing version's URL.
+      queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
+        if (!old) return old;
+        return { ...old, versions: [...old.versions.filter((v) => v.id !== version.id), version] };
+      });
+      setCurrentId(version.id);
+      setSidebarTab("history");
+    } catch (e) {
+      setRenderFinalError(e instanceof Error ? e.message : "4K render failed");
+    } finally {
+      setRenderingFinal(false);
+    }
   }
 
   function handleRetry() {
@@ -411,13 +429,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               </button>
               <button
                 type="button"
-                disabled={!canRenderFinal || isGenerating}
+                disabled={!canRenderFinal || isGenerating || renderingFinal}
                 onClick={handleRenderFinal}
-                className="min-h-[44px] flex-1 rounded-xl bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
+                className="min-h-[44px] flex-1 rounded-xl bg-cerion-accent px-3 py-2 text-sm font-medium text-white hover:bg-cerion-accent-dark active:scale-[0.98] disabled:opacity-40"
               >
-                Enhance to 4K
+                {renderingFinal ? "Rendering 4K… (up to a few min)" : "Enhance to 4K"}
               </button>
             </div>
+            {renderFinalError && (
+              <p className="mt-2 text-xs text-red-600">4K render failed: {renderFinalError}</p>
+            )}
           </div>
         </section>
 

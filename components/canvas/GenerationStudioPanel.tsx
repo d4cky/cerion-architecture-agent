@@ -14,6 +14,9 @@ import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { runBatch, BatchOverBudget } from "@/lib/board/runner";
 import type { CardStatus } from "@/lib/board/runner";
 import { CandidateGrid } from "./CandidateGrid";
+import { BrandThinking } from "@/components/ui/BrandThinking";
+import { composeInstruction } from "@/lib/engine/composeInstruction";
+import { uploadReferenceImage } from "@/lib/studio/uploadReference";
 
 const PREDEFINED_BRIEF = new Set(BRIEF_CHIP_GROUPS.flatMap((g) => g.options.map((o) => o.toLowerCase())));
 
@@ -68,6 +71,8 @@ export interface StudioGenerateOptions {
   generatorId?: string;
   batchId?: string;
   generatorLabel?: string;
+  /** Reference/style images the model should draw from (sent as image_urls). */
+  referenceImageUrls?: string[];
 }
 
 type GeneratorStatus = "idle" | "running" | "done" | "error";
@@ -82,6 +87,8 @@ interface ImageGenerator {
   seedreamSize: SeedreamImageSize;
   /** Structured brief tags (materials, lighting, camera, custom keywords) composed into the prompt. */
   brief: string[];
+  /** Reference/style images (signed URLs) the model draws from, plus a display name. */
+  referenceImages: { url: string; name: string }[];
   status: GeneratorStatus;
 }
 
@@ -132,15 +139,19 @@ function RunProgress({
   return (
     <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5">
       <div className="flex items-center gap-2 text-xs text-neutral-600">
-        {status === "generating" && (
-          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-blue-500" />
-        )}
-        {pending.length > 0 && (
-          <span>{pending.map((c) => shortModelName(c.modelId)).join(", ")} running…</span>
-        )}
-        {pending.length === 0 && status === "generating" && <span>Waiting for models…</span>}
-        {status !== "generating" && done.length > 0 && (
-          <span className="text-emerald-700">{done.length} result{done.length > 1 ? "s" : ""} ready</span>
+        {status === "generating" ? (
+          <BrandThinking
+            phrases={
+              pending.length > 0
+                ? [`${pending.map((c) => shortModelName(c.modelId)).join(", ")} running`]
+                : ["Waiting for models", "Warming up the engine"]
+            }
+            className="text-sm text-cerion-ink"
+          />
+        ) : (
+          done.length > 0 && (
+            <span className="text-emerald-700">{done.length} result{done.length > 1 ? "s" : ""} ready</span>
+          )
         )}
       </div>
     </div>
@@ -184,6 +195,7 @@ export function GenerationStudioPanel({
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
     brief: [],
+    referenceImages: [],
     status: "idle",
   });
 
@@ -204,6 +216,9 @@ export function GenerationStudioPanel({
   // Custom keyword draft for the brief, keyed by generator id.
   const [keywordDraft, setKeywordDraft] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // Reference-image upload: which generator is uploading, and the last error.
+  const [uploadingRefId, setUploadingRefId] = useState<string | null>(null);
+  const [refError, setRefError] = useState<string | null>(null);
 
   useEffect(() => { setStyles(loadStyles()); }, []);
 
@@ -220,6 +235,29 @@ export function GenerationStudioPanel({
     const next = addBriefKeyword(generator.brief, keywordDraft);
     updateGenerator(generator.id, { brief: next });
     setKeywordDraft("");
+  }
+
+  async function addReferenceImages(generator: ImageGenerator, files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setRefError(null);
+    setUploadingRefId(generator.id);
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map(async (f) => ({ url: await uploadReferenceImage(f), name: f.name })),
+      );
+      // Read fresh state at apply-time so concurrent uploads don't clobber each other.
+      setGenerators((prev) =>
+        prev.map((g) => (g.id === generator.id ? { ...g, referenceImages: [...g.referenceImages, ...uploaded] } : g)),
+      );
+    } catch (e) {
+      setRefError(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setUploadingRefId(null);
+    }
+  }
+
+  function removeReferenceImage(generator: ImageGenerator, url: string) {
+    updateGenerator(generator.id, { referenceImages: generator.referenceImages.filter((r) => r.url !== url) });
   }
 
   function saveCurrentStyle(generator: ImageGenerator) {
@@ -337,6 +375,7 @@ export function GenerationStudioPanel({
         seedreamSize: generator.seedreamSize,
         models: modelIds,
         geometryLock: showGeometryLock ? geometryLock : undefined,
+        referenceImageUrls: generator.referenceImages.map((r) => r.url),
         generatorId: generator.id,
       });
       updateGenerator(generator.id, { status: result === null ? "error" : "done" });
@@ -377,6 +416,7 @@ export function GenerationStudioPanel({
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
             geometryLock: showGeometryLock ? geometryLock : undefined,
+            referenceImageUrls: g.referenceImages.map((r) => r.url),
             generatorId: g.id,
             batchId,
             generatorLabel: g.name,
@@ -508,8 +548,59 @@ export function GenerationStudioPanel({
               </label>
             )}
 
+            {/* Reference styles — images the model draws materials/objects/look from. */}
+            <div className="mt-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-neutral-700">
+                  Reference styles
+                  {generator.referenceImages.length > 0 && (
+                    <span className="text-neutral-400"> · {generator.referenceImages.length} attached</span>
+                  )}
+                </label>
+                <label className={`cursor-pointer rounded-lg border border-neutral-200 px-2.5 py-1 text-[11px] font-medium text-neutral-700 hover:bg-neutral-100 ${isBusy || uploadingRefId === generator.id ? "pointer-events-none opacity-40" : ""}`}>
+                  {uploadingRefId === generator.id ? "Uploading…" : "+ Add images"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={isBusy || uploadingRefId === generator.id}
+                    onChange={(e) => { void addReferenceImages(generator, e.target.files); e.target.value = ""; }}
+                  />
+                </label>
+              </div>
+              {generator.referenceImages.length === 0 ? (
+                <p className="text-[11px] leading-relaxed text-neutral-400">
+                  Attach photos of a chair, material or look — the model uses them as visual references alongside your prompt.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {generator.referenceImages.map((ref) => (
+                    <div key={ref.url} className="group relative h-14 w-14 overflow-hidden rounded-lg border border-neutral-200">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={ref.url} alt={ref.name} title={ref.name} className="h-full w-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removeReferenceImage(generator, ref.url)}
+                        disabled={isBusy}
+                        aria-label={`Remove ${ref.name}`}
+                        className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/60 text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {refError && <p className="mt-1 text-[11px] text-red-600">{refError}</p>}
+            </div>
+
             {(generator.prompt.trim() || generator.brief.length > 0) && (() => {
-              const finalPrompt = composeBrief(generator.prompt, generator.brief);
+              const finalPrompt = composeInstruction(
+                inputKind,
+                composeBrief(generator.prompt, generator.brief),
+                showGeometryLock ? geometryLock : true,
+              );
               return (
                 <div className="mt-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2">
                   <div className="mb-0.5 flex items-center justify-between gap-2">
@@ -525,9 +616,11 @@ export function GenerationStudioPanel({
                       </button>
                     </div>
                   </div>
-                  <p className="break-words text-[11px] leading-relaxed text-neutral-600">{finalPrompt || "—"}</p>
-                  {showGeometryLock && geometryLock && (
-                    <p className="mt-1 text-[10px] text-neutral-400">Geometry lock adds a preserve-layout instruction.</p>
+                  <p className="whitespace-pre-line break-words text-[11px] leading-relaxed text-neutral-600">{finalPrompt || "—"}</p>
+                  {generator.referenceImages.length > 0 && (
+                    <p className="mt-1 text-[10px] text-neutral-400">
+                      + {generator.referenceImages.length} reference image{generator.referenceImages.length > 1 ? "s" : ""} attached
+                    </p>
                   )}
                 </div>
               );

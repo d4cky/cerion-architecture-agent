@@ -7,6 +7,15 @@ import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
+// The 4K upscale runs synchronously inside this handler via fal (unlike generation,
+// which polls fal client-side through the proxy). A clarity upscale can take 1–4 min,
+// so the function must be allowed to run long — without this, Vercel kills it at the
+// platform default (10–15s); fal still finishes and returns, but to a dead function,
+// so the client never receives the new version. Node runtime is required for the
+// Buffer-based image-size read in the upscaler.
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ versionId: string }> },
