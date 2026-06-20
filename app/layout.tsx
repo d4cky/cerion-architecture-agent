@@ -5,7 +5,13 @@ import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: "Cerion",
   description: "Revision/feedback loop for architectural visualization.",
-  icons: { icon: "/brand/cerion-logo.png" },
+  icons: {
+    icon: [
+      { url: "/brand/cerion-logo-light.png", media: "(prefers-color-scheme: light)" },
+      { url: "/brand/cerion-logo-dark.png", media: "(prefers-color-scheme: dark)" },
+    ],
+    apple: "/brand/cerion-logo-light.png",
+  },
 };
 
 // Applied before paint so there's no light→dark flash on load.

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Brush, Pentagon, Undo2, Redo2, Trash2, Eraser,
-  Maximize2, Minimize2,
+  Maximize2, Minimize2, FlipHorizontal2, ZoomIn, ZoomOut, Scan,
 } from "lucide-react";
 import { useHistory } from "@/hooks/useHistory";
-import { createMaskCanvas, growShrink } from "@/lib/editor/mask";
+import { createMaskCanvas, growShrink, invertMask } from "@/lib/editor/mask";
 import { EditorSlider } from "./EditorSlider";
 
 type Tool = "brush" | "erase" | "polygon";
@@ -20,12 +20,18 @@ export function MaskCanvas({
   width,
   height,
   initial,
+  underlay,
+  activeVisible = true,
   onMaskUpdate,
 }: {
   image: HTMLImageElement;
   width: number;
   height: number;
   initial?: ImageData | null;
+  /** Pre-tinted composite of the other visible layers, shown as faint context. */
+  underlay?: HTMLCanvasElement | null;
+  /** When false the active layer is hidden, so its overlay is not drawn. */
+  activeVisible?: boolean;
   onMaskUpdate: (canvas: HTMLCanvasElement | null) => void;
 }) {
   // The persistent full-resolution mask buffer (offscreen).
@@ -45,6 +51,7 @@ export function MaskCanvas({
   const history = useHistory<ImageData>(initial ?? new ImageData(width, height), 25);
   const drawing = useRef(false);
   const lastPt = useRef<{ x: number; y: number } | null>(null);
+  const dragVertex = useRef<number | null>(null); // index of polygon point being moved
 
   const readMask = useCallback(
     () => getCtx().getImageData(0, 0, width, height),
@@ -58,18 +65,23 @@ export function MaskCanvas({
     const ctx = disp.getContext("2d")!;
     ctx.clearRect(0, 0, width, height);
     ctx.drawImage(image, 0, 0, width, height);
-    const overlay = createMaskCanvas(width, height);
-    const octx = overlay.getContext("2d")!;
-    const od = octx.createImageData(width, height);
-    for (let i = 0; i < width * height; i++) {
-      const a = maskData.data[i * 4 + 3];
-      od.data[i * 4] = 56;
-      od.data[i * 4 + 1] = 120;
-      od.data[i * 4 + 2] = 246;
-      od.data[i * 4 + 3] = (a * opacity) / 100;
+    // Other visible layers as faint context underneath the active overlay.
+    if (underlay) ctx.drawImage(underlay, 0, 0);
+    // The active layer's editable overlay (skipped when the layer is hidden).
+    if (activeVisible) {
+      const overlay = createMaskCanvas(width, height);
+      const octx = overlay.getContext("2d")!;
+      const od = octx.createImageData(width, height);
+      for (let i = 0; i < width * height; i++) {
+        const a = maskData.data[i * 4 + 3];
+        od.data[i * 4] = 56;
+        od.data[i * 4 + 1] = 120;
+        od.data[i * 4 + 2] = 246;
+        od.data[i * 4 + 3] = (a * opacity) / 100;
+      }
+      octx.putImageData(od, 0, 0);
+      ctx.drawImage(overlay, 0, 0);
     }
-    octx.putImageData(od, 0, 0);
-    ctx.drawImage(overlay, 0, 0);
     if (poly.length > 0) {
       ctx.strokeStyle = "#3e63dd";
       ctx.fillStyle = "#3e63dd44";
@@ -79,14 +91,20 @@ export function MaskCanvas({
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      poly.forEach((p) => {
+      const canClose = poly.length >= 3;
+      poly.forEach((p, i) => {
+        const r = (i === 0 ? 6 : 5) / zoom;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 4 / zoom, 0, Math.PI * 2);
-        ctx.fillStyle = "#fff";
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        // First vertex turns solid blue once the shape can close, to signal "click to finish".
+        ctx.fillStyle = i === 0 && canClose ? "#3e63dd" : "#fff";
         ctx.fill();
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.strokeStyle = "#3e63dd";
+        ctx.stroke();
       });
     }
-  }, [image, width, height, opacity, poly, zoom]);
+  }, [image, width, height, opacity, poly, zoom, underlay, activeVisible]);
 
   // Restore history snapshot into the mask buffer whenever present changes.
   useEffect(() => {
@@ -100,7 +118,7 @@ export function MaskCanvas({
   useEffect(() => {
     paintDisplay(readMask());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opacity, poly, zoom]);
+  }, [opacity, poly, zoom, underlay, activeVisible]);
 
   const eventToImage = (e: React.PointerEvent): { x: number; y: number } => {
     const rect = dispRef.current!.getBoundingClientRect();
@@ -129,10 +147,24 @@ export function MaskCanvas({
     onMaskUpdate(mask);
   };
 
+  // Index of an existing polygon vertex within grab range of `p` (or -1).
+  const vertexAt = (p: { x: number; y: number }) => {
+    const hit = 10 / zoom; // image-space radius, constant on screen across zoom
+    for (let i = 0; i < poly.length; i++) {
+      if (Math.hypot(poly[i].x - p.x, poly[i].y - p.y) <= hit) return i;
+    }
+    return -1;
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as Element).setPointerCapture(e.pointerId);
     const p = eventToImage(e);
     if (tool === "polygon") {
+      const hit = vertexAt(p);
+      // Clicking the first vertex (with a valid shape) closes + fills the polygon.
+      if (hit === 0 && poly.length >= 3) { closePolygon(); return; }
+      // Clicking any existing vertex grabs it for repositioning.
+      if (hit >= 0) { dragVertex.current = hit; return; }
       setPoly((prev) => [...prev, p]);
       return;
     }
@@ -143,7 +175,13 @@ export function MaskCanvas({
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drawing.current || tool === "polygon") return;
+    if (tool === "polygon") {
+      if (dragVertex.current === null) return;
+      const p = eventToImage(e);
+      setPoly((prev) => prev.map((v, i) => (i === dragVertex.current ? p : v)));
+      return;
+    }
+    if (!drawing.current) return;
     const p = eventToImage(e);
     stamp(lastPt.current, p);
     lastPt.current = p;
@@ -151,6 +189,7 @@ export function MaskCanvas({
   };
 
   const onPointerUp = () => {
+    if (tool === "polygon") { dragVertex.current = null; return; }
     if (!drawing.current) return;
     drawing.current = false;
     lastPt.current = null;
@@ -174,10 +213,17 @@ export function MaskCanvas({
     commit();
   };
 
+  const applyInvert = () => {
+    getCtx().putImageData(invertMask(readMask()), 0, 0);
+    commit();
+  };
+
   const clearAll = () => {
     getCtx().clearRect(0, 0, width, height);
     commit();
   };
+
+  const clampZoom = (z: number) => Math.min(8, Math.max(0.25, z));
 
   const btn = "flex h-8 w-8 items-center justify-center rounded-md transition-colors";
   const active = "bg-blue-600 text-white";
@@ -196,10 +242,18 @@ export function MaskCanvas({
         <button type="button" title="Undo" disabled={!history.canUndo} className={`${btn} ${idle} disabled:opacity-30`} onClick={history.undo}><Undo2 className="h-4 w-4" /></button>
         <button type="button" title="Redo" disabled={!history.canRedo} className={`${btn} ${idle} disabled:opacity-30`} onClick={history.redo}><Redo2 className="h-4 w-4" /></button>
         <div className="mx-1 h-5 w-px bg-neutral-700" />
-        <button type="button" title="Grow" className={`${btn} ${idle}`} onClick={() => applyGrowShrink(4)}><Maximize2 className="h-4 w-4" /></button>
-        <button type="button" title="Shrink" className={`${btn} ${idle}`} onClick={() => applyGrowShrink(-4)}><Minimize2 className="h-4 w-4" /></button>
+        <button type="button" title="Grow selection" className={`${btn} ${idle}`} onClick={() => applyGrowShrink(4)}><Maximize2 className="h-4 w-4" /></button>
+        <button type="button" title="Shrink selection" className={`${btn} ${idle}`} onClick={() => applyGrowShrink(-4)}><Minimize2 className="h-4 w-4" /></button>
+        <button type="button" title="Invert selection" className={`${btn} ${idle}`} onClick={applyInvert}><FlipHorizontal2 className="h-4 w-4" /></button>
         <button type="button" title="Clear" className={`${btn} ${idle}`} onClick={clearAll}><Trash2 className="h-4 w-4" /></button>
-        <span className="ml-auto text-[11px] tabular-nums text-neutral-500">{Math.round(zoom * 100)}%</span>
+
+        {/* Pixel-level zoom controls */}
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" title="Zoom out" className={`${btn} ${idle}`} onClick={() => setZoom((z) => clampZoom(z * 0.8))}><ZoomOut className="h-4 w-4" /></button>
+          <button type="button" title="Actual pixels (1:1)" className={`${btn} ${zoom === 1 ? active : idle}`} onClick={() => setZoom(1)}><Scan className="h-4 w-4" /></button>
+          <button type="button" title="Zoom in" className={`${btn} ${idle}`} onClick={() => setZoom((z) => clampZoom(z * 1.25))}><ZoomIn className="h-4 w-4" /></button>
+          <span className="w-10 text-right text-[11px] tabular-nums text-neutral-500">{Math.round(zoom * 100)}%</span>
+        </div>
       </div>
 
       <div className="relative flex-1 overflow-auto rounded-lg border border-neutral-800 bg-neutral-950">
@@ -213,7 +267,7 @@ export function MaskCanvas({
           onWheel={(e) => {
             if (!e.ctrlKey && !e.metaKey) return;
             e.preventDefault();
-            setZoom((z) => Math.min(8, Math.max(0.25, z - e.deltaY * 0.002)));
+            setZoom((z) => clampZoom(z - e.deltaY * 0.002));
           }}
           className="block max-w-none origin-top-left touch-none"
           style={{ width: width * zoom, height: height * zoom, cursor: tool === "polygon" ? "crosshair" : "crosshair" }}
@@ -224,7 +278,11 @@ export function MaskCanvas({
         <EditorSlider label="Brush size" value={brushSize} min={2} max={400} defaultValue={60} onChange={setBrushSize} />
         <EditorSlider label="Overlay opacity" value={opacity} min={10} max={100} defaultValue={60} onChange={setOpacity} />
       </div>
-      <p className="px-1 text-[10px] text-neutral-600">Ctrl/⌘ + scroll to zoom · invert flips which side the edit applies to</p>
+      <p className="px-1 text-[10px] text-neutral-600">
+        {tool === "polygon"
+          ? "Click to drop points · drag a point to adjust it · click the first point (or Fill) to close the selection"
+          : "Ctrl/⌘ + scroll or the zoom buttons for pixel-level detail · Invert swaps the painted region for its complement"}
+      </p>
     </div>
   );
 }

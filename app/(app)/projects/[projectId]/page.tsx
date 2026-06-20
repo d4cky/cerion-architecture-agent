@@ -252,7 +252,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   return (
     <main className="min-h-screen animate-fade-scale-in bg-neutral-50">
-      <nav className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur">
+      <nav className="sticky top-0 z-30 border-b border-neutral-200/80 bg-white/90 backdrop-blur dark:border-neutral-800/80 dark:bg-[rgba(31,31,31,0.9)]">
         <div className="mx-auto flex max-w-none items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link

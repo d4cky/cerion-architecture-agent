@@ -232,7 +232,7 @@ export default function BoardsPage() {
                   type="button"
                   onClick={() => setBg(o.id)}
                   title={o.label}
-                  className={`h-7 w-7 rounded-full border ${o.cls} ${bg === o.id ? "ring-2 ring-neutral-900 ring-offset-1" : "border-neutral-300"}`}
+                  className={`board-swatch h-7 w-7 rounded-full border ${o.cls} ${bg === o.id ? "ring-2 ring-neutral-900 ring-offset-1" : "border-neutral-300"}`}
                 />
               ))}
             </ConfigGroup>

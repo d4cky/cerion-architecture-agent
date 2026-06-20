@@ -40,10 +40,9 @@ function FitModeButton({
   );
 }
 
-function ComparePromptBlock({ label, text }: { label: string; text: string | null }) {
+function ComparePromptBlock({ text }: { text: string | null }) {
   return (
     <div className="min-h-0">
-      <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.1em] text-white/40">{label}</p>
       <div className="rounded-lg border border-white/10 bg-white/5 p-2.5">
         <p className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-white/80">
           {text ?? "No prompt"}
@@ -57,11 +56,15 @@ function ComparePanel({
   heading,
   version,
   fallback,
+  showPrompt,
+  onTogglePrompt,
   onRenameVersion,
 }: {
   heading: string;
   version: RenderVersion;
   fallback: string;
+  showPrompt: boolean;
+  onTogglePrompt: () => void;
   onRenameVersion: (versionId: string, title: string) => Promise<void>;
 }) {
   return (
@@ -74,10 +77,20 @@ function ComparePanel({
         fallback={fallback}
         onRename={onRenameVersion}
       />
-      <ComparePromptBlock label="Prompt" text={version.feedback_text} />
       {version.signedUrl && (
         <ImageAnalysisPanel current={version} signedUrl={version.signedUrl} theme="dark" />
       )}
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-white/40">Prompt</p>
+        <button
+          type="button"
+          onClick={onTogglePrompt}
+          className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-medium text-white/70 transition-colors hover:bg-white/10"
+        >
+          {showPrompt ? "Hide" : "Show"}
+        </button>
+      </div>
+      {showPrompt && <ComparePromptBlock text={version.feedback_text} />}
     </div>
   );
 }
@@ -128,6 +141,7 @@ export function CompareViewer({
   const isSideBySide = fitMode === "side-by-side";
   const handleClose = useCallback(() => onClose(), [onClose]);
   const [mounted, setMounted] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(true);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -146,7 +160,7 @@ export function CompareViewer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex flex-col bg-black"
+      className="compare-modal fixed inset-0 z-[200] flex flex-col bg-black"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
@@ -211,8 +225,8 @@ export function CompareViewer({
 
           <div className="max-h-[34vh] shrink-0 overflow-y-auto overscroll-contain border-t border-white/10 bg-neutral-950">
             <div className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
-              <ComparePanel heading="Left" version={left} fallback={leftNameFallback} onRenameVersion={onRenameVersion} />
-              <ComparePanel heading="Right" version={right} fallback={rightNameFallback} onRenameVersion={onRenameVersion} />
+              <ComparePanel heading="Left" version={left} fallback={leftNameFallback} showPrompt={showPrompt} onTogglePrompt={() => setShowPrompt((v) => !v)} onRenameVersion={onRenameVersion} />
+              <ComparePanel heading="Right" version={right} fallback={rightNameFallback} showPrompt={showPrompt} onTogglePrompt={() => setShowPrompt((v) => !v)} onRenameVersion={onRenameVersion} />
             </div>
           </div>
         </div>
