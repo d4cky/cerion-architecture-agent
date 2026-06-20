@@ -57,6 +57,13 @@ export const renameVersionSchema = z.object({
   title: z.string().trim().min(1).max(80),
 });
 
+export const enhancePromptSchema = z.object({
+  instruction: z.string().trim().min(1).max(2000),
+  inputKind: inputKindSchema.default("photoreal_edit"),
+  geometryLock: z.boolean().default(true),
+  brief: z.array(z.string().max(120)).max(40).optional(),
+});
+
 export const uploadSignSchema = z.object({
   filename: z.string().trim().min(1).max(180).default("upload.png"),
   contentType: z.string().trim().min(1),

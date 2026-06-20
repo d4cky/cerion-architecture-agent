@@ -219,6 +219,9 @@ export function GenerationStudioPanel({
   // Reference-image upload: which generator is uploading, and the last error.
   const [uploadingRefId, setUploadingRefId] = useState<string | null>(null);
   const [refError, setRefError] = useState<string | null>(null);
+  // Prompt enhancement: which generator is enhancing, and a short result note.
+  const [enhancingId, setEnhancingId] = useState<string | null>(null);
+  const [enhanceNote, setEnhanceNote] = useState<string | null>(null);
 
   useEffect(() => { setStyles(loadStyles()); }, []);
 
@@ -258,6 +261,35 @@ export function GenerationStudioPanel({
 
   function removeReferenceImage(generator: ImageGenerator, url: string) {
     updateGenerator(generator.id, { referenceImages: generator.referenceImages.filter((r) => r.url !== url) });
+  }
+
+  async function enhancePrompt(generator: ImageGenerator) {
+    if (!generator.prompt.trim() || enhancingId) return;
+    setEnhancingId(generator.id);
+    setEnhanceNote(null);
+    try {
+      const res = await fetch("/api/prompt/enhance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction: generator.prompt,
+          inputKind,
+          geometryLock: showGeometryLock ? geometryLock : false,
+          brief: generator.brief,
+        }),
+      });
+      if (!res.ok) {
+        setEnhanceNote(res.status === 429 ? "Rate limited — try again shortly." : "Couldn't enhance — try again.");
+        return;
+      }
+      const data = (await res.json()) as { enhanced: string; source: "llm" | "fallback" };
+      updateGenerator(generator.id, { prompt: data.enhanced });
+      setEnhanceNote(data.source === "fallback" ? "Enhanced offline (Gemini unavailable)" : "Prompt enhanced ✓");
+    } catch {
+      setEnhanceNote("Couldn't enhance — try again.");
+    } finally {
+      setEnhancingId(null);
+    }
   }
 
   function saveCurrentStyle(generator: ImageGenerator) {
@@ -475,14 +507,26 @@ export function GenerationStudioPanel({
               className="w-full resize-y rounded-xl border border-neutral-200 bg-white px-3 py-2.5 text-sm leading-relaxed text-neutral-900 outline-none placeholder:text-neutral-400 focus:border-neutral-400 focus:ring-2 focus:ring-neutral-900/5 disabled:opacity-50"
             />
 
-            <button
-              type="button"
-              onClick={() => setBriefOpen((v) => !v)}
-              className="mt-1.5 text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
-            >
-              {briefOpen ? "Hide" : "Add"} brief details (material, light, camera…)
-              {generator.brief.length > 0 && <span className="text-neutral-900"> · {generator.brief.length} selected</span>}
-            </button>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button
+                type="button"
+                onClick={() => void enhancePrompt(generator)}
+                disabled={isBusy || enhancingId === generator.id || !generator.prompt.trim()}
+                title="Rewrite your prompt into a richer, model-ready version"
+                className="inline-flex items-center gap-1 rounded-lg border border-cerion-accent/40 px-2.5 py-1 text-[11px] font-medium text-cerion-accent transition-colors hover:bg-cerion-accent/10 disabled:opacity-40"
+              >
+                {enhancingId === generator.id ? "Enhancing…" : "✨ Enhance prompt"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBriefOpen((v) => !v)}
+                className="text-[11px] font-medium text-neutral-500 underline-offset-2 hover:text-neutral-800 hover:underline"
+              >
+                {briefOpen ? "Hide" : "Add"} brief details (material, light, camera…)
+                {generator.brief.length > 0 && <span className="text-neutral-900"> · {generator.brief.length} selected</span>}
+              </button>
+              {enhanceNote && <span className="text-[11px] text-neutral-400">{enhanceNote}</span>}
+            </div>
             {briefOpen && (
               <div className="mt-2 space-y-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-2.5">
                 {BRIEF_CHIP_GROUPS.map((group) => (

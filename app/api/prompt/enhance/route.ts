@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from "next/server";
+import { GoogleGenAI, createPartFromText } from "@google/genai";
+import { createClient } from "@/lib/supabase/server";
+import { checkRateLimit } from "@/lib/ratelimit";
+import { enhancePromptSchema } from "@/lib/validation";
+import { GEMINI_TEXT_MODEL, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
+import { retrieveKnowledge } from "@/lib/prompt/knowledgeBase";
+import { buildEnhancePrompt, parseEnhancedPrompt, fallbackEnhance, type EnhanceInput } from "@/lib/prompt/enhance";
+
+export const runtime = "nodejs";
+
+/**
+ * Rewrites a terse render instruction into a richer, model-ready prompt using Gemini +
+ * a curated architectural knowledge base. Resilient by design: if Gemini is unavailable
+ * or rate-limited (free AI-Studio tier), it returns a deterministic KB-based fallback so
+ * the feature never hard-fails.
+ */
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  if (!checkRateLimit(user.id)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+
+  const parsed = enhancePromptSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  const { instruction, inputKind, geometryLock, brief } = parsed.data;
+
+  const kb = retrieveKnowledge(instruction, { inputKind });
+  const input: EnhanceInput = { instruction, inputKind, geometryLock, brief };
+  const knowledge = kb.map((k) => k.term);
+
+  const clientOptions = geminiClientOptions(resolveGeminiAuth());
+  if (!clientOptions) {
+    return NextResponse.json({
+      enhanced: fallbackEnhance(input, kb),
+      source: "fallback",
+      reason: "gemini_unavailable",
+      knowledge,
+    });
+  }
+
+  try {
+    const ai = new GoogleGenAI(clientOptions);
+    const response = await ai.models.generateContent({
+      model: GEMINI_TEXT_MODEL,
+      contents: [{ role: "user", parts: [createPartFromText(buildEnhancePrompt(input, kb))] }],
+      config: { temperature: 0.7 },
+    });
+    const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    const enhanced = parseEnhancedPrompt(raw, instruction);
+    return NextResponse.json({ enhanced, source: "llm", knowledge });
+  } catch (e) {
+    // Free-tier rate limits / transient Gemini errors → graceful offline enhancement.
+    console.error("[prompt/enhance] gemini failed, using fallback:", e instanceof Error ? e.message : e);
+    return NextResponse.json({
+      enhanced: fallbackEnhance(input, kb),
+      source: "fallback",
+      reason: "gemini_error",
+      knowledge,
+    });
+  }
+}

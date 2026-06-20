@@ -5,7 +5,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function stubFetch(jsons: Array<Record<string, unknown>>) {
   let i = 0;
-  const mock = vi.fn(async () => ({ json: async () => jsons[Math.min(i++, jsons.length - 1)] }));
+  const mock = vi.fn(async (_url: string) => ({ json: async () => jsons[Math.min(i++, jsons.length - 1)] }));
   vi.stubGlobal("fetch", mock);
   return mock;
 }
