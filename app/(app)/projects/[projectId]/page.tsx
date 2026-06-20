@@ -30,6 +30,16 @@ function isBaseVersion(version: RenderVersion) {
   return version.parent_id === null && version.feedback_text === null;
 }
 
+// 4K enhance polling cadence: a clarity upscale lands in ~1–4 min, so poll every 3s
+// for up to ~6 min before giving up. Each poll is a short request — nothing blocks.
+const FINAL_POLL_MS = 3000;
+const FINAL_MAX_POLLS = 120;
+
+async function errorReason(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: string };
+  return typeof body.error === "string" ? body.error : body.detail ?? `request failed (${res.status})`;
+}
+
 function effectiveInputKind(projectKind: InputType, current?: RenderVersion): InputType {
   if (current && !isBaseVersion(current) && current.signedUrl) return "photoreal_edit";
   return projectKind;
@@ -185,29 +195,45 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   async function handleRenderFinal() {
     if (!current || !current.feedback_text || renderingFinal) return;
+    const sourceId = current.id;
     setRenderingFinal(true);
     setRenderFinalError(null);
     try {
-      const res = await fetch(`/api/versions/${current.id}/enhance`, {
+      // 1. Submit the upscale to fal's queue (returns fast, doesn't hold a function open).
+      const submitRes = await fetch(`/api/versions/${sourceId}/enhance`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId }),
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: string };
-        const reason =
-          typeof body.error === "string" ? body.error : body.detail ?? `request failed (${res.status})`;
-        throw new Error(reason);
+      if (!submitRes.ok) throw new Error(await errorReason(submitRes));
+      const { requestId, modelId } = (await submitRes.json()) as { requestId: string; modelId: string };
+
+      // 2. Poll the result route until the render lands. Each poll is a short request, so
+      //    nothing blocks on a long-running serverless function regardless of plan limits.
+      let version: RenderVersion | null = null;
+      for (let i = 0; i < FINAL_MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, FINAL_POLL_MS));
+        const pollRes = await fetch(`/api/versions/${sourceId}/enhance/result`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, requestId, modelId }),
+        });
+        if (!pollRes.ok) throw new Error(await errorReason(pollRes));
+        const data = (await pollRes.json()) as { state: "pending" | "done" | "error"; error?: string } & Partial<RenderVersion>;
+        if (data.state === "done") { version = data as RenderVersion; break; }
+        if (data.state === "error") throw new Error(data.error ?? "4K render failed");
+        // state === "pending" → keep polling
       }
-      const version = (await res.json()) as RenderVersion;
-      // The response is the authoritative inserted row and carries a fresh signedUrl, so
-      // seed the cache with it directly — no refetch needed. Avoiding invalidateQueries
-      // skips a full project GET that would re-sign every existing version's URL.
+      if (!version) throw new Error("Timed out waiting for the 4K render");
+
+      // The result is the authoritative inserted row with a fresh signedUrl — seed the
+      // cache directly so it paints immediately, no full project refetch needed.
+      const ready = version;
       queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
         if (!old) return old;
-        return { ...old, versions: [...old.versions.filter((v) => v.id !== version.id), version] };
+        return { ...old, versions: [...old.versions.filter((v) => v.id !== ready.id), ready] };
       });
-      setCurrentId(version.id);
+      setCurrentId(ready.id);
       setSidebarTab("history");
     } catch (e) {
       setRenderFinalError(e instanceof Error ? e.message : "4K render failed");

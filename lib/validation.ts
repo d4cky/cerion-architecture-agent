@@ -44,6 +44,12 @@ export const enhanceVersionSchema = z.object({
   projectId: z.string().uuid(),
 });
 
+export const enhanceResultSchema = z.object({
+  projectId: z.string().uuid(),
+  requestId: z.string().min(1).max(200),
+  modelId: z.string().min(1).max(200),
+});
+
 export const renameVersionSchema = z.object({
   title: z.string().trim().min(1).max(80),
 });
