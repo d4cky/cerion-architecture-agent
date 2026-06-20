@@ -5,6 +5,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
 import ChangePassword from "@/components/account/ChangePassword";
 import MfaSettings from "@/components/account/MfaSettings";
+import UsageSparkline from "@/components/account/UsageSparkline";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
 import { shortModelName } from "@/lib/ui/modelLabel";
 
@@ -46,7 +47,6 @@ export default async function AccountPage() {
     .select("model_used, cost_usd, created_at, resolution");
   const usage = aggregateUsage((usageRows ?? []) as UsageRow[]);
   const usd = (n: number) => `$${n.toFixed(2)}`;
-  const peakDailyRenders = Math.max(1, ...usage.daily.map((d) => d.renders));
   const dailyCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
 
   return (
@@ -108,19 +108,10 @@ export default async function AccountPage() {
           <UsageStat label="Spend (30d)" value={usd(usage.last30CostUsd)} />
         </div>
 
-        {/* 30-day render sparkline */}
+        {/* 30-day render sparkline with floating tooltip */}
         <div className="mt-5">
           <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Last 30 days</p>
-          <div className="flex h-16 items-end gap-[3px]">
-            {usage.daily.map((d) => (
-              <div
-                key={d.date}
-                title={`${d.date}: ${d.renders} render${d.renders === 1 ? "" : "s"} · ${usd(d.costUsd)}`}
-                className="flex-1 rounded-sm bg-cerion-accent/80 transition-colors hover:bg-cerion-accent"
-                style={{ height: `${Math.max(4, (d.renders / peakDailyRenders) * 100)}%` }}
-              />
-            ))}
-          </div>
+          <UsageSparkline daily={usage.daily} />
         </div>
 
         {/* Per-model breakdown */}
