@@ -12,10 +12,10 @@ const STEP = 0.25;
 
 function statusStyle(status: RenderVersion["status"]): string {
   switch (status) {
-    case "approved":  return "bg-emerald-100 text-emerald-700";
-    case "failed":    return "bg-red-100 text-red-700";
-    case "generating":return "bg-blue-100 text-blue-700";
-    default:          return "bg-neutral-100 text-neutral-600";
+    case "approved":  return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300";
+    case "failed":    return "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300";
+    case "generating":return "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300";
+    default:          return "bg-neutral-100 text-neutral-600 dark:bg-[#2a2a2a] dark:text-neutral-300";
   }
 }
 
@@ -282,26 +282,26 @@ export function RenderViewport({
             {current.status}
           </span>
           {current.source === "compare" && (
-            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-blue-100 text-blue-700" : "bg-neutral-100 text-neutral-500"}`}>
+            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" : "bg-neutral-100 text-neutral-500 dark:bg-[#2a2a2a] dark:text-neutral-300"}`}>
               ⇄ compare{current.is_winner ? " · winner" : ""}
             </span>
           )}
           {current.source === "board" && (
-            <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700">⊞ board</span>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700 dark:bg-[#2a2a2a] dark:text-neutral-200">⊞ board</span>
           )}
           {current.source === "final" && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">final</span>
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-300">final</span>
           )}
           {displayModel && (
-            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">{displayModel}</span>
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600 dark:bg-[#2a2a2a] dark:text-neutral-300">{displayModel}</span>
           )}
-          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600">
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600 dark:bg-[#2a2a2a] dark:text-neutral-300">
             {resolutionLabel(current.resolution)}
           </span>
           {typeof score === "number" && (
             <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">
               QC
-              <span className={score >= 0.75 ? "text-emerald-600" : score > 0 ? "text-amber-600" : "text-neutral-400"}>
+              <span className={score >= 0.75 ? "text-emerald-600 dark:text-emerald-400" : score > 0 ? "text-amber-600 dark:text-amber-400" : "text-neutral-400"}>
                 {score.toFixed(2)}
               </span>
             </span>

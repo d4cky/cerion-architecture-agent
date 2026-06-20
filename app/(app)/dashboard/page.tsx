@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -12,7 +13,7 @@ import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSo
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
-import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, type LucideIcon } from "lucide-react";
+import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, type LucideIcon } from "lucide-react";
 
 const RENDERS_BUCKET = "renders";
 
@@ -276,7 +277,7 @@ export default function DashboardPage() {
       )}
 
       {showForm && tab === "active" && (
-        <NewProjectForm
+        <NewProjectModal
           onCancel={() => setShowForm(false)}
           onCreated={(id) => {
             queryClient.invalidateQueries({ queryKey: ["projects"] });
@@ -299,7 +300,7 @@ export default function DashboardPage() {
         </p>
       )}
 
-      {projects && projects.length === 0 && !showForm && tab === "active" && (
+      {projects && projects.length === 0 && tab === "active" && (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
           <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-neutral-400">
             <FolderPlus className="h-7 w-7" />
@@ -473,11 +474,59 @@ function uploadErrorMessage(err: unknown, step: string, hadFile: boolean): strin
   return "Something went wrong — give it another try.";
 }
 
+function NewProjectModal({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: string) => void }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onCancel]);
+
+  if (!mounted) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900/50 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="New project"
+      onClick={onCancel}
+    >
+      <div
+        className="relative flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xl animate-fade-scale-in dark:border-neutral-800 dark:bg-neutral-900"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Close"
+          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <div className="overflow-y-auto p-5 sm:p-6">
+          <NewProjectForm onCancel={onCancel} onCreated={onCreated} />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: (id: string) => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [inputKind, setInputKind] = useState<InputType>("photoreal_edit");
   const [step, setStep] = useState<"form" | "uploading" | "creating">("form");
+  const [fileName, setFileName] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [failedStep, setFailedStep] = useState<"sign" | "upload" | "create">("sign");
 
@@ -541,8 +590,8 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
   const needsImage = workflowNeedsImage(inputKind);
 
   return (
-    <div className="mb-8 animate-fade-scale-in rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
-      <h2 className="text-sm font-semibold">New project</h2>
+    <div>
+      <h2 className="text-base font-semibold">New project</h2>
       <p className="mt-0.5 mb-4 text-xs text-neutral-500">Pick a workflow, or just upload an image and we&apos;ll set it for you.</p>
 
       <div className="flex flex-col gap-4">
@@ -575,7 +624,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         </div>
 
         {needsImage && (
-          <label className="flex min-h-[44px] cursor-pointer flex-col justify-center gap-1">
+          <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-neutral-500">
               {inputKind === "lineart_render" ? "Sketch / line drawing" : "Source image"}
             </span>
@@ -584,16 +633,46 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
               type="file"
               accept="image/*"
               disabled={busy}
+              className="sr-only"
               onChange={(e) => {
+                const file = e.target.files?.[0];
+                setFileName(file?.name ?? null);
                 // Auto-pick a workflow from the upload only while on the default — never override
                 // an explicit Render-a-sketch choice.
-                if (inputKind === "text_to_image" && e.target.files?.length) {
+                if (inputKind === "text_to_image" && file) {
                   setInputKind(deriveInputKind({ hasImage: true }));
                 }
               }}
-              className="text-sm"
             />
-          </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-sm font-medium text-neutral-800 transition-colors hover:border-neutral-400 hover:bg-neutral-50 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700"
+              >
+                <Upload className="h-4 w-4" />
+                {fileName ? "Change file" : "Choose file"}
+              </button>
+              <span className="min-w-0 flex-1 truncate text-sm text-neutral-500" title={fileName ?? undefined}>
+                {fileName ?? "No file chosen"}
+              </span>
+              {fileName && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label="Remove file"
+                  onClick={() => {
+                    if (fileRef.current) fileRef.current.value = "";
+                    setFileName(null);
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 disabled:opacity-40 dark:hover:bg-neutral-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
         <input
