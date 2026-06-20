@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFalAssetUrl } from "@/lib/fal/assetHost";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
@@ -23,7 +24,9 @@ export const recordVersionSchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
   modelUsed: z.string(),
   qcScore: z.number().min(0).max(1),
-  falImageUrl: z.string().url(),
+  // Host-restricted to fal domains: the server fetches this URL to persist the image,
+  // so an unrestricted URL would be an SSRF vector.
+  falImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be a fal asset URL" }),
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),

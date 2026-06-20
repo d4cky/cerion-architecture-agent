@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { recordVersionSchema } from "@/lib/validation";
 import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
+import { estimateLoopCost } from "@/lib/engine/adapters";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
@@ -31,6 +32,13 @@ export async function POST(req: NextRequest) {
   const service = createServiceClient();
   const path = renderPath(user.id, b.projectId, versionId);
 
+  // Derive cost server-side from the model + resolution rather than trusting the
+  // client-reported value — otherwise a client could report $0 and bypass the daily
+  // spend cap (which sums cost_usd). Falls back to the reported value only if the
+  // model is unknown to the estimator.
+  const estimated = estimateLoopCost({ modelIds: [b.modelUsed], resolution: b.resolution });
+  const costUsd = estimated > 0 ? estimated : b.costUsd;
+
   try {
     await persistFromUrl(service, path, b.falImageUrl); // ephemeral fal url -> permanent storage
   } catch (e) {
@@ -49,7 +57,7 @@ export async function POST(req: NextRequest) {
       qc_score: b.qcScore,
       status: "ready",
       resolution: b.resolution,
-      cost_usd: b.costUsd,
+      cost_usd: costUsd,
       aspect_ratio: b.aspectRatio ?? null,
       seedream_size: b.seedreamSize ?? null,
       batch_id: b.batchId ?? null,
@@ -67,7 +75,7 @@ export async function POST(req: NextRequest) {
     projectId: b.projectId,
     versionId,
     type: "generate_done",
-    payload: { model: b.modelUsed, score: b.qcScore, cost: b.costUsd, passedThreshold: b.passedThreshold },
+    payload: { model: b.modelUsed, score: b.qcScore, cost: costUsd, passedThreshold: b.passedThreshold },
   });
 
   const signedUrl = await signDownload(service, path);

@@ -3,12 +3,25 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
+import ChangePassword from "@/components/account/ChangePassword";
+import MfaSettings from "@/components/account/MfaSettings";
+import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
+import { shortModelName } from "@/lib/ui/modelLabel";
 
 export const dynamic = "force-dynamic";
 
 function fmtDate(iso?: string) {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
+}
+
+function UsageStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-950/40">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">{label}</p>
+      <p className="mt-1 text-lg font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{value}</p>
+    </div>
+  );
 }
 
 const PLANS: Record<string, { label: string; blurb: string }> = {
@@ -26,6 +39,15 @@ export default async function AccountPage() {
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
   const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
   const plan = PLANS[planKey] ?? PLANS.studio;
+
+  // Account usage metering (RLS scopes render_versions to this user's projects).
+  const { data: usageRows } = await supabase
+    .from("render_versions")
+    .select("model_used, cost_usd, created_at, resolution");
+  const usage = aggregateUsage((usageRows ?? []) as UsageRow[]);
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  const peakDailyRenders = Math.max(1, ...usage.daily.map((d) => d.renders));
+  const dailyCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
@@ -69,6 +91,75 @@ export default async function AccountPage() {
           <button type="button" disabled title="Billing coming soon" className="shrink-0 cursor-not-allowed rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-400 dark:border-neutral-700">
             Manage plan
           </button>
+        </div>
+      </section>
+
+      {/* Usage */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Usage</h2>
+          <span className="text-[11px] text-neutral-400">Daily cap {usd(dailyCap)}</span>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <UsageStat label="Renders (total)" value={usage.totalRenders.toLocaleString()} />
+          <UsageStat label="Spend (total)" value={usd(usage.totalCostUsd)} />
+          <UsageStat label="Renders (30d)" value={usage.last30Renders.toLocaleString()} />
+          <UsageStat label="Spend (30d)" value={usd(usage.last30CostUsd)} />
+        </div>
+
+        {/* 30-day render sparkline */}
+        <div className="mt-5">
+          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Last 30 days</p>
+          <div className="flex h-16 items-end gap-[3px]">
+            {usage.daily.map((d) => (
+              <div
+                key={d.date}
+                title={`${d.date}: ${d.renders} render${d.renders === 1 ? "" : "s"} · ${usd(d.costUsd)}`}
+                className="flex-1 rounded-sm bg-cerion-accent/80 transition-colors hover:bg-cerion-accent"
+                style={{ height: `${Math.max(4, (d.renders / peakDailyRenders) * 100)}%` }}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Per-model breakdown */}
+        {usage.models.length > 0 && (
+          <div className="mt-5">
+            <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">By model</p>
+            <ul className="divide-y divide-neutral-100 text-sm dark:divide-neutral-800">
+              {usage.models.map((m) => (
+                <li key={m.model} className="flex items-center justify-between py-2">
+                  <span className="font-medium text-neutral-700 dark:text-neutral-200">{shortModelName(m.model)}</span>
+                  <span className="text-neutral-500">
+                    {m.renders.toLocaleString()} render{m.renders === 1 ? "" : "s"} · {usd(m.costUsd)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[11px] text-neutral-400">
+              {usage.finalRenders.toLocaleString()} final (4K) · {usage.draftRenders.toLocaleString()} draft
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Security */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Security</h2>
+
+        <div className="mt-4">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Password</h3>
+          <p className="mt-1 text-sm text-neutral-500">Set or change the password used to sign in.</p>
+          <ChangePassword />
+        </div>
+
+        <div className="mt-6 border-t border-neutral-100 pt-5 dark:border-neutral-800">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-400">Two-factor authentication</h3>
+          <p className="mt-1 text-sm text-neutral-500">
+            Require a time-based code from an authenticator app when signing in.
+          </p>
+          <MfaSettings />
         </div>
       </section>
 
