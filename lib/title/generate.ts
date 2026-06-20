@@ -33,7 +33,8 @@ export async function generateTitleFromInstruction(instruction: string): Promise
   const response = await ai.models.generateContent({
     model: GEMINI_TEXT_MODEL,
     contents: [{ role: "user", parts: [createPartFromText(buildTitlePrompt(instruction))] }],
-    config: { temperature: 0.4 },
+    // A title is 2–5 words; cap output tokens to avoid paying for a long generation.
+    config: { temperature: 0.4, maxOutputTokens: 24 },
   });
   const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   return parseGeneratedTitle(raw);

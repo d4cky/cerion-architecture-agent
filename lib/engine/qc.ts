@@ -80,16 +80,69 @@ export function safeParseVerdict(raw: string): { score: number; reasons: string[
   }
 }
 
+// Longest-edge cap for QC images. Gemini vision cost scales with image dimensions, and
+// QC scoring doesn't need full resolution — downscaling here cuts vision tokens sharply.
+const QC_MAX_DIM = 768;
+
+/**
+ * Client-side downscale to a small JPEG base64 (no data: prefix). Returns null when the
+ * DOM/canvas isn't available or anything fails, so the caller falls back to sending the
+ * URL for the server to fetch at full size.
+ */
+async function downscaleToBase64(url: string, maxDim = QC_MAX_DIM): Promise<string | null> {
+  if (typeof document === "undefined" || typeof createImageBitmap === "undefined") return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const bmp = await createImageBitmap(await res.blob());
+    const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const b64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    return b64 || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function gradeOutput(
   outputUrl: string,
   instruction: string,
   sourceImageUrl?: string,
   inputType: InputType = "photoreal_edit",
 ): Promise<QcVerdict> {
+  // Downscale both images client-side in parallel; fall back to URLs on any failure.
+  const [outB64, srcB64] = await Promise.all([
+    downscaleToBase64(outputUrl),
+    sourceImageUrl ? downscaleToBase64(sourceImageUrl) : Promise.resolve(null),
+  ]);
+
+  const body: Record<string, unknown> = { instruction, inputType };
+  if (outB64) {
+    body.imageB64 = outB64;
+    body.imageMime = "image/jpeg";
+  } else {
+    body.imageUrl = outputUrl;
+  }
+  if (sourceImageUrl) {
+    if (srcB64) {
+      body.sourceB64 = srcB64;
+      body.sourceMime = "image/jpeg";
+    } else {
+      body.sourceImageUrl = sourceImageUrl;
+    }
+  }
+
   const res = await fetch("/api/qc", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ imageUrl: outputUrl, sourceImageUrl, instruction, inputType }),
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {

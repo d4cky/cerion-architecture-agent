@@ -7,12 +7,20 @@ import { parseDimensions, computeQcScore } from "@/lib/engine/qc";
 import type { QcDimensions } from "@/lib/engine/types";
 import { inputKindSchema } from "@/lib/validation";
 
-const bodySchema = z.object({
-  imageUrl: z.string().url(),
-  sourceImageUrl: z.string().url().optional(), // source for consistency scoring; absent on text-to-image
-  instruction: z.string().min(1),
-  inputType: inputKindSchema.default("photoreal_edit"),
-});
+const bodySchema = z
+  .object({
+    // Output image: either a URL the server fetches, or pre-downscaled base64 from the
+    // client (preferred — far fewer Gemini vision tokens and no server image fetch).
+    imageUrl: z.string().url().optional(),
+    imageB64: z.string().min(1).optional(),
+    imageMime: z.enum(["image/png", "image/jpeg"]).optional(),
+    sourceImageUrl: z.string().url().optional(), // source for consistency scoring; absent on text-to-image
+    sourceB64: z.string().min(1).optional(),
+    sourceMime: z.enum(["image/png", "image/jpeg"]).optional(),
+    instruction: z.string().min(1),
+    inputType: inputKindSchema.default("photoreal_edit"),
+  })
+  .refine((d) => !!(d.imageUrl || d.imageB64), { message: "image required" });
 
 // Prompt when we have both before+after images.
 const EDIT_PROMPT =
@@ -64,9 +72,12 @@ export async function POST(req: NextRequest) {
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
-  const { imageUrl, sourceImageUrl, instruction, inputType } = parsed.data;
+  const { imageUrl, imageB64, imageMime, sourceImageUrl, sourceB64, sourceMime, instruction, inputType } = parsed.data;
 
-  const key = cacheKey(sourceImageUrl, imageUrl, instruction);
+  // Identify the image for caching whether it arrived as a URL or inline base64.
+  const outId = imageUrl ?? createHash("sha256").update(imageB64 ?? "").digest("hex");
+  const srcId = sourceImageUrl ?? (sourceB64 ? createHash("sha256").update(sourceB64).digest("hex") : undefined);
+  const key = cacheKey(srcId, outId, instruction);
   const hit = qcCache.get(key);
   if (hit) return NextResponse.json(hit);
 
@@ -90,16 +101,27 @@ export async function POST(req: NextRequest) {
   if (!apiKey && !accessToken && !(useEnterprise && project && location))
     return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
 
-  // Fetch output image (always required).
-  const imgRes = await fetch(imageUrl);
-  if (!imgRes.ok) return NextResponse.json({ error: "image_fetch_failed" }, { status: 502 });
-  const imgBytes = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
-  const mimeType = (imgRes.headers.get("content-type") ?? "image/png") as "image/png" | "image/jpeg";
+  // Output image (always required): use client-provided base64 if present (already
+  // downscaled), otherwise fetch the URL server-side.
+  let imgBytes: string;
+  let mimeType: "image/png" | "image/jpeg";
+  if (imageB64) {
+    imgBytes = imageB64;
+    mimeType = imageMime ?? "image/jpeg";
+  } else {
+    const imgRes = await fetch(imageUrl!);
+    if (!imgRes.ok) return NextResponse.json({ error: "image_fetch_failed" }, { status: 502 });
+    imgBytes = Buffer.from(await imgRes.arrayBuffer()).toString("base64");
+    mimeType = (imgRes.headers.get("content-type") ?? "image/png") as "image/png" | "image/jpeg";
+  }
 
-  // Fetch source image if provided.
+  // Source image if provided (same base64-or-fetch resolution).
   let srcBytes: string | undefined;
   let srcMime: "image/png" | "image/jpeg" = "image/png";
-  if (sourceImageUrl) {
+  if (sourceB64) {
+    srcBytes = sourceB64;
+    srcMime = sourceMime ?? "image/jpeg";
+  } else if (sourceImageUrl) {
     const srcRes = await fetch(sourceImageUrl);
     if (srcRes.ok) {
       srcBytes = Buffer.from(await srcRes.arrayBuffer()).toString("base64");
@@ -128,7 +150,8 @@ export async function POST(req: NextRequest) {
     return ai.models.generateContent({
       model: "gemini-3.1-flash-lite",
       contents: requestContents as never,
-      config: { temperature: 0 }, // temperature 0 for reproducible scores
+      // temperature 0 for reproducible scores; cap output — QC returns one short JSON line.
+      config: { temperature: 0, maxOutputTokens: 256 },
     });
   }
 

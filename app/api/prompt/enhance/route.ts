@@ -47,7 +47,8 @@ export async function POST(req: NextRequest) {
     const response = await ai.models.generateContent({
       model: GEMINI_TEXT_MODEL,
       contents: [{ role: "user", parts: [createPartFromText(buildEnhancePrompt(input, kb))] }],
-      config: { temperature: 0.7 },
+      // Enhanced prompt is capped at ~120 words; bound output tokens accordingly.
+      config: { temperature: 0.7, maxOutputTokens: 400 },
     });
     const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
     const enhanced = parseEnhancedPrompt(raw, instruction);

@@ -6,7 +6,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
-import { ImageEditorModal } from "@/components/editor/ImageEditorModal";
+import dynamic from "next/dynamic";
+
+// Heavy (canvas mask/curve/render). Only mounts when the editor is opened, so keep it
+// out of the initial project-page bundle.
+const ImageEditorModal = dynamic(
+  () => import("@/components/editor/ImageEditorModal").then((m) => m.ImageEditorModal),
+  { ssr: false },
+);
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
