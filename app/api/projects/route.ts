@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = createProjectSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { title, inputKind, sourcePath } = parsed.data;
 
   // text_to_image projects have no source image — sourcePath is null.
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
   query = trash ? query.not("deleted_at", "is", null) : query.is("deleted_at", null);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   const projects = data ?? [];
   const ids = projects.map((p) => p.id);

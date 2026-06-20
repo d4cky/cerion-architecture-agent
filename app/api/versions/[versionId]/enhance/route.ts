@@ -24,7 +24,7 @@ export async function POST(
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = enhanceVersionSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { projectId } = parsed.data;
 
   const { data: project } = await supabase

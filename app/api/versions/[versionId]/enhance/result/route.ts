@@ -25,7 +25,7 @@ export async function POST(
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = enhanceResultSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { projectId, requestId, modelId } = parsed.data;
 
   const { data: project } = await supabase
@@ -105,7 +105,7 @@ export async function POST(
     })
     .select()
     .single();
-  if (error) return NextResponse.json({ state: "error", error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ state: "error", error: "server_error" }, { status: 500 });
 
   await logEvent(supabase, {
     userId: user.id,

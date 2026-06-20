@@ -26,7 +26,7 @@ export async function GET() {
     .is("revoked_at", null)
     .order("created_at", { ascending: false });
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   type Row = { project_id: string; token: string; created_at: string; label: string | null; expires_at: string | null; allow_download: boolean };
   // One active link per project; first wins (newest, via order above).

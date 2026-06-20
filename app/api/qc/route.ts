@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { imageUrl, imageB64, imageMime, sourceImageUrl, sourceB64, sourceMime, instruction, inputType } = parsed.data;
 
   // Identify the image for caching whether it arrived as a URL or inline base64.

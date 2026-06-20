@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: state.user } }) } }),
 }));
-vi.mock("@/lib/ratelimit", () => ({ checkRateLimit: () => state.rateOk }));
+vi.mock("@/lib/ratelimit", () => ({ consumeRateLimit: async () => state.rateOk }));
 vi.mock("@/lib/gemini/auth", () => ({
   GEMINI_TEXT_MODEL: "gemini-test",
   resolveGeminiAuth: () => ({ mode: "apiKey", apiKey: "k" }),

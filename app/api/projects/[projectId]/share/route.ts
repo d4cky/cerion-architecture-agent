@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if ("error" in auth) return auth.error;
 
   const parsed = optionsSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const opts = parsed.data;
 
   const { data: existing } = await auth.supabase
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     })
     .select(SHARE_COLS)
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   await logEvent(auth.supabase, { userId: auth.user.id, projectId, type: "share_created" });
   return NextResponse.json({ share: data });
@@ -92,7 +92,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if ("error" in auth) return auth.error;
 
   const parsed = optionsSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const opts = parsed.data;
 
   const patch: Record<string, unknown> = {};
@@ -119,7 +119,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     .eq("token", active.token)
     .select(SHARE_COLS)
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   return NextResponse.json({ share: data });
 }
@@ -135,7 +135,7 @@ export async function DELETE(_req: Request, ctx: Ctx) {
     .update({ revoked_at: new Date().toISOString() })
     .eq("project_id", projectId)
     .is("revoked_at", null);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   await logEvent(auth.supabase, { userId: auth.user.id, projectId, type: "share_revoked" });
   return NextResponse.json({ ok: true });

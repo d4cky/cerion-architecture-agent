@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { recordVersionSchema } from "@/lib/validation";
 import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
 import { estimateLoopCost } from "@/lib/engine/adapters";
+import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
@@ -16,8 +17,13 @@ export async function POST(req: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
+  // Anti-spam: each save persists an image to storage. Generous cap (board "Generate
+  // All" can legitimately save several at once) but blocks bulk storage abuse.
+  if (!(await consumeRateLimit(`${user.id}:version`, 80)))
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+
   const parsed = recordVersionSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const b = parsed.data;
 
   // Ownership check (RLS returns null if not owned). Block writes on trashed projects.
@@ -68,7 +74,7 @@ export async function POST(req: NextRequest) {
     })
     .select()
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   await logEvent(supabase, {
     userId: user.id,

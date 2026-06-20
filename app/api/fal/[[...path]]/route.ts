@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
-import { checkRateLimit } from "@/lib/ratelimit";
+import { consumeRateLimit } from "@/lib/ratelimit";
 import { sumTodayCostUsd } from "@/lib/spend";
 
 const TARGET_HEADER = "x-fal-target-url";
@@ -37,7 +37,7 @@ async function handler(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   // 2. rate limit — only gate new submissions (POST/PUT), not status polls (GET)
-  if (req.method !== "GET" && !checkRateLimit(user.id))
+  if (req.method !== "GET" && !(await consumeRateLimit(`${user.id}:fal`, Number(process.env.RATE_LIMIT_PER_MIN ?? 10))))
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
 
   // 3. allowlist the fal target

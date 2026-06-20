@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, createPartFromText } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
-import { checkRateLimit } from "@/lib/ratelimit";
+import { consumeRateLimit } from "@/lib/ratelimit";
 import { enhancePromptSchema } from "@/lib/validation";
 import { GEMINI_TEXT_MODEL, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
 import { retrieveKnowledge } from "@/lib/prompt/knowledgeBase";
@@ -22,10 +22,11 @@ export async function POST(req: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  if (!checkRateLimit(user.id)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  if (!(await consumeRateLimit(`${user.id}:enhance`, 20)))
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
 
   const parsed = enhancePromptSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { instruction, inputKind, geometryLock, brief } = parsed.data;
 
   const kb = retrieveKnowledge(instruction, { inputKind });

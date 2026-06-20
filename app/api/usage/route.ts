@@ -19,7 +19,7 @@ export async function GET() {
   const { data, error } = await supabase
     .from("render_versions")
     .select("model_used, cost_usd, created_at, resolution");
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   const summary = aggregateUsage((data ?? []) as UsageRow[]);
   const dailyCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
