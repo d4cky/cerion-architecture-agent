@@ -11,10 +11,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        // Body / UI — Saira (variable), with a clean sans fallback chain.
-        sans: ['"Saira"', "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
+        // Body / UI — Saira via next/font CSS var, with a clean sans fallback chain.
+        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
         // Brand wordmark / display — pixel-grid face matching the logo.
-        display: ['"Bitcount Grid Double"', "ui-monospace", "monospace"],
+        display: ["var(--font-display)", "ui-monospace", "monospace"],
       },
       colors: {
         // Cerion brand palette, derived from the logo mark.
