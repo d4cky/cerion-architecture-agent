@@ -6,7 +6,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
-import { ImageEditorModal } from "@/components/editor/ImageEditorModal";
+import dynamic from "next/dynamic";
+
+// Heavy (canvas mask/curve/render). Only mounts when the editor is opened, so keep it
+// out of the initial project-page bundle.
+const ImageEditorModal = dynamic(
+  () => import("@/components/editor/ImageEditorModal").then((m) => m.ImageEditorModal),
+  { ssr: false },
+);
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
@@ -28,6 +35,16 @@ async function fetchProject(id: string): Promise<{ project: Project; versions: R
 
 function isBaseVersion(version: RenderVersion) {
   return version.parent_id === null && version.feedback_text === null;
+}
+
+// 4K enhance polling cadence: a clarity upscale lands in ~1–4 min, so poll every 3s
+// for up to ~6 min before giving up. Each poll is a short request — nothing blocks.
+const FINAL_POLL_MS = 3000;
+const FINAL_MAX_POLLS = 120;
+
+async function errorReason(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as { error?: unknown; detail?: string };
+  return typeof body.error === "string" ? body.error : body.detail ?? `request failed (${res.status})`;
 }
 
 function effectiveInputKind(projectKind: InputType, current?: RenderVersion): InputType {
@@ -65,6 +82,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [currentId, setCurrentId] = useState<string | undefined>();
   const [sidebarTab, setSidebarTab] = useState<"create" | "history">("create");
   const [approving, setApproving] = useState(false);
+  const [renderingFinal, setRenderingFinal] = useState(false);
+  const [renderFinalError, setRenderFinalError] = useState<string | null>(null);
   const [qcWarnVersionId, setQcWarnVersionId] = useState<string | null>(null);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
   const [projectActionError, setProjectActionError] = useState<string | null>(null);
@@ -133,6 +152,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
       geometryLock: controls?.geometryLock,
+      referenceImageUrls: controls?.referenceImageUrls,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
       batchId: controls?.batchId,
@@ -181,21 +201,52 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   }
 
   async function handleRenderFinal() {
-    if (!current || !current.feedback_text) return;
-    const res = await fetch(`/api/versions/${current.id}/enhance`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId }),
-    });
-    if (!res.ok) return;
-    const version = await res.json() as RenderVersion;
-    queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
-      if (!old) return old;
-      return { ...old, versions: [...old.versions.filter((v) => v.id !== version.id), version] };
-    });
-    await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
-    setCurrentId(version.id);
-    setSidebarTab("history");
+    if (!current || !current.feedback_text || renderingFinal) return;
+    const sourceId = current.id;
+    setRenderingFinal(true);
+    setRenderFinalError(null);
+    try {
+      // 1. Submit the upscale to fal's queue (returns fast, doesn't hold a function open).
+      const submitRes = await fetch(`/api/versions/${sourceId}/enhance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId }),
+      });
+      if (!submitRes.ok) throw new Error(await errorReason(submitRes));
+      const { requestId, modelId } = (await submitRes.json()) as { requestId: string; modelId: string };
+
+      // 2. Poll the result route until the render lands. Each poll is a short request, so
+      //    nothing blocks on a long-running serverless function regardless of plan limits.
+      let version: RenderVersion | null = null;
+      for (let i = 0; i < FINAL_MAX_POLLS; i++) {
+        await new Promise((r) => setTimeout(r, FINAL_POLL_MS));
+        const pollRes = await fetch(`/api/versions/${sourceId}/enhance/result`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, requestId, modelId }),
+        });
+        if (!pollRes.ok) throw new Error(await errorReason(pollRes));
+        const data = (await pollRes.json()) as { state: "pending" | "done" | "error"; error?: string } & Partial<RenderVersion>;
+        if (data.state === "done") { version = data as RenderVersion; break; }
+        if (data.state === "error") throw new Error(data.error ?? "4K render failed");
+        // state === "pending" → keep polling
+      }
+      if (!version) throw new Error("Timed out waiting for the 4K render");
+
+      // The result is the authoritative inserted row with a fresh signedUrl — seed the
+      // cache directly so it paints immediately, no full project refetch needed.
+      const ready = version;
+      queryClient.setQueryData<{ project: Project; versions: RenderVersion[] }>(["project", projectId], (old) => {
+        if (!old) return old;
+        return { ...old, versions: [...old.versions.filter((v) => v.id !== ready.id), ready] };
+      });
+      setCurrentId(ready.id);
+      setSidebarTab("history");
+    } catch (e) {
+      setRenderFinalError(e instanceof Error ? e.message : "4K render failed");
+    } finally {
+      setRenderingFinal(false);
+    }
   }
 
   function handleRetry() {
@@ -411,13 +462,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               </button>
               <button
                 type="button"
-                disabled={!canRenderFinal || isGenerating}
+                disabled={!canRenderFinal || isGenerating || renderingFinal}
                 onClick={handleRenderFinal}
-                className="min-h-[44px] flex-1 rounded-xl bg-neutral-900 px-3 py-2 text-sm font-medium text-white hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-40"
+                className="min-h-[44px] flex-1 rounded-xl bg-cerion-accent px-3 py-2 text-sm font-medium text-white hover:bg-cerion-accent-dark active:scale-[0.98] disabled:opacity-40"
               >
-                Enhance to 4K
+                {renderingFinal ? "Rendering 4K… (up to a few min)" : "Enhance to 4K"}
               </button>
             </div>
+            {renderFinalError && (
+              <p className="mt-2 text-xs text-red-600">4K render failed: {renderFinalError}</p>
+            )}
           </div>
         </section>
 

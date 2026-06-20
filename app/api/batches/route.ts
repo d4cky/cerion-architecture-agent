@@ -27,7 +27,7 @@ export async function GET() {
     .order("created_at", { ascending: false })
     .limit(500);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   type Row = {
     id: string;

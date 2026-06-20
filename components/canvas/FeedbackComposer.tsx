@@ -92,12 +92,16 @@ export function FeedbackComposer({
         type="button"
         disabled={!canSubmit}
         onClick={submit}
-        className="group flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-neutral-900 px-3 py-2.5 text-sm font-medium text-white transition-transform active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
+        className="group flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-cerion-accent px-3 py-2.5 text-sm font-medium text-white transition-transform hover:bg-cerion-accent-dark active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100"
       >
         {disabled ? (
           <>
-            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-            Generating…
+            <span className="font-display tracking-tight">Generating</span>
+            <span className="flex items-end gap-[3px] pb-[3px]" aria-hidden>
+              <span className="h-1.5 w-1.5 rounded-[1px] bg-white animate-brick-bob [animation-delay:0ms]" />
+              <span className="h-1.5 w-1.5 rounded-[1px] bg-white animate-brick-bob [animation-delay:150ms]" />
+              <span className="h-1.5 w-1.5 rounded-[1px] bg-white animate-brick-bob [animation-delay:300ms]" />
+            </span>
           </>
         ) : (
           <>

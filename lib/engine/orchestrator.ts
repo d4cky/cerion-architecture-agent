@@ -1,5 +1,6 @@
 import { ALL_ADAPTERS, type ModelAdapter } from "./adapters";
 import { gradeOutput } from "./qc";
+import { composeInstruction } from "./composeInstruction";
 import type {
   GenerationInput,
   GradedResult,
@@ -12,28 +13,9 @@ import type {
 const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 1);
 const QC_COST_USD = 0.002;
 
-const GEOMETRY_LOCK_PREAMBLE =
-  "Preserve the existing building geometry, camera angle, proportions, layout, and openings exactly. Change only what the instruction requests.";
-const GEOMETRY_FREE_PREAMBLE =
-  "You may reinterpret the structure, massing, and composition freely to best realize the instruction.";
-const LINEART_PREAMBLE =
-  "Architectural lineart-to-render: convert the lineart sketch into a photorealistic architectural render. Preserve the geometry, proportions, and layout of the sketch exactly.";
-
-/**
- * The exact instruction sent to the model. For image edits a geometry directive is prepended
- * so the building stays intact (lock on) or can be reinterpreted (lock off). Text-to-image has
- * nothing to preserve, so it passes through untouched. Shared so the UI can preview it.
- */
-export function composeInstruction(
-  inputType: GenerationInput["inputType"],
-  instruction: string,
-  geometryLock = true,
-): string {
-  if (inputType === "text_to_image") return instruction;
-  if (inputType === "lineart_render") return `${LINEART_PREAMBLE}\n\nUser instruction: ${instruction}`;
-  const preamble = geometryLock ? GEOMETRY_LOCK_PREAMBLE : GEOMETRY_FREE_PREAMBLE;
-  return `${preamble}\n\nInstruction: ${instruction}`;
-}
+// composeInstruction lives in its own fal-free module so client components can preview
+// the exact text. Re-exported here to keep existing import sites (and tests) working.
+export { composeInstruction };
 
 // Injectable deps make the orchestrator unit-testable with zero network/mocks.
 export interface OrchestrateDeps {

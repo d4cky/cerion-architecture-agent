@@ -155,7 +155,41 @@ export async function upscaleImage(
     res?.data?.images?.[0]?.url ??
     res?.images?.[0]?.url;
   if (!outputUrl) throw new Error(`${modelId}: no image in response`);
-  return { modelId, imageUrl: outputUrl, latencyMs: Date.now() - startedAt, costUsd: 0.12 };
+  return { modelId, imageUrl: outputUrl, latencyMs: Date.now() - startedAt, costUsd: UPSCALE_COST_USD };
+}
+
+const UPSCALE_COST_USD = 0.12;
+
+/**
+ * Queue-based upscale. Submitting returns immediately with a request id; the caller
+ * polls `pollUpscale` until it completes. This keeps each serverless invocation short
+ * (~1s) instead of holding a function open for the whole multi-minute 4K render.
+ */
+export async function submitUpscale(imageUrl: string): Promise<{ modelId: string; requestId: string }> {
+  const modelId = MODELS.clarityUpscaler;
+  const upscaleFactor = safeUpscaleFactor(await readImageSize(imageUrl));
+  const submitted = await fal.queue.submit(modelId, {
+    input: { image_url: imageUrl, upscale_factor: upscaleFactor },
+  });
+  return { modelId, requestId: submitted.request_id };
+}
+
+export type UpscalePoll =
+  | { status: "pending" }
+  | { status: "done"; imageUrl: string; costUsd: number }
+  | { status: "error"; error: string };
+
+/** Check a queued upscale; when COMPLETED, fetch and return the output image url. */
+export async function pollUpscale(modelId: string, requestId: string): Promise<UpscalePoll> {
+  const status = await fal.queue.status(modelId, { requestId, logs: false });
+  if (status.status !== "COMPLETED") return { status: "pending" };
+
+  const res = (await fal.queue.result(modelId, { requestId })) as {
+    data?: { image?: { url: string }; images?: { url: string }[] };
+  };
+  const outputUrl = res?.data?.image?.url ?? res?.data?.images?.[0]?.url;
+  if (!outputUrl) return { status: "error", error: `${modelId}: no image in response` };
+  return { status: "done", imageUrl: outputUrl, costUsd: UPSCALE_COST_USD };
 }
 
 /** Resolve runtime endpoint variants that share one UI adapter. */

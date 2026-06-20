@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = uploadSignedDownloadSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { path } = parsed.data;
   if (!path.startsWith(`${user.id}/originals/`)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });

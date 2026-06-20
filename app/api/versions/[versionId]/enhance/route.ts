@@ -2,10 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { enhanceVersionSchema } from "@/lib/validation";
-import { upscaleImage } from "@/lib/engine/adapters";
-import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
-import { logEvent } from "@/lib/events";
-import { generateAndPersistVersionTitle } from "@/lib/title/generate";
+import { submitUpscale } from "@/lib/engine/adapters";
+import { signDownload } from "@/lib/storage";
+
+// Submit-only: kicks off the 4K upscale on fal's queue and returns a request id
+// immediately. The client then polls the sibling `result` route until it lands, so no
+// function is held open for the multi-minute render. Node runtime is required for the
+// Buffer-based image-size read in submitUpscale.
+export const runtime = "nodejs";
+export const maxDuration = 30;
 
 export async function POST(
   req: NextRequest,
@@ -19,7 +24,7 @@ export async function POST(
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = enhanceVersionSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const { projectId } = parsed.data;
 
   const { data: project } = await supabase
@@ -31,7 +36,7 @@ export async function POST(
 
   const { data: source } = await supabase
     .from("render_versions")
-    .select("*")
+    .select("id, parent_id, feedback_text, image_url, source, resolution")
     .eq("id", sourceVersionId)
     .eq("project_id", projectId)
     .single();
@@ -45,65 +50,14 @@ export async function POST(
   if (!source.image_url) return NextResponse.json({ error: "missing_image" }, { status: 400 });
 
   const service = createServiceClient();
-  const sourceUrl = await signDownload(service, source.image_url, 60 * 10);
-  let upscaled;
+  const sourceUrl = await signDownload(service, source.image_url, 60 * 30);
   try {
-    upscaled = await upscaleImage(sourceUrl);
+    const { modelId, requestId } = await submitUpscale(sourceUrl);
+    return NextResponse.json({ requestId, modelId }, { status: 202 });
   } catch (e) {
     return NextResponse.json(
-      { error: "enhance_failed", detail: e instanceof Error ? e.message : String(e) },
+      { error: "enhance_submit_failed", detail: e instanceof Error ? e.message : String(e) },
       { status: 502 },
     );
   }
-
-  const finalVersionId = crypto.randomUUID();
-  const path = renderPath(user.id, projectId, finalVersionId);
-  try {
-    await persistFromUrl(service, path, upscaled.imageUrl);
-  } catch (e) {
-    return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
-  }
-
-  const title = source.title ? `${source.title} - 4K` : null;
-  const { data: version, error } = await supabase
-    .from("render_versions")
-    .insert({
-      id: finalVersionId,
-      project_id: projectId,
-      parent_id: sourceVersionId,
-      feedback_text: source.feedback_text,
-      image_url: path,
-      model_used: upscaled.modelId,
-      qc_score: source.qc_score,
-      status: "ready",
-      resolution: "final",
-      cost_usd: upscaled.costUsd,
-      aspect_ratio: source.aspect_ratio,
-      seedream_size: source.seedream_size,
-      batch_id: null,
-      generator_label: null,
-      source: "final",
-      is_winner: true,
-      title,
-    })
-    .select()
-    .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  await logEvent(supabase, {
-    userId: user.id,
-    projectId,
-    versionId: finalVersionId,
-    type: "generate_done",
-    payload: { model: upscaled.modelId, cost: upscaled.costUsd, sourceVersionId, action: "enhance" },
-  });
-
-  const signedUrl = await signDownload(service, path);
-  if (!title && source.feedback_text) {
-    void generateAndPersistVersionTitle(supabase, finalVersionId, source.feedback_text).catch((err) => {
-      console.error("[enhance] title generation failed:", err instanceof Error ? err.message : err);
-    });
-  }
-
-  return NextResponse.json({ ...version, signedUrl, passedThreshold: true });
 }

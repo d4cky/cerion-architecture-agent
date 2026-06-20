@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFalAssetUrl } from "@/lib/fal/assetHost";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
@@ -23,7 +24,9 @@ export const recordVersionSchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
   modelUsed: z.string(),
   qcScore: z.number().min(0).max(1),
-  falImageUrl: z.string().url(),
+  // Host-restricted to fal domains: the server fetches this URL to persist the image,
+  // so an unrestricted URL would be an SSRF vector.
+  falImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be a fal asset URL" }),
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),
@@ -44,8 +47,21 @@ export const enhanceVersionSchema = z.object({
   projectId: z.string().uuid(),
 });
 
+export const enhanceResultSchema = z.object({
+  projectId: z.string().uuid(),
+  requestId: z.string().min(1).max(200),
+  modelId: z.string().min(1).max(200),
+});
+
 export const renameVersionSchema = z.object({
   title: z.string().trim().min(1).max(80),
+});
+
+export const enhancePromptSchema = z.object({
+  instruction: z.string().trim().min(1).max(2000),
+  inputKind: inputKindSchema.default("photoreal_edit"),
+  geometryLock: z.boolean().default(true),
+  brief: z.array(z.string().max(120)).max(40).optional(),
 });
 
 export const uploadSignSchema = z.object({

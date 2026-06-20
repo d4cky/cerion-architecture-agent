@@ -64,7 +64,7 @@ function ProjectThumbnail({ project }: { project: ProjectRow }) {
   if (project.thumbnailUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={project.thumbnailUrl} alt="" className="aspect-[4/3] w-full object-cover" />
+      <img src={project.thumbnailUrl} alt="" loading="lazy" decoding="async" className="aspect-[4/3] w-full object-cover" />
     );
   }
   const initial = project.title.trim().charAt(0).toUpperCase() || "?";
@@ -206,7 +206,7 @@ export default function DashboardPage() {
                     className="group relative w-40 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={r.signedUrl} alt="" className="aspect-[4/3] w-full object-cover" />
+                    <img src={r.signedUrl} alt="" loading="lazy" decoding="async" className="aspect-[4/3] w-full object-cover" />
                     <span className="block truncate px-2.5 py-1.5 text-[11px] text-neutral-500">{r.projectTitle}</span>
                   </Link>
                 ))}

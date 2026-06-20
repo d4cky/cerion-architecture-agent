@@ -1,0 +1,126 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import { enhanceResultSchema } from "@/lib/validation";
+import { pollUpscale } from "@/lib/engine/adapters";
+import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
+import { logEvent } from "@/lib/events";
+import { generateAndPersistVersionTitle } from "@/lib/title/generate";
+
+// Poll + finalize: checks the queued upscale and, once COMPLETED, persists the 4K image
+// and inserts the final version. Returns { status: "pending" } while it's still running,
+// so each call is short. Node runtime + a modest budget for the one-time image copy.
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ versionId: string }> },
+) {
+  const { versionId: sourceVersionId } = await params;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const parsed = enhanceResultSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const { projectId, requestId, modelId } = parsed.data;
+
+  const { data: project } = await supabase
+    .from("projects")
+    .select("id, deleted_at")
+    .eq("id", projectId)
+    .single();
+  if (!project || project.deleted_at) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  const { data: source } = await supabase
+    .from("render_versions")
+    .select("*")
+    .eq("id", sourceVersionId)
+    .eq("project_id", projectId)
+    .single();
+  if (!source) return NextResponse.json({ error: "version_not_found" }, { status: 404 });
+
+  const service = createServiceClient();
+
+  // Idempotency: if a final child of this source already exists (e.g. an earlier poll
+  // already finalized, or a double-submit), return it instead of inserting again.
+  const { data: existing } = await supabase
+    .from("render_versions")
+    .select("*")
+    .eq("project_id", projectId)
+    .eq("parent_id", sourceVersionId)
+    .eq("source", "final")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existing) {
+    const signedUrl = existing.image_url ? await signDownload(service, existing.image_url) : undefined;
+    return NextResponse.json({ state: "done", ...existing, signedUrl, passedThreshold: true });
+  }
+
+  let poll;
+  try {
+    poll = await pollUpscale(modelId, requestId);
+  } catch (e) {
+    return NextResponse.json(
+      { state: "error", error: e instanceof Error ? e.message : String(e) },
+      { status: 502 },
+    );
+  }
+  if (poll.status === "pending") return NextResponse.json({ state: "pending" });
+  if (poll.status === "error") return NextResponse.json({ state: "error", error: poll.error }, { status: 502 });
+
+  const finalVersionId = crypto.randomUUID();
+  const path = renderPath(user.id, projectId, finalVersionId);
+  try {
+    await persistFromUrl(service, path, poll.imageUrl);
+  } catch (e) {
+    return NextResponse.json({ state: "error", error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+  }
+
+  const title = source.title ? `${source.title} - 4K` : null;
+  const { data: version, error } = await supabase
+    .from("render_versions")
+    .insert({
+      id: finalVersionId,
+      project_id: projectId,
+      parent_id: sourceVersionId,
+      feedback_text: source.feedback_text,
+      image_url: path,
+      model_used: modelId,
+      qc_score: source.qc_score,
+      status: "ready",
+      resolution: "final",
+      cost_usd: poll.costUsd,
+      aspect_ratio: source.aspect_ratio,
+      seedream_size: source.seedream_size,
+      batch_id: null,
+      generator_label: null,
+      source: "final",
+      is_winner: true,
+      title,
+    })
+    .select()
+    .single();
+  if (error) return NextResponse.json({ state: "error", error: "server_error" }, { status: 500 });
+
+  await logEvent(supabase, {
+    userId: user.id,
+    projectId,
+    versionId: finalVersionId,
+    type: "generate_done",
+    payload: { model: modelId, cost: poll.costUsd, sourceVersionId, action: "enhance" },
+  });
+
+  const signedUrl = await signDownload(service, path);
+  if (!title && source.feedback_text) {
+    void generateAndPersistVersionTitle(supabase, finalVersionId, source.feedback_text).catch((err) => {
+      console.error("[enhance/result] title generation failed:", err instanceof Error ? err.message : err);
+    });
+  }
+
+  return NextResponse.json({ state: "done", ...version, signedUrl, passedThreshold: true });
+}

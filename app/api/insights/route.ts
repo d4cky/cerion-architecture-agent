@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   if (fetchSince) query = query.gte("created_at", fetchSince);
 
   const { data, error } = await query;
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   const rows: InsightsRow[] = ((data ?? []) as unknown as Row[]).map((r) => {
     const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;

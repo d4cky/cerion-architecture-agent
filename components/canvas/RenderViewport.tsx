@@ -5,6 +5,16 @@ import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 import { resolutionLabel, shortModelName } from "@/lib/ui/modelLabel";
 import { ImageAnalysisPanel } from "./ImageAnalysisPanel";
+import { BrandThinking } from "@/components/ui/BrandThinking";
+
+// Phrases the generation overlay cycles through, Bitcount-typed.
+const GENERATING_PHRASES = [
+  "Reading your brief",
+  "Sketching geometry",
+  "Balancing light",
+  "Refining materials",
+  "Rendering revision",
+];
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
@@ -236,11 +246,15 @@ export function RenderViewport({
             <div className="absolute inset-0 bg-white/25" />
             <div className="absolute inset-0 animate-shimmer bg-gradient-to-r from-transparent via-white/50 to-transparent bg-[length:200%_100%]" />
             {overlayLabel && (
-              <div className="absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-white/80 to-transparent pb-4 pt-10">
-                <p className="text-sm font-medium text-neutral-700">
-                  {overlayLabel.text}
-                  {overlayLabel.sub && <span className="font-normal text-neutral-500"> {overlayLabel.sub}</span>}
-                </p>
+              <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-1 bg-gradient-to-t from-white/85 to-transparent pb-4 pt-12">
+                {isGenerating ? (
+                  <>
+                    <BrandThinking phrases={GENERATING_PHRASES} className="text-base text-cerion-ink" />
+                    {overlayLabel.sub && <span className="text-xs text-neutral-500">{overlayLabel.sub}</span>}
+                  </>
+                ) : (
+                  <p className="text-sm font-medium text-neutral-700">{overlayLabel.text}</p>
+                )}
               </div>
             )}
           </div>

@@ -11,10 +11,10 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        // Body / UI — Saira (variable), with a clean sans fallback chain.
-        sans: ['"Saira"', "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
+        // Body / UI — Saira via next/font CSS var, with a clean sans fallback chain.
+        sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],
         // Brand wordmark / display — pixel-grid face matching the logo.
-        display: ['"Bitcount Grid Double"', "ui-monospace", "monospace"],
+        display: ["var(--font-display)", "ui-monospace", "monospace"],
       },
       colors: {
         // Cerion brand palette, derived from the logo mark.
@@ -46,11 +46,23 @@ export default {
           "70%": { transform: "scale(1.04) translateY(0)" },
           "100%": { opacity: "1", transform: "scale(1) translateY(0)" },
         },
+        // Blinking block caret for the brand "thinking" typewriter.
+        caret: {
+          "0%, 49%": { opacity: "1" },
+          "50%, 100%": { opacity: "0" },
+        },
+        // Soft up/down bob for the loading brick dots.
+        "brick-bob": {
+          "0%, 100%": { transform: "translateY(0)", opacity: "0.35" },
+          "50%": { transform: "translateY(-4px)", opacity: "1" },
+        },
       },
       animation: {
         shimmer: "shimmer 1.8s ease-in-out infinite",
         "fade-scale-in": "fade-scale-in 180ms ease-out both",
         "badge-pop": "badge-pop 280ms ease-out both",
+        caret: "caret 1s steps(1) infinite",
+        "brick-bob": "brick-bob 1s ease-in-out infinite",
       },
     },
   },

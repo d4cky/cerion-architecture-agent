@@ -1,6 +1,22 @@
 import "./globals.css";
 import type { Metadata } from "next";
+import { Saira, Bitcount_Grid_Double } from "next/font/google";
 import { Providers } from "./providers";
+
+// Self-hosted via next/font: no render-blocking Google Fonts round-trip, automatic
+// preload + size-adjust. Exposed as CSS vars consumed by tailwind's font-sans/display.
+const saira = Saira({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+const bitcount = Bitcount_Grid_Double({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Cerion",
@@ -19,14 +35,8 @@ const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');var d=
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${saira.variable} ${bitcount.variable}`} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Bitcount+Grid+Double:wght@100..900&family=Saira:wght@100..900&display=swap"
-          rel="stylesheet"
-        />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>

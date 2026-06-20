@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { signDownloads } from "@/lib/storage";
 import { collectProjectStoragePaths, removeStorageObjects } from "@/lib/projects/storageCleanup";
 import { projectActionSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
@@ -26,12 +26,14 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
     .order("created_at", { ascending: true });
 
   const service = createServiceClient();
-  const withUrls: RenderVersion[] = await Promise.all(
-    (versions ?? []).map(async (v) => ({
-      ...v,
-      signedUrl: v.image_url ? await signDownload(service, v.image_url) : undefined,
-    })),
-  );
+  // Sign every version's path in ONE storage round-trip instead of N — far faster
+  // and avoids piling up createSignedUrl calls (which can 504) on large histories.
+  const paths = (versions ?? []).map((v) => v.image_url).filter((p): p is string => !!p);
+  const signed = await signDownloads(service, paths);
+  const withUrls: RenderVersion[] = (versions ?? []).map((v) => ({
+    ...v,
+    signedUrl: v.image_url ? signed.get(v.image_url) : undefined,
+  }));
 
   return NextResponse.json({ project, versions: withUrls });
 }
@@ -46,7 +48,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ projectId
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const parsed = projectActionSchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ error: parsed.error.format() }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
   const { data: project } = await supabase.from("projects").select("id, deleted_at").eq("id", projectId).single();
   if (!project) return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -59,7 +61,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ projectId
       .eq("id", projectId)
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
     await logEvent(supabase, { userId: user.id, projectId, type: "project_renamed", payload: { title: parsed.data.title } });
     return NextResponse.json({ project: data });
   }
@@ -72,7 +74,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ projectId
       .eq("id", projectId)
       .select()
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
     await logEvent(supabase, { userId: user.id, projectId, type: "project_trashed" });
     return NextResponse.json({ project: data });
   }
@@ -84,7 +86,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ projectId
     .eq("id", projectId)
     .select()
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
   await logEvent(supabase, { userId: user.id, projectId, type: "project_restored" });
   return NextResponse.json({ project: data });
 }
@@ -118,7 +120,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ projectId: 
   }
 
   const { error } = await supabase.from("projects").delete().eq("id", projectId);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
   await logEvent(supabase, {
     userId: user.id,
