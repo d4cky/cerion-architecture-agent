@@ -7,6 +7,7 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
 import { estimateLoopCost } from "@/lib/engine/adapters";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import { FolderBatchPanel } from "@/components/batch/FolderBatchPanel";
 import ImageLightbox, { downloadImage, type LightboxImage } from "@/components/canvas/ImageLightbox";
 import type { Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
@@ -46,6 +47,7 @@ export default function BatchPage() {
   const { data: renders, isLoading, error } = useQuery({ queryKey: ["renders"], queryFn: fetchRenders });
   const { data: batches } = useQuery({ queryKey: ["batches"], queryFn: fetchBatches });
 
+  const [mode, setMode] = useState<"renders" | "folder">("renders");
   const [selected, setSelected] = useState<string[]>([]); // render ids, in pick order
   const [brief, setBrief] = useState("");
   const [resolution, setResolution] = useState<Resolution>("draft");
@@ -232,19 +234,41 @@ export default function BatchPage() {
         <span className="text-neutral-600">Batch render</span>
       </div>
       <h1 className="text-2xl font-semibold tracking-tight">Batch render</h1>
-      <p className="mt-1 text-sm text-neutral-500">Pick renders from any project, group them, and apply one brief to the whole group.</p>
+      <p className="mt-1 text-sm text-neutral-500">
+        {mode === "renders"
+          ? "Pick renders from any project, group them, and apply one brief to the whole group."
+          : "Point at an image folder — including subfolders — and apply one brief to every file automatically."}
+      </p>
+
+      {/* Source toggle: existing renders vs. a local image folder */}
+      <div className="mt-4 inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm">
+        {([["renders", "From projects"], ["folder", "From folder"]] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setMode(key)}
+            className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
+              mode === key ? "bg-neutral-900 text-white" : "text-neutral-600 hover:text-neutral-900"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === "folder" && <FolderBatchPanel onOpenLightbox={(images, i) => openLightbox(images, i)} />}
 
       {/* Results surface right under the header once a run finishes — in eyesight. */}
-      {resultsSection}
+      {mode === "renders" && resultsSection}
 
-      {isLoading && (
+      {mode === "renders" && isLoading && (
         <div className="mt-7 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
       )}
-      {error && <p className="mt-7 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">Could not load renders.</p>}
+      {mode === "renders" && error && <p className="mt-7 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">Could not load renders.</p>}
 
-      {renders && renders.length === 0 && (
+      {mode === "renders" && renders && renders.length === 0 && (
         <div className="mt-7 rounded-2xl border border-dashed border-neutral-300 bg-white px-6 py-14 text-center shadow-sm">
           <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-neutral-100 text-3xl text-neutral-400">◻</div>
           <h2 className="text-lg font-medium text-neutral-800">No renders to batch yet</h2>
@@ -252,7 +276,7 @@ export default function BatchPage() {
         </div>
       )}
 
-      {renders && renders.length > 0 && (
+      {mode === "renders" && renders && renders.length > 0 && (
         <div className="mt-7 grid gap-6 lg:grid-cols-[1fr_360px]">
           {/* Render picker */}
           <section>

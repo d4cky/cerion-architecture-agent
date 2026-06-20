@@ -99,6 +99,16 @@ textarea:focus-visible,
 .dark .bg-neutral-800 { background-color: #d4d4d4; }
 .dark .group:hover .group-hover\:bg-neutral-900 { background-color: #fafafa; }
 
+/*
+ * The image editor is an always-dark modal (portaled to <body>) built from
+ * hardcoded dark utilities. The global light→dark inversions above would flip its
+ * intentionally-dark surfaces — e.g. `bg-neutral-800` tool buttons turn light
+ * (#d4d4d4), and the before/after `bg-white` divider goes gray. Restore their true
+ * values inside the modal (higher specificity than the generic `.dark .x` rules).
+ */
+.dark .editor-modal .bg-neutral-800 { background-color: #262626; }
+.dark .editor-modal .bg-white { background-color: #fff; }
+
 /* Image editor: compact dark range sliders (always dark — modal is dark-themed). */
 .editor-range {
   -webkit-appearance: none;

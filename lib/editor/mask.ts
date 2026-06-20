@@ -50,6 +50,63 @@ export function growShrink(src: ImageData, radius: number): ImageData {
   return out;
 }
 
+/** One selection layer in the mask stack. */
+export interface CompositeLayer {
+  data: ImageData | null;          // painted alpha (white=selected), or empty
+  visible: boolean;
+  mode: "add" | "subtract";        // union into / cut out of the running selection
+  invert: boolean;                 // use the layer's complement
+}
+
+/**
+ * Flatten a stack of selection layers (bottom→top) into a single white-on-
+ * transparent mask canvas. "add" unions the layer into the selection; "subtract"
+ * removes it. Per-layer invert flips that layer's alpha first.
+ */
+export function compositeLayers(layers: CompositeLayer[], width: number, height: number): HTMLCanvasElement {
+  const n = width * height;
+  const acc = new Uint8ClampedArray(n);
+  for (const layer of layers) {
+    if (!layer.visible || !layer.data) continue;
+    const d = layer.data.data;
+    for (let i = 0; i < n; i++) {
+      let a = d[i * 4 + 3];
+      if (layer.invert) a = 255 - a;
+      acc[i] = layer.mode === "subtract"
+        ? Math.round(acc[i] * (1 - a / 255))
+        : Math.max(acc[i], a);
+    }
+  }
+  const c = createMaskCanvas(width, height);
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(width, height);
+  for (let i = 0; i < n; i++) {
+    img.data[i * 4] = 255;
+    img.data[i * 4 + 1] = 255;
+    img.data[i * 4 + 2] = 255;
+    img.data[i * 4 + 3] = acc[i];
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+/** Colorize a white-on-transparent mask into an RGBA overlay canvas. */
+export function tintMask(src: HTMLCanvasElement, r: number, g: number, b: number, opacity: number): HTMLCanvasElement {
+  const { width: w, height: h } = src;
+  const data = src.getContext("2d")!.getImageData(0, 0, w, h);
+  const out = createMaskCanvas(w, h);
+  const octx = out.getContext("2d")!;
+  const od = octx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    od.data[i * 4] = r;
+    od.data[i * 4 + 1] = g;
+    od.data[i * 4 + 2] = b;
+    od.data[i * 4 + 3] = data.data[i * 4 + 3] * opacity;
+  }
+  octx.putImageData(od, 0, 0);
+  return out;
+}
+
 /** Invert the selected/unselected regions. */
 export function invertMask(src: ImageData): ImageData {
   const out = new ImageData(src.width, src.height);

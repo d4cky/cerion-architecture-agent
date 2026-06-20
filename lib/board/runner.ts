@@ -31,14 +31,16 @@ export class BatchOverBudget extends Error {
 }
 
 // Simple concurrency limiter — runs at most `limit` tasks in parallel.
+// Stops pulling new items once `signal` is aborted (in-flight tasks finish).
 async function concurrentForEach<T>(
   items: T[],
   limit: number,
   fn: (item: T) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<void> {
   const queue = [...items];
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (queue.length > 0) {
+    while (queue.length > 0 && !signal?.aborted) {
       const item = queue.shift();
       if (item !== undefined) await fn(item);
     }
@@ -50,9 +52,10 @@ export async function runBatch(
   specs: GeneratorSpec[],
   run: (spec: GeneratorSpec) => Promise<void>,
   onUpdate: (update: CardUpdate) => void,
-  options: { concurrency?: number } = {},
+  options: { concurrency?: number; signal?: AbortSignal } = {},
 ): Promise<void> {
   const concurrency = options.concurrency ?? 3;
+  const { signal } = options;
 
   // 1. Preflight: check today's spend + estimate batch cost.
   const spendRes = await fetch("/api/spend");
@@ -81,6 +84,7 @@ export async function runBatch(
 
   // 3. Run with bounded concurrency. Failures are isolated per card.
   await concurrentForEach(specs, concurrency, async (s) => {
+    if (signal?.aborted) return;
     onUpdate({ cardId: s.id, status: "generating" });
     try {
       await run(s);
@@ -89,5 +93,5 @@ export async function runBatch(
       const failReason = e instanceof Error ? e.message : "unknown";
       onUpdate({ cardId: s.id, status: "failed", failReason });
     }
-  });
+  }, signal);
 }

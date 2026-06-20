@@ -24,7 +24,7 @@ export function AdjustmentsPanel({
 }: {
   value: Adjustments;
   onChange: (next: Adjustments) => void;
-  onCommit: () => void;
+  onCommit: (label?: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -36,7 +36,7 @@ export function AdjustmentsPanel({
           min={f.min}
           max={f.max}
           onChange={(v) => onChange({ ...value, [f.key]: v })}
-          onCommit={onCommit}
+          onCommit={() => onCommit(`${f.label} ${value[f.key] > 0 ? "+" : ""}${value[f.key]}`)}
         />
       ))}
     </div>

@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   X, Sliders, Spline, Droplets, Scissors, Download, Save, GitCompareArrows, Loader2,
+  History as HistoryIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { RENDERS_BUCKET } from "@/lib/storage";
 import { EditorRenderer } from "@/lib/editor/render";
 import { defaultRecipe, isIdentityRecipe, parseRecipe } from "@/lib/editor/recipe";
-import { maskToDataUrl, isMaskEmpty, featherCanvas, maskCoverage } from "@/lib/editor/mask";
+import {
+  maskToDataUrl, isMaskEmpty, featherCanvas, maskCoverage, compositeLayers, dataUrlToImageData, tintMask,
+} from "@/lib/editor/mask";
 import type { EditRecipe } from "@/lib/editor/types";
-import { useHistory } from "@/hooks/useHistory";
+import { useHistory, type HistoryKind } from "@/hooks/useHistory";
 import { downloadImage } from "@/components/canvas/ImageLightbox";
 import { AdjustmentsPanel } from "./AdjustmentsPanel";
 import { CurvesEditor } from "./CurvesEditor";
@@ -20,9 +23,16 @@ import { MaskCanvas } from "./MaskCanvas";
 import { Histogram } from "./Histogram";
 import { BeforeAfterSlider } from "./BeforeAfterSlider";
 import { EditorSlider } from "./EditorSlider";
+import { LayersPanel, type EditLayer } from "./LayersPanel";
+import { HistoryPanel } from "./HistoryPanel";
 import { EDITOR_PRESETS } from "./presets";
 
-type Tab = "adjust" | "curves" | "hsl" | "mask";
+type Tab = "adjust" | "curves" | "hsl" | "mask" | "history";
+
+let layerSeq = 0;
+function makeLayer(name: string): EditLayer {
+  return { id: `layer-${++layerSeq}-${Math.random().toString(36).slice(2, 7)}`, name, visible: true, mode: "add", invert: false, data: null };
+}
 
 // Pull a human-readable message out of a failed API response.
 async function readErr(res: Response): Promise<string> {
@@ -58,11 +68,21 @@ export function ImageEditorModal({
   const [coverage, setCoverage] = useState(0);
   const [loaded, setLoaded] = useState<{ img: HTMLImageElement; w: number; h: number } | null>(null);
 
+  // Mask is a stack of selection layers; their composite drives the renderer.
+  const [layers, setLayers] = useState<EditLayer[]>([makeLayer("Layer 1")]);
+  const [activeLayerId, setActiveLayerId] = useState<string>(layers[0].id);
+
   const glCanvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<EditorRenderer | null>(null);
   const maskCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dimsRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 });
   const rafRef = useRef<number>(0);
+  // Mirrors for use inside stable callbacks (avoid stale closures / extra deps).
+  const layersRef = useRef(layers);
+  useEffect(() => { layersRef.current = layers; }, [layers]);
+  const activeLayerIdRef = useRef(activeLayerId);
+  useEffect(() => { activeLayerIdRef.current = activeLayerId; }, [activeLayerId]);
+  const maskRestored = useRef(false);
 
   const recipe = useHistory<EditRecipe>(
     initialRecipe ? parseRecipe(initialRecipe) : defaultRecipe(),
@@ -151,35 +171,116 @@ export function ImageEditorModal({
     rendererRef.current?.setMask(feather > 0 ? featherCanvas(canvas, feather) : canvas);
   }, []);
 
-  // Mask painter emits its canvas; sync into the renderer + recipe metadata.
-  const onMaskUpdate = useCallback((canvas: HTMLCanvasElement | null) => {
-    maskCanvasRef.current = canvas;
+  // Flatten visible layers → renderer + recipe mask metadata. `historyLabel`
+  // records a step only when the selection toggles on/off (not on every stroke).
+  const applyComposite = useCallback((nextLayers: EditLayer[], historyLabel?: string) => {
     const { w, h } = dimsRef.current;
-    const data = canvas ? canvas.getContext("2d")!.getImageData(0, 0, w, h) : null;
-    const empty = !data || isMaskEmpty(data);
-    setCoverage(data ? maskCoverage(data) : 0);
+    if (!w || !h) return;
+    const composite = compositeLayers(nextLayers, w, h);
+    const data = composite.getContext("2d")!.getImageData(0, 0, w, h);
+    const empty = isMaskEmpty(data);
+    maskCanvasRef.current = empty ? null : composite;
+    setCoverage(empty ? 0 : maskCoverage(data));
     const feather = recipe.present.mask?.feather ?? 0;
-    applyMaskTexture(empty ? null : canvas, feather);
-    recipe.replace({
+    applyMaskTexture(empty ? null : composite, feather);
+    const wasActive = !!recipe.present.mask;
+    const nextRecipe: EditRecipe = {
       ...recipe.present,
-      mask: empty
-        ? null
-        : { dataUrl: "", width: w, height: h, invert: recipe.present.mask?.invert ?? false, feather },
-    });
-    if (!compareUrl) scheduleRender(recipe.present);
+      mask: empty ? null : { dataUrl: "", width: w, height: h, invert: recipe.present.mask?.invert ?? false, feather },
+    };
+    if (historyLabel && wasActive !== !empty) recipe.push(nextRecipe, empty ? "Mask cleared" : historyLabel, "mask");
+    else recipe.replace(nextRecipe);
+    if (!compareUrl) scheduleRender(nextRecipe);
   }, [recipe, applyMaskTexture, compareUrl, scheduleRender]);
 
-  const setRecipe = (patch: Partial<EditRecipe>, commit: boolean) => {
+  // Mask painter emits the active layer's canvas; store it + recomposite.
+  const onMaskUpdate = useCallback((canvas: HTMLCanvasElement | null) => {
+    const { w, h } = dimsRef.current;
+    const data = canvas ? canvas.getContext("2d")!.getImageData(0, 0, w, h) : null;
+    const id = activeLayerIdRef.current;
+    const next = layersRef.current.map((l) => (l.id === id ? { ...l, data } : l));
+    setLayers(next);
+    applyComposite(next, "Mask applied");
+  }, [applyComposite]);
+
+  // Restore a previously-saved mask into the first layer once the image is ready.
+  useEffect(() => {
+    if (!ready || maskRestored.current) return;
+    maskRestored.current = true;
+    const saved = recipe.present.mask;
+    if (!saved?.dataUrl) return;
+    const { w, h } = dimsRef.current;
+    let cancelled = false;
+    dataUrlToImageData(saved.dataUrl, w, h)
+      .then((data) => {
+        if (cancelled) return;
+        const next = layersRef.current.map((l, i) => (i === 0 ? { ...l, data } : l));
+        setLayers(next);
+        applyComposite(next);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  // ── Mask layer operations ──────────────────────────────────────────────────
+  const addLayer = () => {
+    const l = makeLayer(`Layer ${layers.length + 1}`);
+    setLayers([...layers, l]);
+    setActiveLayerId(l.id);
+  };
+  const removeLayer = (id: string) => {
+    let next = layers.filter((l) => l.id !== id);
+    if (next.length === 0) next = [makeLayer("Layer 1")];
+    setLayers(next);
+    if (id === activeLayerId) setActiveLayerId(next[0].id);
+    applyComposite(next);
+  };
+  const patchLayer = (id: string, patch: Partial<EditLayer>, recompose: boolean) => {
+    const next = layers.map((l) => (l.id === id ? { ...l, ...patch } : l));
+    setLayers(next);
+    if (recompose) applyComposite(next);
+  };
+  const moveLayer = (id: string, dir: -1 | 1) => {
+    const i = layers.findIndex((l) => l.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= layers.length) return;
+    const next = [...layers];
+    [next[i], next[j]] = [next[j], next[i]];
+    setLayers(next);
+    applyComposite(next);
+  };
+
+  // The other visible layers, pre-tinted, shown as faint context while painting
+  // the active one — so toggling any layer's visibility is visible on the canvas.
+  const activeLayer = layers.find((l) => l.id === activeLayerId);
+  const underlay = useMemo(() => {
+    if (!loaded) return null;
+    const others = layers.filter((l) => l.id !== activeLayerId && l.visible && l.data);
+    if (others.length === 0) return null;
+    return tintMask(compositeLayers(others, loaded.w, loaded.h), 16, 185, 185, 0.5);
+  }, [layers, activeLayerId, loaded]);
+
+  const setRecipe = (patch: Partial<EditRecipe>, commit: boolean, label = "Edit", kind: HistoryKind = "edit") => {
     const next = { ...recipe.present, ...patch };
-    if (commit) recipe.push(next);
-    else recipe.replace(next);
+    if (commit) recipe.push(next, label, kind); // discrete change (preset) → one entry
+    else recipe.preview(next);                   // live drag → previews, committed on release
+  };
+
+  // Live feather drag: preview without spamming history; commit on release.
+  const previewMaskFeather = (feather: number) => {
+    if (!recipe.present.mask) return;
+    const mask = { ...recipe.present.mask, feather };
+    recipe.preview({ ...recipe.present, mask });
+    applyMaskTexture(maskCanvasRef.current, feather);
+    if (!compareUrl) scheduleRender({ ...recipe.present, mask });
   };
 
   // Update mask metadata (invert/feather) + re-sync the renderer texture/preview.
-  const setMaskField = (patch: { invert?: boolean; feather?: number }) => {
+  const setMaskField = (patch: { invert?: boolean; feather?: number }, label: string) => {
     if (!recipe.present.mask) return;
     const mask = { ...recipe.present.mask, ...patch };
-    recipe.push({ ...recipe.present, mask });
+    recipe.push({ ...recipe.present, mask }, label, "mask");
     applyMaskTexture(maskCanvasRef.current, mask.feather);
     if (!compareUrl) scheduleRender({ ...recipe.present, mask });
   };
@@ -267,10 +368,21 @@ export function ImageEditorModal({
     { key: "curves", label: "Curves", icon: Spline },
     { key: "hsl", label: "Color HSL", icon: Droplets },
     { key: "mask", label: "Mask", icon: Scissors },
+    { key: "history", label: "History", icon: HistoryIcon },
   ];
 
+  const resetAll = () => {
+    recipe.reset(defaultRecipe(), "Reset all", "reset");
+    const fresh = makeLayer("Layer 1");
+    setLayers([fresh]);
+    setActiveLayerId(fresh.id);
+    maskCanvasRef.current = null;
+    setCoverage(0);
+    applyMaskTexture(null, 0);
+  };
+
   const body = (
-    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-neutral-100">
+    <div className="editor-modal fixed inset-0 z-50 flex flex-col bg-neutral-950 text-neutral-100">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
         <div className="flex items-center gap-2 text-sm font-medium">
@@ -334,23 +446,40 @@ export function ImageEditorModal({
               <BeforeAfterSlider beforeUrl={imageUrl} afterUrl={compareUrl} />
             </div>
           )}
-          {/* Mask painter (only on mask tab) */}
+          {/* Mask painter (only on mask tab) — keyed per layer so switching the
+              active layer reloads its painted pixels into the canvas. */}
           {ready && !compareUrl && tab === "mask" && loaded && (
             <div className="h-full w-full max-w-3xl">
               <MaskCanvas
+                key={activeLayerId}
                 image={loaded.img}
                 width={loaded.w}
                 height={loaded.h}
+                initial={activeLayer?.data ?? null}
+                underlay={underlay}
+                activeVisible={activeLayer?.visible ?? true}
                 onMaskUpdate={onMaskUpdate}
               />
             </div>
           )}
-          {/* WebGL preview (hidden, not unmounted, on mask/compare to keep GL alive) */}
+          {/* WebGL preview (hidden, not unmounted, on mask/compare to keep GL alive).
+              Stays visible on the History tab so jumping steps shows the photo at
+              that point. */}
           <canvas
             ref={glCanvasRef}
             className={`max-h-full max-w-full object-contain shadow-2xl ${tab === "mask" || compareUrl ? "hidden" : ""}`}
             style={{ imageRendering: "auto" }}
           />
+
+          {/* Tie the preview to the selected history step. */}
+          {ready && !compareUrl && tab === "history" && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+              <span className="rounded-full bg-black/60 px-3 py-1 text-[11px] text-white/90 backdrop-blur-sm">
+                Showing: <span className="font-medium">{recipe.timeline[recipe.position]?.label ?? "Original"}</span>
+                {recipe.position === 0 ? " (original)" : ` · step ${recipe.position}/${recipe.timeline.length - 1}`}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Right rail */}
@@ -375,7 +504,7 @@ export function ImageEditorModal({
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {tab !== "mask" && (
+            {tab !== "mask" && tab !== "history" && (
               <div className="mb-4">
                 <Histogram thumb={thumb} />
               </div>
@@ -390,7 +519,7 @@ export function ImageEditorModal({
                       <button
                         key={p.name}
                         type="button"
-                        onClick={() => setRecipe({ adjustments: { ...recipe.present.adjustments, ...p.adjustments } }, true)}
+                        onClick={() => setRecipe({ adjustments: { ...recipe.present.adjustments, ...p.adjustments } }, true, `Preset · ${p.name}`, "preset")}
                         className="rounded-md border border-neutral-700 px-2 py-1.5 text-[11px] text-neutral-300 hover:border-blue-500 hover:text-white"
                       >
                         {p.name}
@@ -401,7 +530,7 @@ export function ImageEditorModal({
                 <AdjustmentsPanel
                   value={recipe.present.adjustments}
                   onChange={(adjustments) => setRecipe({ adjustments }, false)}
-                  onCommit={() => recipe.push(recipe.present)}
+                  onCommit={(label) => recipe.commit(label ?? "Basic adjustment", "basic")}
                 />
               </>
             )}
@@ -409,21 +538,44 @@ export function ImageEditorModal({
               <CurvesEditor
                 value={recipe.present.curves}
                 onChange={(curves) => setRecipe({ curves }, false)}
-                onCommit={() => recipe.push(recipe.present)}
+                onCommit={() => recipe.commit("Curve adjustment", "curve")}
               />
             )}
             {tab === "hsl" && (
               <HslPanel
                 value={recipe.present.hsl}
                 onChange={(hsl) => setRecipe({ hsl }, false)}
-                onCommit={() => recipe.push(recipe.present)}
+                onCommit={() => recipe.commit("Color (HSL)", "hsl")}
+              />
+            )}
+            {tab === "history" && (
+              <HistoryPanel
+                timeline={recipe.timeline}
+                position={recipe.position}
+                onJump={recipe.jumpTo}
+                onUndo={recipe.undo}
+                onRedo={recipe.redo}
+                canUndo={recipe.canUndo}
+                canRedo={recipe.canRedo}
               />
             )}
             {tab === "mask" && (
               <div className="space-y-4 text-xs">
-                <p className="text-neutral-400">
-                  Paint a selection on the canvas to confine every adjustment to that region.
-                </p>
+                {/* Mask layer stack */}
+                <LayersPanel
+                  layers={layers}
+                  activeId={activeLayerId}
+                  onSelect={setActiveLayerId}
+                  onAdd={addLayer}
+                  onRemove={removeLayer}
+                  onToggleVisible={(id) => patchLayer(id, { visible: !layers.find((l) => l.id === id)?.visible }, true)}
+                  onSetMode={(id, mode) => patchLayer(id, { mode }, true)}
+                  onToggleInvert={(id) => patchLayer(id, { invert: !layers.find((l) => l.id === id)?.invert }, true)}
+                  onRename={(id, name) => patchLayer(id, { name }, false)}
+                  onMove={moveLayer}
+                />
+
+                <div className="h-px bg-neutral-800" />
 
                 {/* Coverage readout */}
                 <div>
@@ -445,7 +597,7 @@ export function ImageEditorModal({
                         key={label}
                         type="button"
                         disabled={!recipe.present.mask}
-                        onClick={() => setMaskField({ invert: inv })}
+                        onClick={() => setMaskField({ invert: inv }, `Edits to ${label} selection`)}
                         className={`flex-1 rounded-md py-1.5 text-[11px] capitalize transition-colors disabled:opacity-40 ${
                           (recipe.present.mask?.invert ?? false) === inv && recipe.present.mask
                             ? "bg-blue-600 text-white"
@@ -465,7 +617,8 @@ export function ImageEditorModal({
                   min={0}
                   max={100}
                   defaultValue={0}
-                  onChange={(feather) => setMaskField({ feather })}
+                  onChange={previewMaskFeather}
+                  onCommit={() => recipe.commit(`Feather ${recipe.present.mask?.feather ?? 0}px`, "mask")}
                 />
 
                 <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-2.5 text-[11px] text-neutral-500">
@@ -480,7 +633,7 @@ export function ImageEditorModal({
           </div>
 
           <div className="flex items-center justify-between border-t border-neutral-800 px-4 py-2 text-[11px] text-neutral-500">
-            <button onClick={() => recipe.reset(defaultRecipe())} className="hover:text-neutral-300">Reset all</button>
+            <button onClick={resetAll} className="hover:text-neutral-300">Reset all</button>
             <div className="flex gap-3">
               <button onClick={recipe.undo} disabled={!recipe.canUndo} className="disabled:opacity-30 hover:text-neutral-300">Undo</button>
               <button onClick={recipe.redo} disabled={!recipe.canRedo} className="disabled:opacity-30 hover:text-neutral-300">Redo</button>
