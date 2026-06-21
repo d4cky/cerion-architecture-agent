@@ -13,7 +13,7 @@ import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSo
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
-import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, type LucideIcon } from "lucide-react";
+import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, Users, type LucideIcon } from "lucide-react";
 
 const RENDERS_BUCKET = "renders";
 
@@ -53,6 +53,7 @@ const TOOLS: { icon: LucideIcon; title: string; desc: string; href: string }[] =
   { icon: Zap, title: "Batch render", desc: "One brief across many renders", href: "/batch" },
   { icon: LayoutGrid, title: "Presentation boards", desc: "Client-ready PDF boards", href: "/boards" },
   { icon: LineChart, title: "Render insights", desc: "QC, spend & model trends", href: "/insights" },
+  { icon: Users, title: "Collaboration", desc: "Shared projects & teammates", href: "/collaborate" },
   { icon: Share2, title: "Team & sharing", desc: "Read-only share links", href: "/team" },
   { icon: Layers, title: "Style library", desc: "Reusable generation presets", href: "/styles" },
 ];

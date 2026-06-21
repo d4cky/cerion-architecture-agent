@@ -19,6 +19,8 @@ import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
 import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/canvas/GenerationStudioPanel";
+import { useProjectPresence } from "@/hooks/useProjectPresence";
+import PresenceBar from "@/components/projects/PresenceBar";
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
@@ -276,6 +278,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [showPrompt, setShowPrompt] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
+  // Live presence: broadcast what this user is doing so collaborators see it in real time.
+  const presenceActivity = editorOpen ? "editing" : status === "generating" ? "generating" : "viewing";
+  const presentUsers = useProjectPresence(projectId, presenceActivity);
 
   async function handleRestoreFromTrash() {
     setProjectActionBusy(true);
@@ -431,6 +436,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                <PresenceBar users={presentUsers} />
                 <button
                   type="button"
                   onClick={() => setCollabOpen(true)}
