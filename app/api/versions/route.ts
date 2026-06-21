@@ -71,6 +71,8 @@ export async function POST(req: NextRequest) {
       source: b.source,
       is_winner: b.isWinner,
       edit_recipe: b.editRecipe ?? null,
+      created_by: user.id,
+      author_email: user.email ?? null,
     })
     .select()
     .single();

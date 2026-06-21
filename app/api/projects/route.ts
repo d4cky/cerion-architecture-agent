@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   // v0 is the base version — null image_url for text_to_image (nothing to show yet).
   const { data: v0, error: vErr } = await supabase
     .from("render_versions")
-    .insert({ project_id: project.id, image_url: sourcePath ?? null, status: "ready", resolution: "final" })
+    .insert({ project_id: project.id, image_url: sourcePath ?? null, status: "ready", resolution: "final", created_by: user.id, author_email: user.email ?? null })
     .select()
     .single();
   if (vErr) return NextResponse.json({ error: vErr.message }, { status: 500 });

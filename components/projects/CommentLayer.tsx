@@ -26,6 +26,9 @@ interface Props {
   viewer: Viewer;
   /** Notify collaborators (broadcastSync) that comments changed. */
   onChanged: () => void;
+  /** Live image zoom. Markers/cards counter-scale by 1/scale so they stay readable while
+   *  their positions still track the zoomed/panned image. */
+  scale?: number;
 }
 
 async function fetchComments(versionId: string): Promise<RenderComment[]> {
@@ -39,7 +42,8 @@ async function fetchComments(versionId: string): Promise<RenderComment[]> {
  * so zoom/pan beneath it keep working — only the pins, popovers and (in comment mode) the
  * click-catcher opt back into pointer events.
  */
-export default function CommentLayer({ versionId, commentMode, onExitCommentMode, viewer, onChanged }: Props) {
+export default function CommentLayer({ versionId, commentMode, onExitCommentMode, viewer, onChanged, scale = 1 }: Props) {
+  const inv = 1 / scale; // counter-scale factor so overlaid UI stays a constant on-screen size
   const queryClient = useQueryClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<{ x: number; y: number } | null>(null);
@@ -115,12 +119,13 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
   }
 
   // Anchor popovers left/right + up/down of the pin depending on which quadrant it's in,
-  // so a card near an edge stays on-canvas.
+  // so a card near an edge stays on-canvas. Counter-scaled (1/scale) to stay readable.
   function anchorStyle(x: number, y: number): React.CSSProperties {
     return {
       left: `${x * 100}%`,
       top: `${y * 100}%`,
-      transform: `translate(${x > 0.6 ? "-100%" : "0"}, ${y > 0.7 ? "-100%" : "0"}) translate(${x > 0.6 ? "-12px" : "16px"}, ${y > 0.7 ? "-12px" : "12px"})`,
+      transformOrigin: `${x > 0.6 ? "right" : "left"} ${y > 0.7 ? "bottom" : "top"}`,
+      transform: `translate(${x > 0.6 ? "-100%" : "0"}, ${y > 0.7 ? "-100%" : "0"}) translate(${x > 0.6 ? "-12px" : "16px"}, ${y > 0.7 ? "-12px" : "12px"}) scale(${inv})`,
     };
   }
 
@@ -137,7 +142,10 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
           />
           {!draft && (
             <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-cerion-accent px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
+              <span
+                style={{ transform: `scale(${inv})`, transformOrigin: "top center" }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-cerion-accent px-3 py-1.5 text-xs font-semibold text-white shadow-lg"
+              >
                 <MessageSquarePlus className="h-3.5 w-3.5" /> Click anywhere on the render to comment
               </span>
             </div>
@@ -152,15 +160,20 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
         const canMod = canModifyComment(c, viewer);
         return (
           <div key={c.id} className="pointer-events-none absolute inset-0 z-20">
-            <button
-              type="button"
-              onClick={() => { setDraft(null); setOpenId(isOpen ? null : c.id); }}
-              style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%`, backgroundColor: color }}
-              className={`pointer-events-auto absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full rounded-bl-none text-xs font-bold text-white shadow-lg ring-2 ring-white transition-transform hover:scale-110 dark:ring-neutral-900 ${c.resolved ? "opacity-50" : ""} ${isOpen ? "scale-110 ring-cerion-accent" : ""}`}
-              title={`${authorName(c.author_email)} · ${timeAgo(c.created_at)}`}
+            <span
+              className="absolute"
+              style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%`, transform: `translate(-50%, -50%) scale(${inv})` }}
             >
-              {c.resolved ? <Check className="h-4 w-4" /> : i + 1}
-            </button>
+              <button
+                type="button"
+                onClick={() => { setDraft(null); setOpenId(isOpen ? null : c.id); }}
+                style={{ backgroundColor: color }}
+                className={`pointer-events-auto flex h-8 w-8 items-center justify-center rounded-full rounded-bl-none text-xs font-bold text-white shadow-lg ring-2 ring-white transition-transform hover:scale-110 dark:ring-neutral-900 ${c.resolved ? "opacity-50" : ""} ${isOpen ? "scale-110 ring-cerion-accent" : ""}`}
+                title={`${authorName(c.author_email)} · ${timeAgo(c.created_at)}`}
+              >
+                {c.resolved ? <Check className="h-4 w-4" /> : i + 1}
+              </button>
+            </span>
 
             {isOpen && (
               <div
@@ -212,8 +225,8 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
       {draft && (
         <div className="pointer-events-none absolute inset-0 z-30">
           <span
-            style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
-            className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full rounded-bl-none bg-cerion-accent shadow-lg ring-2 ring-white dark:ring-neutral-900"
+            style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%`, transform: `translate(-50%, -50%) scale(${inv})` }}
+            className="absolute h-8 w-8 animate-pulse rounded-full rounded-bl-none bg-cerion-accent shadow-lg ring-2 ring-white dark:ring-neutral-900"
           />
           <div style={anchorStyle(draft.x, draft.y)} className="pointer-events-auto absolute z-40 w-72 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl dark:border-neutral-700 dark:bg-neutral-900">
             <textarea
@@ -253,6 +266,7 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
         <button
           type="button"
           onClick={() => setShowResolved((v) => !v)}
+          style={{ transform: `scale(${inv})`, transformOrigin: "bottom left" }}
           className="pointer-events-auto absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur transition-colors hover:bg-black/75"
         >
           <Check className="h-3.5 w-3.5 text-emerald-400" />

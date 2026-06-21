@@ -34,5 +34,8 @@ export interface RenderVersion {
   is_winner: boolean;
   title: string | null;
   edit_recipe?: unknown | null; // EditRecipe JSON when produced by the in-app editor
+  // Version-history attribution (migration 0017) — who created this render.
+  created_by?: string | null;
+  author_email?: string | null;
   signedUrl?: string; // attached at read time
 }

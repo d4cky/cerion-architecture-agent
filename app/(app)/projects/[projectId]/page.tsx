@@ -494,17 +494,20 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 current={current}
                 status={status}
                 onImageError={handleImageError}
+                overlay={({ scale }) =>
+                  current && !isBaseVersion(current) && current.signedUrl ? (
+                    <CommentLayer
+                      versionId={current.id}
+                      commentMode={commentMode}
+                      onExitCommentMode={() => setCommentMode(false)}
+                      viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
+                      onChanged={broadcastSync}
+                      scale={scale}
+                    />
+                  ) : null
+                }
               />
               <LiveCursors cursors={cursors} />
-              {current && !isBaseVersion(current) && current.signedUrl && (
-                <CommentLayer
-                  versionId={current.id}
-                  commentMode={commentMode}
-                  onExitCommentMode={() => setCommentMode(false)}
-                  viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
-                  onChanged={broadcastSync}
-                />
-              )}
             </div>
           </div>
 

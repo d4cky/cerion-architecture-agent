@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RenderVersion } from "@/lib/db/types";
 import { CompareViewer } from "@/components/canvas/CompareViewer";
 import { VersionNameEditor } from "@/components/canvas/VersionNameEditor";
+import { versionAuthor } from "@/lib/versions/attribution";
+import { RotateCcw } from "lucide-react";
 import { useAspectMismatch, type CompareFitMode, type CompareZoomMode } from "@/components/canvas/CompareSlider";
 
 type TreeNode = { version: RenderVersion; children: TreeNode[] }
@@ -155,7 +157,7 @@ function VersionChip({
 
       {/* Detail panel — expands inline below the chip */}
       {showInfo && (
-        <div className="mb-1 mt-0.5 rounded-lg border border-neutral-100 bg-white px-3 py-2.5 text-[11px] shadow-sm">
+        <div className="mb-1 mt-0.5 rounded-lg border border-neutral-100 bg-white px-3 py-2.5 text-[11px] shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
           {onRenameVersion && (
             <div className="mb-2.5">
               <VersionNameEditor
@@ -166,9 +168,26 @@ function VersionChip({
               />
             </div>
           )}
-          <p className="mb-1.5 font-medium text-neutral-400">{formatDate(version.created_at)}</p>
+          {/* Author attribution — who created this render + when */}
+          {(() => {
+            const author = versionAuthor(version);
+            return (
+              <div className="mb-1.5 flex items-center gap-2">
+                {author ? (
+                  <span style={{ backgroundColor: author.color }} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white">
+                    {author.initials}
+                  </span>
+                ) : (
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-neutral-200 text-[9px] font-semibold text-neutral-500 dark:bg-neutral-700">?</span>
+                )}
+                <span className="min-w-0 truncate font-medium text-neutral-500 dark:text-neutral-300">
+                  {author ? author.name : "Unknown"} · {formatDate(version.created_at)}
+                </span>
+              </div>
+            );
+          })()}
           {version.feedback_text ? (
-            <p className="break-words leading-relaxed text-neutral-700">{version.feedback_text}</p>
+            <p className="break-words leading-relaxed text-neutral-700 dark:text-neutral-200">{version.feedback_text}</p>
           ) : (
             <p className="italic text-neutral-400">No prompt</p>
           )}
@@ -178,6 +197,16 @@ function VersionChip({
             <span className="capitalize">{version.resolution}</span>
             {version.source !== "revise" && <span className="capitalize">{version.source}</span>}
           </div>
+          {/* Restore: make this version the working one (the canvas + next generation branch from it) */}
+          {!isCurrent && (
+            <button
+              type="button"
+              onClick={() => { onSelect(version.id); setShowInfo(false); }}
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 transition-colors hover:border-cerion-accent/50 hover:text-cerion-accent dark:border-neutral-700 dark:text-neutral-200"
+            >
+              <RotateCcw className="h-3 w-3" /> Restore this version
+            </button>
+          )}
         </div>
       )}
     </div>

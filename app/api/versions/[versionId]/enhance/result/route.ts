@@ -102,6 +102,8 @@ export async function POST(
       source: "final",
       is_winner: true,
       title,
+      created_by: user.id,
+      author_email: user.email ?? null,
     })
     .select()
     .single();

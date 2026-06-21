@@ -34,10 +34,14 @@ export function RenderViewport({
   current,
   status,
   onImageError,
+  overlay,
 }: {
   current?: RenderVersion;
   status: LoopStatus;
   onImageError?: () => void;
+  // Rendered INSIDE the zoom/pan transform so anything positioned here (e.g. comment pins)
+  // tracks the image as it scales and moves. Receives the live scale for counter-scaling UI.
+  overlay?: (ctx: { scale: number }) => React.ReactNode;
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
@@ -216,19 +220,27 @@ export function RenderViewport({
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={current.signedUrl}
-              alt="current render"
-              className={imgCls}
+            {/* The image AND the overlay share this transform, so pins move/scale with the
+                image. The container's aspect-ratio matches the image, so % positions in here
+                map 1:1 onto image pixels (no letterbox offset). */}
+            <div
+              className="relative h-full w-full"
               style={{
                 transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
                 transformOrigin: "center center",
               }}
-              draggable={false}
-              onLoad={handleImgLoad}
-              onError={handleImgError}
-            />
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={current.signedUrl}
+                alt="current render"
+                className={imgCls}
+                draggable={false}
+                onLoad={handleImgLoad}
+                onError={handleImgError}
+              />
+              {overlay?.({ scale })}
+            </div>
           </div>
         ) : (
           <div className="flex max-w-xs flex-col items-center gap-2 px-6 text-center">
