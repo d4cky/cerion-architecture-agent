@@ -98,6 +98,11 @@ export const uploadSignedDownloadSchema = z.object({
   path: z.string().min(1),
 });
 
+// User-set daily spend cap ($0..$1000; 0 pauses spending).
+export const updateLimitSchema = z.object({
+  dailyCap: z.number().min(0).max(1000),
+});
+
 export const projectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash") }),
   z.object({ action: z.literal("restore") }),

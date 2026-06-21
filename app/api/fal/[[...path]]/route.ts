@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { sumTodayCostUsd } from "@/lib/spend";
+import { resolveDailyCap } from "@/lib/usage/limits";
 
 const TARGET_HEADER = "x-fal-target-url";
 
@@ -47,10 +48,19 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
   }
 
-  // 4. daily spend cap — checked on every generation (POST) call
+  // 4. daily spend cap — checked on every generation (POST) call. Uses the user's own cap
+  //    (Account → Usage) when set, else the system default.
   if (req.method === "POST") {
     const spent = await sumTodayCostUsd(supabase);
-    const cap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("daily_spend_cap_usd")
+      .eq("id", user.id)
+      .maybeSingle();
+    const cap = resolveDailyCap(
+      (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null,
+      Number(process.env.DAILY_SPEND_CAP_USD ?? 2),
+    );
     if (spent >= cap) {
       return NextResponse.json(
         { error: "daily_spend_cap_exceeded", spent, cap },

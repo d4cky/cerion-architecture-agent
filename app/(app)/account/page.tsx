@@ -5,8 +5,11 @@ import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
 import ChangePassword from "@/components/account/ChangePassword";
 import MfaSettings from "@/components/account/MfaSettings";
-import UsageSparkline from "@/components/account/UsageSparkline";
+import UsageHeatmap from "@/components/account/UsageHeatmap";
+import SpendLimitSettings from "@/components/account/SpendLimitSettings";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
+import { buildContributionGrid } from "@/lib/usage/contribution";
+import { resolveDailyCap, isCustomCap } from "@/lib/usage/limits";
 import { shortModelName } from "@/lib/ui/modelLabel";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +40,11 @@ export default async function AccountPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("plan, daily_spend_cap_usd")
+    .eq("id", user.id)
+    .maybeSingle();
   const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
   const plan = PLANS[planKey] ?? PLANS.studio;
 
@@ -45,9 +52,14 @@ export default async function AccountPage() {
   const { data: usageRows } = await supabase
     .from("render_versions")
     .select("model_used, cost_usd, created_at, resolution");
-  const usage = aggregateUsage((usageRows ?? []) as UsageRow[]);
+  const rows = (usageRows ?? []) as UsageRow[];
+  const usage = aggregateUsage(rows);
+  const grid = buildContributionGrid(rows);
   const usd = (n: number) => `$${n.toFixed(2)}`;
-  const dailyCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
+
+  const storedCap = (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null;
+  const defaultCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
+  const dailyCap = resolveDailyCap(storedCap, defaultCap);
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
@@ -108,10 +120,15 @@ export default async function AccountPage() {
           <UsageStat label="Spend (30d)" value={usd(usage.last30CostUsd)} />
         </div>
 
-        {/* 30-day render sparkline with floating tooltip */}
+        {/* Spending limit control */}
         <div className="mt-5">
-          <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Last 30 days</p>
-          <UsageSparkline daily={usage.daily} />
+          <SpendLimitSettings initialCap={dailyCap} defaultCap={defaultCap} initialCustom={isCustomCap(storedCap)} />
+        </div>
+
+        {/* GitHub-style usage contribution board */}
+        <div className="mt-5">
+          <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Usage activity</p>
+          <UsageHeatmap grid={grid} />
         </div>
 
         {/* Per-model breakdown */}
