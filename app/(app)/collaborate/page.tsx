@@ -103,7 +103,7 @@ function Section({ title, hint, items, onManage }: { title: string; hint: string
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">{title}</h2>
         <span className="text-xs text-neutral-400">{hint}</span>
       </div>
-      <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {items.map((c) => (
           <CollabCard key={c.id} c={c} onManage={onManage} />
         ))}
@@ -120,7 +120,7 @@ export default function CollaboratePage() {
   const shared = (data ?? []).filter((c) => c.shared);
 
   return (
-    <main className="mx-auto w-full max-w-5xl animate-fade-scale-in p-4 sm:p-6 lg:p-10">
+    <main className="w-full animate-fade-scale-in p-4 sm:p-6 lg:p-10">
       <div className="mb-3 flex items-center gap-2 text-sm text-neutral-400">
         <Link href="/dashboard" className="hover:text-neutral-700 dark:hover:text-neutral-200">Studio</Link>
         <span>/</span>
@@ -145,8 +145,8 @@ export default function CollaboratePage() {
       </div>
 
       {isLoading ? (
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((i) => (
+        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
             <div key={i} className="h-40 animate-pulse rounded-2xl border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-800/50" />
           ))}
         </div>

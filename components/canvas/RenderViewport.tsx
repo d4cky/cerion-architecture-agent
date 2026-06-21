@@ -39,9 +39,10 @@ export function RenderViewport({
   current?: RenderVersion;
   status: LoopStatus;
   onImageError?: () => void;
-  // Rendered INSIDE the zoom/pan transform so anything positioned here (e.g. comment pins)
-  // tracks the image as it scales and moves. Receives the live scale for counter-scaling UI.
-  overlay?: (ctx: { scale: number }) => React.ReactNode;
+  // Rendered as a FIXED overlay over the image area (outside the zoom/pan transform), so
+  // anything here (e.g. comment pins) stays anchored to the frame and doesn't drift when
+  // the image is zoomed or panned.
+  overlay?: React.ReactNode;
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
@@ -127,22 +128,37 @@ export function RenderViewport({
     setIsDragging(false);
   }, []);
 
-  // ── Scroll-to-zoom (cursor-aware) ─────────────────────────────────────────
-  const onWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    // Extract from the event NOW — e.currentTarget becomes null inside the setScale updater.
-    const rect = e.currentTarget.getBoundingClientRect();
-    const cx = e.clientX - rect.left - rect.width  / 2;
-    const cy = e.clientY - rect.top  - rect.height / 2;
-    setScale((s) => {
-      const next = clamp(s * factor);
+  // ── Scroll / pinch to zoom (cursor-aware, native + non-passive) ───────────
+  // A React onWheel listener is passive, so preventDefault() can't stop the browser from
+  // pinch-zooming the whole page. Bind a native non-passive listener instead, and use a
+  // smooth multiplicative (exponential) step so trackpad pinch feels natural.
+  const zoomRef  = useRef<HTMLDivElement>(null);
+  const scaleRef = useRef(1);
+  useLayoutEffect(() => { scaleRef.current = scale; }, [scale]);
+
+  useEffect(() => {
+    const el = zoomRef.current;
+    if (!el) return;
+    const onWheelNative = (e: WheelEvent) => {
+      // Block the page from scrolling/zooming while the pointer is over the canvas.
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const cx = e.clientX - rect.left - rect.width  / 2;
+      const cy = e.clientY - rect.top  - rect.height / 2;
+      // ctrlKey === trackpad pinch (small deltas, needs more gain); plain wheel is coarser.
+      const intensity = e.ctrlKey ? 0.012 : 0.0025;
+      const factor = Math.exp(-e.deltaY * intensity);
+      const s = scaleRef.current;
+      const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s * factor));
+      if (next === s) return;
+      setScale(next);
       setOffset((prev) => ({
         x: prev.x * (next / s) + cx * (1 - next / s),
         y: prev.y * (next / s) + cy * (1 - next / s),
       }));
-      return next;
-    });
+    };
+    el.addEventListener("wheel", onWheelNative, { passive: false });
+    return () => el.removeEventListener("wheel", onWheelNative);
   }, []);
 
   // ── Double-click to toggle 2× zoom ────────────────────────────────────────
@@ -201,6 +217,7 @@ export function RenderViewport({
   return (
     <div className="flex flex-col gap-2">
       <div
+        ref={zoomRef}
         className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 shadow-sm ${hasImage ? "bg-black" : "bg-neutral-100"}`}
         style={naturalSize
           ? { aspectRatio: `${naturalSize.w} / ${naturalSize.h}`, maxHeight: "75vh" }
@@ -210,37 +227,29 @@ export function RenderViewport({
         {hasImage ? (
           <div
             className={`flex h-full w-full select-none items-center justify-center overflow-hidden ${containerCursor}`}
-            style={{ touchAction: scale > 1 ? "none" : "pan-y" }}
+            style={{ touchAction: scale > 1 ? "none" : "pan-y", willChange: "transform" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onWheel={onWheel}
             onDoubleClick={onDoubleClick}
             onTouchStart={onTouchStart}
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
           >
-            {/* The image AND the overlay share this transform, so pins move/scale with the
-                image. The container's aspect-ratio matches the image, so % positions in here
-                map 1:1 onto image pixels (no letterbox offset). */}
-            <div
-              className="relative h-full w-full"
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={current.signedUrl}
+              alt="current render"
+              className={imgCls}
               style={{
                 transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
                 transformOrigin: "center center",
+                willChange: "transform",
               }}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={current.signedUrl}
-                alt="current render"
-                className={imgCls}
-                draggable={false}
-                onLoad={handleImgLoad}
-                onError={handleImgError}
-              />
-              {overlay?.({ scale })}
-            </div>
+              draggable={false}
+              onLoad={handleImgLoad}
+              onError={handleImgError}
+            />
           </div>
         ) : (
           <div className="flex max-w-xs flex-col items-center gap-2 px-6 text-center">
@@ -251,6 +260,10 @@ export function RenderViewport({
             </p>
           </div>
         )}
+
+        {/* Fixed overlay (comment pins, etc.) — sits over the image area but OUTSIDE the
+            pan/zoom transform, so it stays anchored to the frame. */}
+        {hasImage && overlay}
 
         {/* Shimmer overlay: generating / loading transition / error recovery */}
         {showOverlay && (

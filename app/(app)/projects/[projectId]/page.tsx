@@ -494,7 +494,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 current={current}
                 status={status}
                 onImageError={handleImageError}
-                overlay={({ scale }) =>
+                overlay={
                   current && !isBaseVersion(current) && current.signedUrl ? (
                     <CommentLayer
                       versionId={current.id}
@@ -502,7 +502,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                       onExitCommentMode={() => setCommentMode(false)}
                       viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
                       onChanged={broadcastSync}
-                      scale={scale}
                     />
                   ) : null
                 }
