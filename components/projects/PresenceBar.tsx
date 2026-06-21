@@ -1,17 +1,12 @@
 "use client";
 
-import type { PresentUser, PresenceActivity } from "@/hooks/useProjectPresence";
+import type { PresentUser, PresenceActivity } from "@/hooks/useProjectCollab";
+import { userColor } from "@/lib/presence/userColor";
 
 const ACTIVITY_LABEL: Record<PresenceActivity, string> = {
   viewing: "viewing",
   editing: "editing",
   generating: "generating",
-};
-// Ring/dot color by what the person is doing.
-const ACTIVITY_RING: Record<PresenceActivity, string> = {
-  viewing: "ring-neutral-300 dark:ring-neutral-600",
-  editing: "ring-cerion-accent",
-  generating: "ring-amber-400",
 };
 const ACTIVITY_DOT: Record<PresenceActivity, string> = {
   viewing: "bg-neutral-400",
@@ -23,14 +18,6 @@ function initials(email: string): string {
   const name = email.split("@")[0] ?? email;
   const parts = name.split(/[._-]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
-}
-
-// Deterministic avatar tint from the email so each person is visually distinct.
-function tint(email: string): string {
-  const palette = ["bg-cerion-ink", "bg-cerion-accent-dark", "bg-emerald-700", "bg-violet-700", "bg-rose-700", "bg-sky-700"];
-  let h = 0;
-  for (let i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
-  return palette[h % palette.length];
 }
 
 export default function PresenceBar({ users }: { users: PresentUser[] }) {
@@ -47,7 +34,8 @@ export default function PresenceBar({ users }: { users: PresentUser[] }) {
           <span
             key={u.email}
             title={`${u.self ? "You" : u.email} · ${ACTIVITY_LABEL[u.activity]}`}
-            className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ${ACTIVITY_RING[u.activity]} ${tint(u.email)}`}
+            style={{ backgroundColor: userColor(u.email), boxShadow: `0 0 0 2px ${userColor(u.email)}` }}
+            className="relative inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-white dark:ring-neutral-900"
           >
             {initials(u.email)}
             <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-neutral-900 ${ACTIVITY_DOT[u.activity]}`} />

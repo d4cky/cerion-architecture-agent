@@ -19,8 +19,9 @@ import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
 import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/canvas/GenerationStudioPanel";
-import { useProjectPresence } from "@/hooks/useProjectPresence";
+import { useProjectCollab } from "@/hooks/useProjectCollab";
 import PresenceBar from "@/components/projects/PresenceBar";
+import LiveCursors from "@/components/projects/LiveCursors";
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
@@ -168,6 +169,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     if (result?.version?.id && !controls?.generatorId) {
       setCurrentId(result.version.id);
       setSidebarTab("history");
+      broadcastSync(); // tell collaborators a new render landed so their view refreshes
       if (result.passedThreshold === false) setQcWarnVersionId(result.version.id);
       else if (result.passedThreshold === true) setQcWarnVersionId(null);
       // Title generates server-side after save; poll until it lands in the cache.
@@ -278,9 +280,21 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [showPrompt, setShowPrompt] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [collabOpen, setCollabOpen] = useState(false);
-  // Live presence: broadcast what this user is doing so collaborators see it in real time.
+  // Realtime collaboration: presence + live cursors + a sync ping so a teammate's new
+  // render appears here without a manual refresh.
   const presenceActivity = editorOpen ? "editing" : status === "generating" ? "generating" : "viewing";
-  const presentUsers = useProjectPresence(projectId, presenceActivity);
+  const { users: presentUsers, cursors, sendCursor, broadcastSync } = useProjectCollab(
+    projectId,
+    presenceActivity,
+    () => { void queryClient.invalidateQueries({ queryKey: ["project", projectId] }); },
+  );
+  const viewportWrapRef = useRef<HTMLDivElement>(null);
+  const onViewportMouseMove = (e: React.MouseEvent) => {
+    const el = viewportWrapRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    sendCursor((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+  };
 
   async function handleRestoreFromTrash() {
     setProjectActionBusy(true);
@@ -455,11 +469,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 )}
               </div>
             </div>
-            <RenderViewport
-              current={current}
-              status={status}
-              onImageError={handleImageError}
-            />
+            <div ref={viewportWrapRef} onMouseMove={onViewportMouseMove} className="relative">
+              <RenderViewport
+                current={current}
+                status={status}
+                onImageError={handleImageError}
+              />
+              <LiveCursors cursors={cursors} />
+            </div>
           </div>
 
           <GenerationAlerts status={status} error={error} onRetry={handleRetry} />

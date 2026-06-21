@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
 import { Users } from "lucide-react";
 import type { Collaboration, CollaborationMember } from "@/app/api/collaborations/route";
+import { userColor } from "@/lib/presence/userColor";
 
 const CollaboratorsModal = dynamic(() => import("@/components/projects/CollaboratorsModal"), { ssr: false });
 
@@ -20,13 +21,6 @@ function initials(email: string): string {
   const parts = name.split(/[._-]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
 }
-function tint(email: string): string {
-  const palette = ["bg-cerion-ink", "bg-cerion-accent-dark", "bg-emerald-700", "bg-violet-700", "bg-rose-700", "bg-sky-700"];
-  let h = 0;
-  for (let i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
-  return palette[h % palette.length];
-}
-
 function Avatars({ members }: { members: CollaborationMember[] }) {
   const visible = members.slice(0, 6);
   const overflow = members.length - visible.length;
@@ -36,7 +30,8 @@ function Avatars({ members }: { members: CollaborationMember[] }) {
         <span
           key={m.email}
           title={`${m.email} · ${m.role}${m.status === "pending" ? " (pending)" : ""}`}
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-white dark:ring-neutral-900 ${tint(m.email)} ${m.status === "pending" ? "opacity-50" : ""}`}
+          style={{ backgroundColor: userColor(m.email) }}
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-semibold text-white ring-2 ring-white dark:ring-neutral-900 ${m.status === "pending" ? "opacity-50" : ""}`}
         >
           {initials(m.email)}
         </span>
