@@ -6,6 +6,10 @@ import {
   canModifyComment,
   authorName,
   timeAgo,
+  projectPoint,
+  unprojectPoint,
+  isWithinBox,
+  type ViewTransform,
 } from "@/lib/comments/helpers";
 import type { RenderComment } from "@/lib/comments/types";
 
@@ -51,6 +55,52 @@ describe("relativePoint", () => {
   });
   it("returns the origin for a zero-size rect", () => {
     expect(relativePoint(10, 10, { left: 0, top: 0, width: 0, height: 0 })).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("projectPoint / unprojectPoint", () => {
+  const box = { width: 400, height: 300 };
+  it("at identity (scale 1, no offset) maps fractions to box pixels", () => {
+    const v: ViewTransform = { scale: 1, offset: { x: 0, y: 0 }, ...box };
+    expect(projectPoint(0.5, 0.5, v)).toEqual({ x: 200, y: 150 });
+    expect(projectPoint(0, 0, v)).toEqual({ x: 0, y: 0 });
+    expect(projectPoint(1, 1, v)).toEqual({ x: 400, y: 300 });
+  });
+  it("zooms about the box centre", () => {
+    const v: ViewTransform = { scale: 2, offset: { x: 0, y: 0 }, ...box };
+    // centre stays put; corners move outward by the scale factor
+    expect(projectPoint(0.5, 0.5, v)).toEqual({ x: 200, y: 150 });
+    expect(projectPoint(0, 0, v)).toEqual({ x: -200, y: -150 });
+  });
+  it("applies pan offset", () => {
+    const v: ViewTransform = { scale: 1, offset: { x: 50, y: -30 }, ...box };
+    expect(projectPoint(0.5, 0.5, v)).toEqual({ x: 250, y: 120 });
+  });
+  it("round-trips project → unproject for any transform", () => {
+    const v: ViewTransform = { scale: 2.5, offset: { x: 40, y: -60 }, ...box };
+    const p = projectPoint(0.3, 0.7, v);
+    const back = unprojectPoint(p.x, p.y, v);
+    expect(back.x).toBeCloseTo(0.3, 6);
+    expect(back.y).toBeCloseTo(0.7, 6);
+  });
+  it("unproject clamps to the unit range and guards a zero-size box", () => {
+    const v: ViewTransform = { scale: 1, offset: { x: 0, y: 0 }, ...box };
+    expect(unprojectPoint(-1000, -1000, v)).toEqual({ x: 0, y: 0 });
+    expect(unprojectPoint(99999, 99999, v)).toEqual({ x: 1, y: 1 });
+    expect(unprojectPoint(10, 10, { scale: 1, offset: { x: 0, y: 0 }, width: 0, height: 0 })).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe("isWithinBox", () => {
+  const v: ViewTransform = { scale: 1, offset: { x: 0, y: 0 }, width: 400, height: 300 };
+  it("is true inside the box and false once panned off it", () => {
+    expect(isWithinBox(200, 150, v)).toBe(true);
+    expect(isWithinBox(-5, 150, v)).toBe(false);
+    expect(isWithinBox(200, 400, v)).toBe(false);
+  });
+  it("honours a margin", () => {
+    expect(isWithinBox(-4, 150, v, 4)).toBe(true);
+    expect(isWithinBox(-5, 150, v, 4)).toBe(false);
   });
 });
 

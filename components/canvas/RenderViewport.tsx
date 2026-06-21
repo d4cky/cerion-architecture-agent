@@ -39,10 +39,11 @@ export function RenderViewport({
   current?: RenderVersion;
   status: LoopStatus;
   onImageError?: () => void;
-  // Rendered as a FIXED overlay over the image area (outside the zoom/pan transform), so
-  // anything here (e.g. comment pins) stays anchored to the frame and doesn't drift when
-  // the image is zoomed or panned.
-  overlay?: React.ReactNode;
+  // Rendered over the image area (outside the transform itself) but handed the live
+  // zoom/pan transform, so it can project image-space anchors (e.g. comment pins) to the
+  // correct on-screen position every frame — pins stay glued to image content, stay a
+  // constant size, and hide when panned off-image.
+  overlay?: (view: { scale: number; offset: { x: number; y: number } }) => React.ReactNode;
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
@@ -261,9 +262,9 @@ export function RenderViewport({
           </div>
         )}
 
-        {/* Fixed overlay (comment pins, etc.) — sits over the image area but OUTSIDE the
-            pan/zoom transform, so it stays anchored to the frame. */}
-        {hasImage && overlay}
+        {/* Overlay (comment pins, etc.) — lives over the image box but outside the transform;
+            it receives the live transform and projects image-space anchors itself. */}
+        {hasImage && overlay?.({ scale, offset })}
 
         {/* Shimmer overlay: generating / loading transition / error recovery */}
         {showOverlay && (

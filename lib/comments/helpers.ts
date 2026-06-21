@@ -8,6 +8,39 @@ export function clampUnit(n: number): number {
   return n;
 }
 
+export interface ViewTransform {
+  scale: number;
+  offset: { x: number; y: number };
+  width: number;
+  height: number;
+}
+
+/**
+ * Project an image-space anchor (fractions 0..1) to a pixel position inside the image box,
+ * applying the same `translate(offset) scale(scale)` (origin = box centre) the image uses.
+ * This is the single source of truth: a comment is stored in image space and re-projected
+ * to the current view every render, so it tracks image content under zoom/pan.
+ */
+export function projectPoint(x: number, y: number, v: ViewTransform): { x: number; y: number } {
+  return {
+    x: v.offset.x + v.width / 2 + v.scale * (x * v.width - v.width / 2),
+    y: v.offset.y + v.height / 2 + v.scale * (y * v.height - v.height / 2),
+  };
+}
+
+/** Inverse of projectPoint: a pixel position in the box → image-space fraction (clamped). */
+export function unprojectPoint(px: number, py: number, v: ViewTransform): { x: number; y: number } {
+  if (v.width <= 0 || v.height <= 0 || v.scale === 0) return { x: 0, y: 0 };
+  const ix = ((px - v.offset.x - v.width / 2) / v.scale + v.width / 2) / v.width;
+  const iy = ((py - v.offset.y - v.height / 2) / v.scale + v.height / 2) / v.height;
+  return { x: clampUnit(ix), y: clampUnit(iy) };
+}
+
+/** Is a projected pixel position within the visible image box (so its pin should show)? */
+export function isWithinBox(px: number, py: number, v: ViewTransform, margin = 0): boolean {
+  return px >= -margin && px <= v.width + margin && py >= -margin && py <= v.height + margin;
+}
+
 /**
  * Convert an absolute pointer position into a normalised point inside a rectangle.
  * Returns fractions (0..1) clamped to the box, so a pin maps correctly across screens.
