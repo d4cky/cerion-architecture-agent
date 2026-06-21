@@ -19,6 +19,18 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
   const { data: project } = await supabase.from("projects").select("*").eq("id", projectId).single();
   if (!project) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
+  // The caller's role drives read-only (viewer) vs edit (owner/editor) UI.
+  let myRole: "owner" | "editor" | "viewer" = "owner";
+  if (project.user_id !== user.id) {
+    const { data: m } = await supabase
+      .from("project_members")
+      .select("role")
+      .eq("project_id", projectId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    myRole = ((m as { role?: string } | null)?.role as "editor" | "viewer") ?? "viewer";
+  }
+
   const { data: versions } = await supabase
     .from("render_versions")
     .select("*")
@@ -35,7 +47,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
     signedUrl: v.image_url ? signed.get(v.image_url) : undefined,
   }));
 
-  return NextResponse.json({ project, versions: withUrls });
+  return NextResponse.json({ project, versions: withUrls, myRole });
 }
 
 /** Soft-delete (trash) or restore a project. */

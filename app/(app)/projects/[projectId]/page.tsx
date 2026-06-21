@@ -28,7 +28,8 @@ import { fetchVersionTitle } from "@/lib/title/fetchVersionTitle";
 import type { Project, RenderVersion } from "@/lib/db/types";
 import type { InputType } from "@/lib/engine/types";
 
-async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[] }> {
+type ProjectRole = "owner" | "editor" | "viewer";
+async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[]; myRole?: ProjectRole }> {
   const res = await fetch(`/api/projects/${id}`);
   if (!res.ok) throw new Error("failed to load project");
   return res.json();
@@ -257,8 +258,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
 
   const isTrashed = !!data?.project.deleted_at;
   const isGenerating = status === "generating";
-  const canApprove = !isTrashed && !!current && current.status !== "approved" && !isGenerating;
+  // Viewers get a read-only project: no generate/edit/approve. Owners + editors can edit.
+  const myRole: ProjectRole = data?.myRole ?? "owner";
+  const canEdit = myRole !== "viewer";
+  const canApprove = canEdit && !isTrashed && !!current && current.status !== "approved" && !isGenerating;
   const canRenderFinal =
+    canEdit &&
     !isTrashed &&
     !!current &&
     !isBaseVersion(current) &&
@@ -433,7 +438,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 >
                   <Users className="h-4 w-4" /> Share
                 </button>
-                {current?.signedUrl && !isTrashed && (
+                {canEdit && current?.signedUrl && !isTrashed && (
                   <button
                     type="button"
                     onClick={() => setEditorOpen(true)}
@@ -521,9 +526,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             {/* Both panels stay mounted — toggling visibility preserves in-progress generator
                 config across Create/History switches (and the auto-switch to History on generate). */}
             <div className={sidebarTab === "create" ? "" : "hidden"}>
+              {!canEdit && (
+                <div className="mb-3 rounded-xl border border-cerion-accent/30 bg-cerion-accent/10 px-3 py-2 text-xs font-medium text-cerion-accent">
+                  You have viewer access — you can browse renders but not generate or edit.
+                </div>
+              )}
               <div className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm sm:p-5">
                 <GenerationStudioPanel
-                  disabled={isGenerating || isTrashed}
+                  disabled={isGenerating || isTrashed || !canEdit}
                   inputKind={activeInputKind}
                   hasSourceImage={!!current?.signedUrl}
                   candidates={candidates}
