@@ -63,8 +63,8 @@ function formatDate(iso: string): string {
 
 function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
   if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
-  if (v.source === "compare") return "border-cyan-200 bg-cyan-50 text-neutral-800 hover:border-cyan-300 dark:border-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-50";
-  if (v.source === "board")   return "border-violet-200 bg-violet-50 text-neutral-800 hover:border-violet-300 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-50";
+  if (v.source === "compare") return "border-cerion-accent/25 bg-cerion-accent/10 text-neutral-800 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent";
+  if (v.source === "board")   return "border-cerion-accent/25 bg-cerion-accent/10 text-neutral-800 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent";
   if (v.source === "final")   return "border-amber-200 bg-amber-50 text-neutral-800 hover:border-amber-300 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-50";
   return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-700 dark:bg-[#2a2a2a] dark:text-neutral-100";
 }
@@ -101,7 +101,7 @@ function VersionChip({
         className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] min-h-[44px] min-w-[4.5rem] ${sourceBorderCls(version, isCurrent)}`}
       >
         {isBase
-          ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+          ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-cerion-accent/60" />
           : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
               version.status === "approved" ? "bg-emerald-400" :
               version.status === "failed"   ? "bg-red-400"     :
@@ -124,7 +124,7 @@ function VersionChip({
           className={`flex flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors active:scale-[0.98] ${sourceBorderCls(version, isCurrent)}`}
         >
           {isBase
-            ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+            ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-cerion-accent/60" />
             : <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                 version.status === "approved" ? "bg-emerald-400" :
                 version.status === "failed"   ? "bg-red-400"     :
@@ -132,7 +132,7 @@ function VersionChip({
               }`} />
           }
           <span className="flex-1 truncate font-medium">{label}</span>
-          {isBase     && <span className={isCurrent ? "text-sky-200"     : "text-sky-600"    }>source</span>}
+          {isBase     && <span className={isCurrent ? "text-cerion-accent"     : "text-cerion-accent"    }>source</span>}
           {isApproved && <span className={isCurrent ? "text-emerald-300" : "text-emerald-600"}>✓</span>}
         </button>
 
@@ -222,10 +222,10 @@ function BatchClusterBlock({
   const [open, setOpen] = useState(true);
   const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
   const isCompare = cluster.nodes[0]?.version.source === "compare";
-  const clusterDotCls = isCompare ? "bg-cyan-400" : "bg-violet-400";
+  const clusterDotCls = isCompare ? "bg-cerion-accent/60" : "bg-cerion-accent/60";
   const clusterBorderCls = isCompare
-    ? "border-cyan-200 bg-cyan-50/60 hover:border-cyan-300 dark:border-cyan-800 dark:bg-cyan-950/40"
-    : "border-violet-200 bg-violet-50/60 hover:border-violet-300 dark:border-violet-800 dark:bg-violet-950/40";
+    ? "border-cerion-accent/25 bg-cerion-accent/60 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/40"
+    : "border-cerion-accent/25 bg-cerion-accent/60 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/40";
   return (
     <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
       <button

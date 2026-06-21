@@ -24,7 +24,7 @@ function statusStyle(status: RenderVersion["status"]): string {
   switch (status) {
     case "approved":  return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300";
     case "failed":    return "bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300";
-    case "generating":return "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300";
+    case "generating":return "bg-cerion-accent/15 text-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent";
     default:          return "bg-neutral-100 text-neutral-600 dark:bg-[#2a2a2a] dark:text-neutral-300";
   }
 }
@@ -296,7 +296,7 @@ export function RenderViewport({
             {current.status}
           </span>
           {current.source === "compare" && (
-            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300" : "bg-neutral-100 text-neutral-500 dark:bg-[#2a2a2a] dark:text-neutral-300"}`}>
+            <span className={`rounded-full px-2 py-0.5 font-medium ${current.is_winner ? "bg-cerion-accent/15 text-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent" : "bg-neutral-100 text-neutral-500 dark:bg-[#2a2a2a] dark:text-neutral-300"}`}>
               ⇄ compare{current.is_winner ? " · winner" : ""}
             </span>
           )}

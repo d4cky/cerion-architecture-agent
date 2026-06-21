@@ -283,7 +283,7 @@ export default function StylesPage() {
                 })}
               </div>
               {draft.modelIds.length > 1 && (
-                <p className="text-[11px] text-cyan-700">Comparing {draft.modelIds.length} models — costs more per run.</p>
+                <p className="text-[11px] text-cerion-accent">Comparing {draft.modelIds.length} models — costs more per run.</p>
               )}
             </div>
           </div>

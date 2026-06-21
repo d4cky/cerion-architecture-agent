@@ -95,12 +95,12 @@ export function LayersPanel({
               key={l.id}
               className={`group relative overflow-hidden rounded-lg border transition-colors ${
                 active
-                  ? "border-blue-500/70 bg-blue-500/[0.07]"
+                  ? "border-cerion-accent/70 bg-cerion-accent/[0.07]"
                   : "border-neutral-800 bg-neutral-900/40 hover:border-neutral-700 hover:bg-neutral-900/70"
               }`}
             >
               {/* Active accent bar */}
-              {active && <span className="pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-blue-500" aria-hidden />}
+              {active && <span className="pointer-events-none absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-cerion-accent" aria-hidden />}
 
               <div className="flex items-center gap-2 px-2 py-2">
                 {/* Visibility — standalone button, always legible/clickable. */}
@@ -120,7 +120,7 @@ export function LayersPanel({
 
                 {/* Select region — click thumbnail or name to make this the active layer. */}
                 <div className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5" onClick={() => onSelect(l.id)}>
-                  <span className={`relative shrink-0 overflow-hidden rounded-md border ${active ? "border-blue-500" : "border-neutral-700"} ${l.visible ? "" : "opacity-40"}`}>
+                  <span className={`relative shrink-0 overflow-hidden rounded-md border ${active ? "border-cerion-accent" : "border-neutral-700"} ${l.visible ? "" : "opacity-40"}`}>
                     <LayerThumb data={l.data} />
                     {!l.visible && (
                       <span className="absolute inset-0 flex items-center justify-center bg-black/40">
@@ -139,7 +139,7 @@ export function LayersPanel({
                         l.visible ? "text-neutral-100" : "text-neutral-500"
                       }`}
                     />
-                    <span className={`px-1 text-[10px] ${active ? "text-blue-300/90" : "text-neutral-500"}`}>
+                    <span className={`px-1 text-[10px] ${active ? "text-cerion-accent/90" : "text-neutral-500"}`}>
                       {active ? "Editing · paint on canvas" : `${modeLabel}${l.invert ? " · Inverted" : ""}`}
                     </span>
                   </span>
@@ -170,7 +170,7 @@ export function LayersPanel({
 
               {/* Combine mode + invert — expanded only for the active layer. */}
               {active && (
-                <div className="flex items-center gap-2 border-t border-blue-500/15 bg-blue-500/[0.04] px-2.5 py-2">
+                <div className="flex items-center gap-2 border-t border-cerion-accent/15 bg-cerion-accent/[0.04] px-2.5 py-2">
                   <span className="text-[10px] font-medium uppercase tracking-wide text-neutral-500">Blend</span>
                   <div className="flex overflow-hidden rounded-md border border-neutral-700">
                     {([["add", Plus], ["subtract", Minus]] as const).map(([m, Icon]) => (
@@ -179,7 +179,7 @@ export function LayersPanel({
                         type="button"
                         onClick={() => onSetMode(l.id, m)}
                         className={`flex items-center gap-1 px-2 py-1 text-[10px] font-medium capitalize transition-colors ${
-                          l.mode === m ? "bg-blue-600 text-white" : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+                          l.mode === m ? "bg-cerion-accent text-white" : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
                         }`}
                       >
                         <Icon className="h-3 w-3" /> {m}
@@ -192,7 +192,7 @@ export function LayersPanel({
                     onClick={() => onToggleInvert(l.id)}
                     title="Invert this layer"
                     className={`ml-auto flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors ${
-                      l.invert ? "border-blue-500 bg-blue-600/20 text-blue-300" : "border-neutral-700 text-neutral-400 hover:text-neutral-200"
+                      l.invert ? "border-cerion-accent bg-cerion-accent/20 text-cerion-accent" : "border-neutral-700 text-neutral-400 hover:text-neutral-200"
                     }`}
                   >
                     <FlipHorizontal2 className="h-3 w-3" /> Invert

@@ -353,7 +353,7 @@ export default function BoardsPage() {
                     return (
                       <figure
                         key={r.id}
-                        className={`group relative break-inside-avoid ${editing ? "ring-2 ring-blue-500 ring-offset-2" : ""}`}
+                        className={`group relative break-inside-avoid ${editing ? "ring-2 ring-cerion-accent ring-offset-2" : ""}`}
                         style={{ gridColumn: `span ${span} / span ${span}` }}
                       >
                         <button
@@ -519,7 +519,7 @@ function FreeformItem({
   return (
     <div
       onPointerDown={(e) => drag(e, "move")}
-      className={`group absolute touch-none select-none ${selected ? "z-50 ring-2 ring-blue-500" : "ring-1 ring-transparent hover:ring-neutral-300"}`}
+      className={`group absolute touch-none select-none ${selected ? "z-50 ring-2 ring-cerion-accent" : "ring-1 ring-transparent hover:ring-neutral-300"}`}
       style={{ left: `${geom.x}%`, top: `${geom.y}%`, width: `${geom.w}%`, height: `${geom.h}%`, zIndex: selected ? 50 : z, cursor: "move" }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -535,7 +535,7 @@ function FreeformItem({
           {/* Resize handle */}
           <span
             onPointerDown={(e) => drag(e, "resize")}
-            className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border-2 border-blue-500 bg-white print:hidden"
+            className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border-2 border-cerion-accent bg-white print:hidden"
             aria-label="Resize"
           />
         </>

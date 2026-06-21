@@ -19,17 +19,17 @@ export default function UsageSparkline({ daily }: { daily: UsageDailyPoint[] }) 
   const txPct = pct < 0.15 ? -8 : pct > 0.85 ? -92 : -50;
 
   return (
-    <div className="relative pt-14">
+    <div className="relative pt-9">
       {active && (
         <div
           className="pointer-events-none absolute top-0 z-10"
           style={{ left: `${pct * 100}%`, transform: `translateX(${txPct}%)` }}
         >
-          <div className="animate-fade-scale-in whitespace-nowrap rounded-xl bg-cerion-ink px-4 py-2.5 text-white shadow-xl ring-1 ring-black/10">
-            <p className="text-xs font-medium uppercase tracking-wide text-white/55">{active.date}</p>
-            <p className="mt-0.5 text-base font-semibold tabular-nums">
+          <div className="animate-fade-scale-in whitespace-nowrap rounded-lg bg-cerion-ink px-2.5 py-1.5 text-white shadow-lg ring-1 ring-black/10">
+            <p className="text-[9px] font-medium uppercase tracking-wide text-white/55">{active.date}</p>
+            <p className="mt-0.5 text-xs font-semibold tabular-nums">
               {active.renders} render{active.renders === 1 ? "" : "s"}
-              <span className="mx-1.5 text-white/30">·</span>
+              <span className="mx-1 text-white/30">·</span>
               <span className="text-cerion-accent">{usd(active.costUsd)}</span>
             </p>
           </div>

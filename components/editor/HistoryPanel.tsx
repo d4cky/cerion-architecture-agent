@@ -69,13 +69,13 @@ export function HistoryPanel({
                 type="button"
                 onClick={() => onJump(step.index)}
                 className={`group flex w-full items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left transition-colors ${
-                  isPresent ? "bg-blue-600/15" : "hover:bg-neutral-800/60"
+                  isPresent ? "bg-cerion-accent/15" : "hover:bg-neutral-800/60"
                 }`}
               >
                 <span
                   className={`z-10 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border transition-colors ${
                     isPresent
-                      ? "border-blue-500 bg-blue-600 text-white"
+                      ? "border-cerion-accent bg-cerion-accent text-white"
                       : isFuture
                         ? "border-neutral-800 bg-neutral-900 text-neutral-600"
                         : "border-neutral-700 bg-neutral-800 text-neutral-300 group-hover:border-neutral-500"
@@ -84,12 +84,12 @@ export function HistoryPanel({
                   <Icon className="h-3 w-3" />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={`truncate ${isPresent ? "font-medium text-blue-100" : isFuture ? "text-neutral-600" : "text-neutral-300"}`}>
+                  <span className={`truncate ${isPresent ? "font-medium text-cerion-accent" : isFuture ? "text-neutral-600" : "text-neutral-300"}`}>
                     {step.label}
                   </span>
                 </span>
                 {isPresent && (
-                  <span className="shrink-0 rounded-full bg-blue-600 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white">now</span>
+                  <span className="shrink-0 rounded-full bg-cerion-accent px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-white">now</span>
                 )}
                 {isFuture && (
                   <CornerDownRight className="h-3 w-3 shrink-0 text-neutral-700 group-hover:text-neutral-500" />

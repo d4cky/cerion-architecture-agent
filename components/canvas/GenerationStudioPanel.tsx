@@ -112,7 +112,7 @@ function statusBadge(
   generatorStatus: GeneratorStatus,
 ): { label: string; cls: string } {
   const s = cardStatus ?? generatorStatus;
-  if (s === "running" || s === "generating") return { label: "Generating…", cls: "bg-blue-50 text-blue-700 ring-blue-200" };
+  if (s === "running" || s === "generating") return { label: "Generating…", cls: "bg-cerion-accent/10 text-cerion-accent ring-cerion-accent/25" };
   if (s === "queued") return { label: "Queued", cls: "bg-amber-50 text-amber-700 ring-amber-200" };
   if (s === "done") return { label: "Done", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" };
   if (s === "error" || s === "failed") return { label: "Failed", cls: "bg-red-50 text-red-700 ring-red-200" };
@@ -700,7 +700,7 @@ export function GenerationStudioPanel({
             <label className="mb-1.5 flex items-center justify-between text-xs font-medium text-neutral-700">
               <span>Models</span>
               {comparing && (
-                <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[10px] font-semibold text-cyan-700">
+                <span className="rounded-full bg-cerion-accent/10 px-2 py-0.5 text-[10px] font-semibold text-cerion-accent">
                   Comparing {generatorModelIds.length}
                 </span>
               )}
@@ -972,7 +972,7 @@ export function GenerationStudioPanel({
             type="button"
             onClick={() => addGenerator(currentPrompt, suggestedModelId ?? undefined)}
             disabled={isBusy}
-            className="inline-flex min-h-[40px] items-center rounded-xl border border-cyan-200 bg-cyan-50 px-4 text-sm font-medium text-cyan-800 hover:bg-cyan-100 disabled:opacity-40"
+            className="inline-flex min-h-[40px] items-center rounded-xl border border-cerion-accent/25 bg-cerion-accent/10 px-4 text-sm font-medium text-cerion-accent hover:bg-cerion-accent/15 disabled:opacity-40"
           >
             Branch from current prompt
           </button>

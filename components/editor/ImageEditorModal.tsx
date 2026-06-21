@@ -386,7 +386,7 @@ export function ImageEditorModal({
       {/* Header */}
       <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-2.5">
         <div className="flex items-center gap-2 text-sm font-medium">
-          <Sliders className="h-4 w-4 text-blue-400" />
+          <Sliders className="h-4 w-4 text-cerion-accent" />
           Image Editor
         </div>
         <div className="flex items-center gap-2">
@@ -400,7 +400,7 @@ export function ImageEditorModal({
             }}
             disabled={!dirty || !ready}
             className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs disabled:opacity-40 ${
-              compareUrl ? "border-blue-500 bg-blue-600/20 text-blue-300" : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
+              compareUrl ? "border-cerion-accent bg-cerion-accent/20 text-cerion-accent" : "border-neutral-700 text-neutral-300 hover:bg-neutral-800"
             }`}
           >
             <GitCompareArrows className="h-3.5 w-3.5" />
@@ -418,7 +418,7 @@ export function ImageEditorModal({
             type="button"
             onClick={handleSave}
             disabled={!ready || saving || !dirty}
-            className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+            className="flex items-center gap-1.5 rounded-md bg-cerion-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-cerion-accent disabled:opacity-40"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
             Save as version
@@ -493,7 +493,7 @@ export function ImageEditorModal({
                   type="button"
                   onClick={() => setTab(t.key)}
                   className={`flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] transition-colors ${
-                    tab === t.key ? "bg-neutral-900 text-blue-400" : "text-neutral-500 hover:text-neutral-300"
+                    tab === t.key ? "bg-neutral-900 text-cerion-accent" : "text-neutral-500 hover:text-neutral-300"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -520,7 +520,7 @@ export function ImageEditorModal({
                         key={p.name}
                         type="button"
                         onClick={() => setRecipe({ adjustments: { ...recipe.present.adjustments, ...p.adjustments } }, true, `Preset · ${p.name}`, "preset")}
-                        className="rounded-md border border-neutral-700 px-2 py-1.5 text-[11px] text-neutral-300 hover:border-blue-500 hover:text-white"
+                        className="rounded-md border border-neutral-700 px-2 py-1.5 text-[11px] text-neutral-300 hover:border-cerion-accent hover:text-white"
                       >
                         {p.name}
                       </button>
@@ -584,7 +584,7 @@ export function ImageEditorModal({
                     <span className="tabular-nums text-neutral-200">{Math.round(coverage * 100)}%</span>
                   </div>
                   <div className="h-1.5 overflow-hidden rounded-full bg-neutral-800">
-                    <div className="h-full rounded-full bg-blue-500 transition-all" style={{ width: `${Math.round(coverage * 100)}%` }} />
+                    <div className="h-full rounded-full bg-cerion-accent transition-all" style={{ width: `${Math.round(coverage * 100)}%` }} />
                   </div>
                 </div>
 
@@ -600,7 +600,7 @@ export function ImageEditorModal({
                         onClick={() => setMaskField({ invert: inv }, `Edits to ${label} selection`)}
                         className={`flex-1 rounded-md py-1.5 text-[11px] capitalize transition-colors disabled:opacity-40 ${
                           (recipe.present.mask?.invert ?? false) === inv && recipe.present.mask
-                            ? "bg-blue-600 text-white"
+                            ? "bg-cerion-accent text-white"
                             : "text-neutral-400 hover:text-neutral-200"
                         }`}
                       >

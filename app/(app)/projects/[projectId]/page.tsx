@@ -338,7 +338,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            <span className="hidden rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 font-medium text-blue-700 sm:inline-flex">
+            <span className="hidden rounded-full border border-cerion-accent/25 bg-cerion-accent/10 px-3 py-1.5 font-medium text-cerion-accent sm:inline-flex">
               172 mock credits
             </span>
             <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 font-medium text-neutral-700">

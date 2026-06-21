@@ -226,7 +226,7 @@ export function MaskCanvas({
   const clampZoom = (z: number) => Math.min(8, Math.max(0.25, z));
 
   const btn = "flex h-8 w-8 items-center justify-center rounded-md transition-colors";
-  const active = "bg-blue-600 text-white";
+  const active = "bg-cerion-accent text-white";
   const idle = "bg-neutral-800 text-neutral-300 hover:bg-neutral-700";
 
   return (
@@ -236,7 +236,7 @@ export function MaskCanvas({
         <button type="button" title="Erase" className={`${btn} ${tool === "erase" ? active : idle}`} onClick={() => { setTool("erase"); setPoly([]); }}><Eraser className="h-4 w-4" /></button>
         <button type="button" title="Polygon" className={`${btn} ${tool === "polygon" ? active : idle}`} onClick={() => setTool("polygon")}><Pentagon className="h-4 w-4" /></button>
         {tool === "polygon" && (
-          <button type="button" onClick={closePolygon} className="rounded-md bg-blue-600 px-2 py-1 text-xs text-white hover:bg-blue-500">Fill ({poly.length})</button>
+          <button type="button" onClick={closePolygon} className="rounded-md bg-cerion-accent px-2 py-1 text-xs text-white hover:bg-cerion-accent">Fill ({poly.length})</button>
         )}
         <div className="mx-1 h-5 w-px bg-neutral-700" />
         <button type="button" title="Undo" disabled={!history.canUndo} className={`${btn} ${idle} disabled:opacity-30`} onClick={history.undo}><Undo2 className="h-4 w-4" /></button>
