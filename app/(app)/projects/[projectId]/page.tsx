@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, Users } from "lucide-react";
+import { MessageSquare, Pencil, Users } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import dynamic from "next/dynamic";
 
@@ -22,6 +22,7 @@ import { GenerationStudioPanel, type StudioGenerateOptions } from "@/components/
 import { useProjectCollab } from "@/hooks/useProjectCollab";
 import PresenceBar from "@/components/projects/PresenceBar";
 import LiveCursors from "@/components/projects/LiveCursors";
+const CommentLayer = dynamic(() => import("@/components/projects/CommentLayer"), { ssr: false });
 import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
@@ -282,11 +283,16 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [collabOpen, setCollabOpen] = useState(false);
   // Realtime collaboration: presence + live cursors + a sync ping so a teammate's new
   // render appears here without a manual refresh.
+  const [commentMode, setCommentMode] = useState(false);
   const presenceActivity = editorOpen ? "editing" : status === "generating" ? "generating" : "viewing";
-  const { users: presentUsers, cursors, sendCursor, broadcastSync } = useProjectCollab(
+  const { users: presentUsers, cursors, selfEmail, sendCursor, broadcastSync } = useProjectCollab(
     projectId,
     presenceActivity,
-    () => { void queryClient.invalidateQueries({ queryKey: ["project", projectId] }); },
+    () => {
+      // A teammate changed something — refresh both the renders and the comment pins.
+      void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["comments"] });
+    },
   );
   const viewportWrapRef = useRef<HTMLDivElement>(null);
   const onViewportMouseMove = (e: React.MouseEvent) => {
@@ -458,6 +464,20 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 >
                   <Users className="h-4 w-4" /> Share
                 </button>
+                {current?.signedUrl && !isTrashed && (
+                  <button
+                    type="button"
+                    onClick={() => setCommentMode((v) => !v)}
+                    aria-pressed={commentMode}
+                    className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors active:scale-[0.98] ${
+                      commentMode
+                        ? "border-cerion-accent bg-cerion-accent text-white"
+                        : "border-neutral-300 bg-white text-neutral-700 hover:border-cerion-accent/50"
+                    }`}
+                  >
+                    <MessageSquare className="h-4 w-4" /> {commentMode ? "Click to pin" : "Comment"}
+                  </button>
+                )}
                 {canEdit && current?.signedUrl && !isTrashed && (
                   <button
                     type="button"
@@ -476,6 +496,15 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 onImageError={handleImageError}
               />
               <LiveCursors cursors={cursors} />
+              {current && !isBaseVersion(current) && current.signedUrl && (
+                <CommentLayer
+                  versionId={current.id}
+                  commentMode={commentMode}
+                  onExitCommentMode={() => setCommentMode(false)}
+                  viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
+                  onChanged={broadcastSync}
+                />
+              )}
             </div>
           </div>
 

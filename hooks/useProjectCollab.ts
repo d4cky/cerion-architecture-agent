@@ -38,6 +38,7 @@ const RANK: Record<PresenceActivity, number> = { viewing: 0, editing: 1, generat
 export function useProjectCollab(projectId: string, activity: PresenceActivity, onSync?: () => void) {
   const [users, setUsers] = useState<PresentUser[]>([]);
   const [cursors, setCursors] = useState<LiveCursor[]>([]);
+  const [selfEmail, setSelfEmail] = useState("");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const channelRef = useRef<any>(null);
   const meRef = useRef<{ email: string; color: string }>({ email: "", color: "" });
@@ -60,6 +61,7 @@ export function useProjectCollab(projectId: string, activity: PresenceActivity, 
       const key = data.user?.id ?? Math.random().toString(36).slice(2);
       const color = userColor(email);
       meRef.current = { email, color };
+      setSelfEmail(email);
 
       channel = supabase.channel(`presence:project:${projectId}`, { config: { presence: { key } } });
 
@@ -136,5 +138,5 @@ export function useProjectCollab(projectId: string, activity: PresenceActivity, 
     if (ch) void ch.send({ type: "broadcast", event: "sync", payload: {} });
   }, []);
 
-  return { users, cursors, sendCursor, broadcastSync };
+  return { users, cursors, selfEmail, sendCursor, broadcastSync };
 }

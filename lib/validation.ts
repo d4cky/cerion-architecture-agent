@@ -66,6 +66,17 @@ export const removeMemberSchema = z.object({
   email: z.string().trim().email().max(254),
 });
 
+// Pinned render comments. x/y are normalised fractions (0..1) of the render viewport.
+export const createCommentSchema = z.object({
+  body: z.string().trim().min(1).max(1000),
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+});
+
+export const updateCommentSchema = z.object({
+  resolved: z.boolean(),
+});
+
 export const enhancePromptSchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
   inputKind: inputKindSchema.default("photoreal_edit"),
