@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { SkeletonCard } from "@/components/ui/Skeleton";
+import { UsageTipContent, USAGE_TIP_CARD, fmtUsageDay } from "@/components/usage/UsageTip";
 import type { InsightsResponse } from "@/app/api/insights/route";
 
 async function fetchInsights(days: number | null): Promise<InsightsResponse> {
@@ -103,9 +104,9 @@ export default function InsightsPage() {
                   const v = metric === "cost" ? d.cost : d.renders;
                   return (
                     <div key={d.date} className="group relative flex h-full flex-1 flex-col items-center justify-end">
-                      <div className="w-full rounded-t bg-neutral-800 transition-colors group-hover:bg-neutral-900" style={{ height: `${Math.max(2, (v / maxBar) * 100)}%` }} />
-                      <div className="pointer-events-none absolute bottom-full mb-1 hidden whitespace-nowrap rounded bg-neutral-900 px-2 py-1 text-[10px] text-white group-hover:block">
-                        {d.date}: {d.renders} render{d.renders !== 1 ? "s" : ""} · {usd(d.cost)}
+                      <div className="w-full rounded-t bg-neutral-800 transition-colors group-hover:bg-cerion-accent" style={{ height: `${Math.max(2, (v / maxBar) * 100)}%` }} />
+                      <div className={`pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 hidden -translate-x-1/2 whitespace-nowrap group-hover:block ${USAGE_TIP_CARD}`}>
+                        <UsageTipContent date={fmtUsageDay(d.date)} renders={d.renders} cost={d.cost} />
                       </div>
                     </div>
                   );

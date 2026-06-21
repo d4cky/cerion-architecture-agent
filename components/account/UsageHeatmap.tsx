@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { HeatCell, YearGrid } from "@/lib/usage/contribution";
+import { UsageTipContent, USAGE_TIP_CARD, fmtUsageDay } from "@/components/usage/UsageTip";
 
 // GitHub-contribution-style usage board. Columns = weeks, rows = Sun..Sat. Colour intensity
 // scales with renders per day; the tooltip shows renders + spend for the hovered day.
@@ -20,12 +21,6 @@ const LEVEL_BG = [
   "bg-cerion-accent",
 ];
 const WEEKDAYS = ["", "Mon", "", "Wed", "", "Fri", ""];
-
-function fmtDate(iso: string): string {
-  return new Date(iso + "T00:00:00Z").toLocaleDateString(undefined, {
-    weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
-  });
-}
 
 export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
   const [tip, setTip] = useState<{ left: number; top: number; cell: HeatCell } | null>(null);
@@ -137,15 +132,10 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
       {/* Floating tooltip (portaled so it's never clipped by the scroll container) */}
       {typeof document !== "undefined" && tip && createPortal(
         <div
-          className="pointer-events-none fixed z-[60] -translate-x-1/2 -translate-y-[calc(100%+8px)] whitespace-nowrap rounded-lg bg-cerion-ink px-2.5 py-1.5 text-white shadow-lg ring-1 ring-black/10"
+          className={`pointer-events-none fixed z-[60] -translate-x-1/2 -translate-y-[calc(100%+8px)] whitespace-nowrap ${USAGE_TIP_CARD}`}
           style={{ left: tip.left, top: tip.top }}
         >
-          <p className="text-[9px] font-medium uppercase tracking-wide text-white/55">{fmtDate(tip.cell.date)}</p>
-          <p className="mt-0.5 text-xs font-semibold tabular-nums">
-            {tip.cell.renders} render{tip.cell.renders === 1 ? "" : "s"}
-            <span className="mx-1 text-white/30">·</span>
-            <span className="text-cerion-accent">{usd(tip.cell.costUsd)}</span>
-          </p>
+          <UsageTipContent date={fmtUsageDay(tip.cell.date)} renders={tip.cell.renders} cost={tip.cell.costUsd} />
         </div>,
         document.body,
       )}

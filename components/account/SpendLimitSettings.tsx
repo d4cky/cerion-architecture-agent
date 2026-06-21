@@ -57,7 +57,7 @@ export default function SpendLimitSettings({ initialCap, defaultCap, initialCust
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-lg border border-neutral-300 bg-white px-2.5 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-2.5 [color-scheme:light] focus-within:border-cerion-accent focus-within:ring-1 focus-within:ring-cerion-accent/30 dark:border-neutral-700 dark:bg-neutral-900 dark:[color-scheme:dark]">
           <span className="text-sm text-neutral-400">$</span>
           <input
             type="number"
@@ -67,9 +67,9 @@ export default function SpendLimitSettings({ initialCap, defaultCap, initialCust
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && valid) void save(parsed); }}
-            className="w-24 bg-transparent px-1.5 py-2 text-sm tabular-nums outline-none"
+            className="w-20 bg-transparent px-0 py-2 text-sm tabular-nums text-neutral-900 outline-none placeholder:text-neutral-400 [appearance:textfield] dark:text-neutral-100 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           />
-          <span className="text-xs text-neutral-400">/ day</span>
+          <span className="shrink-0 text-xs text-neutral-400">/ day</span>
         </div>
         <button
           type="button"
