@@ -57,6 +57,15 @@ export const renameVersionSchema = z.object({
   title: z.string().trim().min(1).max(80),
 });
 
+export const inviteMemberSchema = z.object({
+  email: z.string().trim().email().max(254),
+  role: z.enum(["editor", "viewer"]).default("editor"),
+});
+
+export const removeMemberSchema = z.object({
+  email: z.string().trim().email().max(254),
+});
+
 export const enhancePromptSchema = z.object({
   instruction: z.string().trim().min(1).max(2000),
   inputKind: inputKindSchema.default("photoreal_edit"),

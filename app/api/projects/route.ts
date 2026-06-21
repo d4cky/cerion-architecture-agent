@@ -88,6 +88,8 @@ export async function GET(req: NextRequest) {
   );
 
   return NextResponse.json({
-    projects: projects.map((p) => ({ ...p, thumbnailUrl: signed.get(p.id) })),
+    // `shared` = a project owned by someone else that the user collaborates on (RLS
+    // now returns those too, alongside owned projects).
+    projects: projects.map((p) => ({ ...p, thumbnailUrl: signed.get(p.id), shared: p.user_id !== user.id })),
   });
 }

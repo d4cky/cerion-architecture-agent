@@ -25,6 +25,7 @@ interface ProjectRow {
   deleted_at?: string | null;
   render_versions: [{ count: number }] | [];
   thumbnailUrl?: string;
+  shared?: boolean;
 }
 
 type DashboardTab = "active" | "trash";
@@ -414,7 +415,12 @@ export default function DashboardPage() {
                   onClick={() => router.push(`/projects/${p.id}`)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <p className="font-medium text-neutral-900">{p.title}</p>
+                  <p className="flex items-center gap-1.5 font-medium text-neutral-900">
+                    <span className="truncate">{p.title}</span>
+                    {p.shared && (
+                      <span className="shrink-0 rounded-full bg-cerion-accent/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-cerion-accent">Shared</span>
+                    )}
+                  </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
                     <span>{dateLabel}</span>
                     <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-medium text-neutral-600">

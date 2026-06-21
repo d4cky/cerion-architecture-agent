@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil } from "lucide-react";
+import { Pencil, Users } from "lucide-react";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import dynamic from "next/dynamic";
 
@@ -14,6 +14,7 @@ const ImageEditorModal = dynamic(
   () => import("@/components/editor/ImageEditorModal").then((m) => m.ImageEditorModal),
   { ssr: false },
 );
+const CollaboratorsModal = dynamic(() => import("@/components/projects/CollaboratorsModal"), { ssr: false });
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
 import { useGenerateLoop } from "@/hooks/useGenerateLoop";
 import { RenderViewport } from "@/components/canvas/RenderViewport";
@@ -269,6 +270,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const showQcBanner = !!current && qcWarnVersionId === current.id;
   const [showPrompt, setShowPrompt] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [collabOpen, setCollabOpen] = useState(false);
 
   async function handleRestoreFromTrash() {
     setProjectActionBusy(true);
@@ -423,15 +425,24 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 </div>
               )}
               </div>
-              {current?.signedUrl && !isTrashed && (
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditorOpen(true)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:border-neutral-400 active:scale-[0.98]"
+                  onClick={() => setCollabOpen(true)}
+                  className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:border-cerion-accent/50 active:scale-[0.98]"
                 >
-                  <Pencil className="h-4 w-4" /> Edit
+                  <Users className="h-4 w-4" /> Share
                 </button>
-              )}
+                {current?.signedUrl && !isTrashed && (
+                  <button
+                    type="button"
+                    onClick={() => setEditorOpen(true)}
+                    className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:border-neutral-400 active:scale-[0.98]"
+                  >
+                    <Pencil className="h-4 w-4" /> Edit
+                  </button>
+                )}
+              </div>
             </div>
             <RenderViewport
               current={current}
@@ -548,6 +559,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           }}
         />
       )}
+
+      {collabOpen && <CollaboratorsModal projectId={projectId} onClose={() => setCollabOpen(false)} />}
     </main>
   );
 }

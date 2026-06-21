@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import AccountMenu from "@/components/AccountMenu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Ensure a profile row exists (RLS lets a user upsert only their own).
   await supabase.from("profiles").upsert({ id: user.id, email: user.email });
+
+  // Claim any collaboration invites addressed to this (verified) email — links pending
+  // membership rows to the now-known user_id. Service client: bypasses RLS, scoped to
+  // this authenticated user's own email so it can only ever claim its own invites.
+  if (user.email) {
+    await createServiceClient()
+      .from("project_members")
+      .update({ user_id: user.id })
+      .is("user_id", null)
+      .eq("invited_email", user.email);
+  }
   const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
   const plan = (profile as { plan?: string } | null)?.plan ?? "studio";
 
