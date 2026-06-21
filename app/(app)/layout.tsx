@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { signDownload } from "@/lib/storage";
 import AccountMenu from "@/components/AccountMenu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -25,8 +26,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .is("user_id", null)
       .eq("invited_email", user.email);
   }
-  const { data: profile } = await supabase.from("profiles").select("plan").eq("id", user.id).maybeSingle();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("plan, avatar_url")
+    .eq("id", user.id)
+    .maybeSingle();
   const plan = (profile as { plan?: string } | null)?.plan ?? "studio";
+
+  // Sign the avatar path for the nav (private bucket); null → initials fallback in the menu.
+  const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+  const avatarUrl = avatarPath
+    ? await signDownload(createServiceClient(), avatarPath).catch(() => null)
+    : null;
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
@@ -38,7 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <img src="/brand/cerion-logo-dark.png" alt="Cerion" className="hidden h-7 w-7 dark:block" />
             <span className="font-display text-lg leading-none">Cerion</span>
           </Link>
-          <AccountMenu email={user.email ?? "Account"} plan={plan} />
+          <AccountMenu email={user.email ?? "Account"} plan={plan} avatarUrl={avatarUrl} />
         </div>
       </header>
       {children}

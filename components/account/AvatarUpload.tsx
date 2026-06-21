@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Camera, Loader2 } from "lucide-react";
 import { userColor } from "@/lib/presence/userColor";
 
@@ -37,6 +38,7 @@ function resizeToSquareB64(file: File, size = 512): Promise<string> {
 }
 
 export default function AvatarUpload({ email, initialUrl }: { email: string; initialUrl: string | null }) {
+  const router = useRouter();
   const [url, setUrl] = useState<string | null>(initialUrl);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +61,7 @@ export default function AvatarUpload({ email, initialUrl }: { email: string; ini
       if (!res.ok) { setError("Upload failed — try a smaller image."); return; }
       const data = (await res.json()) as { avatarUrl: string | null };
       setUrl(data.avatarUrl ? `${data.avatarUrl}&t=${Date.now()}` : null);
+      router.refresh(); // re-render the server layout so the nav avatar updates too
     } catch {
       setError("Couldn't process that image.");
     } finally {
@@ -71,7 +74,10 @@ export default function AvatarUpload({ email, initialUrl }: { email: string; ini
     setError(null);
     try {
       const res = await fetch("/api/profile/avatar", { method: "DELETE" });
-      if (res.ok) setUrl(null);
+      if (res.ok) {
+        setUrl(null);
+        router.refresh();
+      }
     } finally {
       setBusy(false);
     }

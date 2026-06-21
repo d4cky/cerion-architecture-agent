@@ -27,6 +27,11 @@ export interface ContributionGrid {
   days: number;             // window length in days
 }
 
+export interface YearGrid extends ContributionGrid {
+  year: number;
+  activeDays: number;       // in-range days that actually had renders
+}
+
 const DAY_MS = 86_400_000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -111,5 +116,112 @@ export function buildContributionGrid(rows: UsageRow[], now: Date = new Date(), 
     totalCostUsd: round(totalCostUsd),
     maxRenders,
     days: weeks * 7,
+  };
+}
+
+function midnightUTC(d: Date): number {
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+/**
+ * Calendar years to offer in the picker, newest first: from the year the account was
+ * created through the current year. Without a signup date, just the current year.
+ */
+export function availableYears(signup?: Date, now: Date = new Date()): number[] {
+  const endY = now.getUTCFullYear();
+  const startY = signup ? signup.getUTCFullYear() : endY;
+  const out: number[] = [];
+  for (let y = endY; y >= Math.min(startY, endY); y--) out.push(y);
+  return out;
+}
+
+/**
+ * Build a single calendar-year board (Jan..Dec), GitHub-style. Days outside the account's
+ * real lifetime — before signup, or in the future — are rendered as inert padding cells
+ * (inRange:false) so we never imply activity on days the account didn't exist.
+ */
+export function buildYearGrid(
+  rows: UsageRow[],
+  year: number,
+  opts: { signup?: Date; now?: Date } = {},
+): YearGrid {
+  const now = opts.now ?? new Date();
+  const todayMid = midnightUTC(now);
+  const jan1 = Date.UTC(year, 0, 1);
+  const dec31 = Date.UTC(year, 11, 31);
+
+  // The window of real, countable days for this year: clamped to [signup, today].
+  const signupMid = opts.signup ? midnightUTC(opts.signup) : -Infinity;
+  const rangeStart = Math.max(jan1, signupMid);
+  const rangeEnd = Math.min(dec31, todayMid);
+
+  // Columns span the Sunday on/before Jan 1 through the Saturday on/after Dec 31.
+  const firstSunday = jan1 - new Date(jan1).getUTCDay() * DAY_MS;
+  const lastSaturday = dec31 + (6 - new Date(dec31).getUTCDay()) * DAY_MS;
+  const weeks = Math.round((lastSaturday - firstSunday) / (7 * DAY_MS)) + 1;
+
+  // Bucket rows landing within the real window (inclusive of the whole end day).
+  const countEnd = rangeEnd + DAY_MS - 1;
+  const byDay = new Map<string, { renders: number; costUsd: number }>();
+  let totalRenders = 0;
+  let totalCostUsd = 0;
+  let maxRenders = 0;
+  for (const r of rows) {
+    const t = Date.parse(r.created_at);
+    if (!Number.isFinite(t) || t < rangeStart || t > countEnd) continue;
+    const key = r.created_at.slice(0, 10);
+    const d = byDay.get(key) ?? { renders: 0, costUsd: 0 };
+    d.renders += 1;
+    d.costUsd += Number(r.cost_usd ?? 0);
+    byDay.set(key, d);
+    totalRenders += 1;
+    totalCostUsd += Number(r.cost_usd ?? 0);
+    if (d.renders > maxRenders) maxRenders = d.renders;
+  }
+
+  const round = (n: number) => Math.round(n * 10000) / 10000;
+  const weeksOut: HeatCell[][] = [];
+  const monthLabels: MonthLabel[] = [];
+  let lastMonth = -1;
+  let activeDays = 0;
+
+  for (let w = 0; w < weeks; w++) {
+    const col: HeatCell[] = [];
+    for (let d = 0; d < 7; d++) {
+      const dateMs = firstSunday + (w * 7 + d) * DAY_MS;
+      const date = new Date(dateMs);
+      const key = dayKey(date);
+      const inRange = dateMs >= rangeStart && dateMs <= rangeEnd;
+      const bucket = inRange ? byDay.get(key) : undefined;
+      const renders = bucket?.renders ?? 0;
+      if (renders > 0) activeDays += 1;
+      col.push({
+        date: key,
+        renders,
+        costUsd: round(bucket?.costUsd ?? 0),
+        level: inRange ? levelFor(renders, maxRenders) : 0,
+        inRange,
+      });
+      // Tag a month under the first column whose Sunday lands in that month (within the year).
+      if (d === 0 && dateMs >= jan1 && dateMs <= dec31) {
+        const m = date.getUTCMonth();
+        if (m !== lastMonth) {
+          monthLabels.push({ weekIndex: w, label: MONTHS[m] });
+          lastMonth = m;
+        }
+      }
+    }
+    weeksOut.push(col);
+  }
+
+  return {
+    weeks: weeksOut,
+    monthLabels,
+    totalRenders,
+    totalCostUsd: round(totalCostUsd),
+    maxRenders,
+    days: weeks * 7,
+    year,
+    activeDays,
   };
 }

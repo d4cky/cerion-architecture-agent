@@ -8,7 +8,7 @@ import MfaSettings from "@/components/account/MfaSettings";
 import UsageHeatmap from "@/components/account/UsageHeatmap";
 import SpendLimitSettings from "@/components/account/SpendLimitSettings";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
-import { buildContributionGrid } from "@/lib/usage/contribution";
+import { availableYears, buildYearGrid } from "@/lib/usage/contribution";
 import { resolveDailyCap, isCustomCap } from "@/lib/usage/limits";
 import AvatarUpload from "@/components/account/AvatarUpload";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -63,7 +63,10 @@ export default async function AccountPage() {
     .select("model_used, cost_usd, created_at, resolution");
   const rows = (usageRows ?? []) as UsageRow[];
   const usage = aggregateUsage(rows);
-  const grid = buildContributionGrid(rows);
+  // One contribution board per calendar year the account has existed (newest first), so days
+  // before sign-up are never shown as if the account could have rendered then.
+  const signup = user.created_at ? new Date(user.created_at) : undefined;
+  const grids = availableYears(signup).map((year) => buildYearGrid(rows, year, { signup }));
   const usd = (n: number) => `$${n.toFixed(2)}`;
 
   const storedCap = (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null;
@@ -138,7 +141,7 @@ export default async function AccountPage() {
         {/* GitHub-style usage contribution board */}
         <div className="mt-5">
           <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-neutral-400">Usage activity</p>
-          <UsageHeatmap grid={grid} />
+          <UsageHeatmap grids={grids} />
         </div>
 
         {/* Per-model breakdown */}
