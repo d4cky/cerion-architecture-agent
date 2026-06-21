@@ -61,11 +61,13 @@ function formatDate(iso: string): string {
   );
 }
 
+// Colour-coded by lineage: compare = violet, batch = sky, final = amber, base/revise =
+// neutral, and the currently-selected node pops in the brand orange.
 function sourceBorderCls(v: RenderVersion, isCurrent: boolean): string {
-  if (isCurrent) return "border-neutral-900 bg-neutral-900 text-white shadow-sm";
-  if (v.source === "compare") return "border-cerion-accent/25 bg-cerion-accent/10 text-neutral-800 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent";
-  if (v.source === "board")   return "border-cerion-accent/25 bg-cerion-accent/10 text-neutral-800 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/50 dark:text-cerion-accent";
-  if (v.source === "final")   return "border-amber-200 bg-amber-50 text-neutral-800 hover:border-amber-300 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-50";
+  if (isCurrent) return "border-cerion-accent bg-cerion-accent text-white shadow-sm shadow-cerion-accent/20";
+  if (v.source === "compare") return "border-violet-300 bg-violet-50 text-violet-900 hover:border-violet-400 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200";
+  if (v.source === "board")   return "border-sky-300 bg-sky-50 text-sky-900 hover:border-sky-400 dark:border-sky-400/40 dark:bg-sky-500/15 dark:text-sky-200";
+  if (v.source === "final")   return "border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-400 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-100";
   return "border-neutral-300 bg-white text-neutral-800 hover:border-neutral-400 dark:border-neutral-700 dark:bg-[#2a2a2a] dark:text-neutral-100";
 }
 
@@ -222,16 +224,17 @@ function BatchClusterBlock({
   const [open, setOpen] = useState(true);
   const hasChildren = cluster.nodes.some((n) => n.children.length > 0);
   const isCompare = cluster.nodes[0]?.version.source === "compare";
-  const clusterDotCls = isCompare ? "bg-cerion-accent/60" : "bg-cerion-accent/60";
+  // Compare clusters read violet, batch clusters read sky — matching the chip colours.
+  const clusterDotCls = isCompare ? "bg-violet-500" : "bg-sky-500";
   const clusterBorderCls = isCompare
-    ? "border-cerion-accent/25 bg-cerion-accent/60 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/40"
-    : "border-cerion-accent/25 bg-cerion-accent/60 hover:border-cerion-accent/40 dark:border-cerion-accent dark:bg-cerion-accent/40";
+    ? "border-violet-400/50 bg-violet-500/10 text-violet-700 hover:border-violet-400 dark:text-violet-200"
+    : "border-sky-400/50 bg-sky-500/10 text-sky-700 hover:border-sky-400 dark:text-sky-200";
   return (
-    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
+    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2 dark:border-neutral-700" : ""}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`mb-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-left text-[10px] font-medium text-neutral-600 dark:text-neutral-200 ${clusterBorderCls}`}
+        className={`mb-1 flex w-full items-center gap-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-left text-[10px] font-medium ${clusterBorderCls}`}
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${clusterDotCls}`} />
         <span className="flex-1">
@@ -277,7 +280,7 @@ function TreeBranch({
   const idx = indexById.get(node.version.id) ?? 0;
   const grouped = groupSiblings(node.children);
   return (
-    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2" : ""}>
+    <li className={depth > 0 ? "ml-3 border-l border-neutral-200 pl-2 dark:border-neutral-700" : ""}>
       <VersionChip version={node.version} index={idx} currentId={currentId} onSelect={onSelect} onRenameVersion={onRenameVersion} />
       {grouped.length > 0 && (
         <ul className="mt-1 space-y-1">
@@ -450,8 +453,9 @@ export function VersionTimeline({
           <p className="text-xs font-medium text-neutral-500">Version control</p>
           <p className="mt-0.5 text-[10px] text-neutral-400">Base image + generated revisions</p>
         </div>
-        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-500">
-          {generatedVersions.length} generated{approvedCount > 0 ? ` · ${approvedCount} ✓` : ""}
+        <span className="inline-flex items-center gap-1 rounded-full bg-cerion-accent/10 px-2.5 py-0.5 text-[10px] font-semibold text-cerion-accent">
+          {generatedVersions.length} generated
+          {approvedCount > 0 && <span className="text-emerald-600 dark:text-emerald-400">· {approvedCount} ✓</span>}
         </span>
       </div>
 

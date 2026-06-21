@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, MessageSquare, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, MessageSquarePlus, RotateCcw, Trash2, X } from "lucide-react";
 import type { RenderComment } from "@/lib/comments/types";
 import {
   authorName,
@@ -35,9 +35,9 @@ async function fetchComments(versionId: string): Promise<RenderComment[]> {
 }
 
 /**
- * Figma-style contextual comments overlaid on the render viewport. Pins sit at normalised
- * coordinates so they track the image across screen sizes. In comment mode, clicking the
- * canvas drops a new pin; clicking a pin opens its thread (resolve / reopen / delete).
+ * Figma-style contextual comments overlaid on the render. The root is pointer-events-none
+ * so zoom/pan beneath it keep working — only the pins, popovers and (in comment mode) the
+ * click-catcher opt back into pointer events.
  */
 export default function CommentLayer({ versionId, commentMode, onExitCommentMode, viewer, onChanged }: Props) {
   const queryClient = useQueryClient();
@@ -114,25 +114,35 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
     }
   }
 
-  // Anchor popovers left/right of the pin depending on which half it's in, to avoid overflow.
+  // Anchor popovers left/right + up/down of the pin depending on which quadrant it's in,
+  // so a card near an edge stays on-canvas.
   function anchorStyle(x: number, y: number): React.CSSProperties {
     return {
       left: `${x * 100}%`,
       top: `${y * 100}%`,
-      transform: `translate(${x > 0.6 ? "-100%" : "0"}, ${y > 0.7 ? "-100%" : "0"}) translate(${x > 0.6 ? "-10px" : "16px"}, ${y > 0.7 ? "-10px" : "10px"})`,
+      transform: `translate(${x > 0.6 ? "-100%" : "0"}, ${y > 0.7 ? "-100%" : "0"}) translate(${x > 0.6 ? "-12px" : "16px"}, ${y > 0.7 ? "-12px" : "12px"})`,
     };
   }
 
   return (
-    <div ref={rootRef} className="absolute inset-0 z-40">
-      {/* Click catcher — only active while in comment mode. */}
+    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-40">
+      {/* Comment-mode: full-area click catcher + a discoverability hint. */}
       {commentMode && (
-        <button
-          type="button"
-          aria-label="Click on the render to drop a comment"
-          onClick={placePin}
-          className="absolute inset-0 z-10 cursor-crosshair"
-        />
+        <>
+          <button
+            type="button"
+            aria-label="Click on the render to drop a comment"
+            onClick={placePin}
+            className="pointer-events-auto absolute inset-0 z-10 cursor-crosshair"
+          />
+          {!draft && (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-cerion-accent px-3 py-1.5 text-xs font-semibold text-white shadow-lg">
+                <MessageSquarePlus className="h-3.5 w-3.5" /> Click anywhere on the render to comment
+              </span>
+            </div>
+          )}
+        </>
       )}
 
       {/* Existing pins */}
@@ -146,47 +156,49 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
               type="button"
               onClick={() => { setDraft(null); setOpenId(isOpen ? null : c.id); }}
               style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%`, backgroundColor: color }}
-              className={`pointer-events-auto absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full rounded-bl-none text-[11px] font-bold text-white shadow-md ring-2 ring-white transition-transform hover:scale-110 dark:ring-neutral-900 ${c.resolved ? "opacity-50" : ""}`}
+              className={`pointer-events-auto absolute flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full rounded-bl-none text-xs font-bold text-white shadow-lg ring-2 ring-white transition-transform hover:scale-110 dark:ring-neutral-900 ${c.resolved ? "opacity-50" : ""} ${isOpen ? "scale-110 ring-cerion-accent" : ""}`}
               title={`${authorName(c.author_email)} · ${timeAgo(c.created_at)}`}
             >
-              {c.resolved ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              {c.resolved ? <Check className="h-4 w-4" /> : i + 1}
             </button>
 
             {isOpen && (
               <div
                 style={anchorStyle(c.x, c.y)}
-                className="pointer-events-auto absolute z-30 w-64 rounded-xl border border-neutral-200 bg-white p-3 shadow-xl dark:border-neutral-700 dark:bg-neutral-900"
+                className="pointer-events-auto absolute z-30 w-72 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl dark:border-neutral-700 dark:bg-neutral-900"
               >
-                <div className="flex items-center gap-2">
-                  <span style={{ backgroundColor: color }} className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold text-white">
+                <div className="flex items-center gap-2.5 px-4 pt-3.5">
+                  <span style={{ backgroundColor: color }} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white">
                     {authorName(c.author_email).slice(0, 2).toUpperCase()}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-neutral-800 dark:text-neutral-100">{authorName(c.author_email)}</p>
-                    <p className="text-[10px] text-neutral-400">{timeAgo(c.created_at)}{c.resolved ? " · resolved" : ""}</p>
+                    <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{authorName(c.author_email)}</p>
+                    <p className="text-[11px] text-neutral-400">
+                      {timeAgo(c.created_at)}{c.resolved ? " · resolved" : ""}
+                    </p>
                   </div>
-                  <button type="button" onClick={() => setOpenId(null)} className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200">
+                  <button type="button" onClick={() => setOpenId(null)} aria-label="Close" className="rounded-lg p-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200">
                     <X className="h-4 w-4" />
                   </button>
                 </div>
-                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-neutral-700 dark:text-neutral-200">{c.body}</p>
+                <p className="whitespace-pre-wrap break-words px-4 py-3 text-sm leading-relaxed text-neutral-700 dark:text-neutral-200">{c.body}</p>
                 {canMod && (
-                  <div className="mt-3 flex items-center gap-2 border-t border-neutral-100 pt-2 dark:border-neutral-800">
+                  <div className="flex items-center gap-1 border-t border-neutral-100 px-2 py-2 dark:border-neutral-800">
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => toggleResolved(c)}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 disabled:opacity-40 dark:text-neutral-300 dark:hover:bg-neutral-800"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-100 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
                     >
-                      {c.resolved ? <><RotateCcw className="h-3 w-3" /> Reopen</> : <><Check className="h-3 w-3" /> Resolve</>}
+                      {c.resolved ? <><RotateCcw className="h-3.5 w-3.5" /> Reopen</> : <><Check className="h-3.5 w-3.5 text-emerald-500" /> Resolve</>}
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => remove(c)}
-                      className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-500 hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-950/40"
+                      className="ml-auto inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-red-500 transition-colors hover:bg-red-50 disabled:opacity-40 dark:hover:bg-red-950/40"
                     >
-                      <Trash2 className="h-3 w-3" /> Delete
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
                   </div>
                 )}
@@ -201,30 +213,36 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
         <div className="pointer-events-none absolute inset-0 z-30">
           <span
             style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}
-            className="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full rounded-bl-none bg-cerion-accent shadow-md ring-2 ring-white dark:ring-neutral-900"
+            className="absolute h-8 w-8 -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full rounded-bl-none bg-cerion-accent shadow-lg ring-2 ring-white dark:ring-neutral-900"
           />
-          <div style={anchorStyle(draft.x, draft.y)} className="pointer-events-auto absolute z-40 w-64 rounded-xl border border-neutral-200 bg-white p-3 shadow-xl dark:border-neutral-700 dark:bg-neutral-900">
+          <div style={anchorStyle(draft.x, draft.y)} className="pointer-events-auto absolute z-40 w-72 overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl dark:border-neutral-700 dark:bg-neutral-900">
             <textarea
               autoFocus
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submitDraft(); if (e.key === "Escape") { setDraft(null); onExitCommentMode(); } }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submitDraft();
+                if (e.key === "Escape") { setDraft(null); onExitCommentMode(); }
+              }}
               placeholder="Add a comment…"
               rows={3}
-              className="w-full resize-none rounded-lg border border-neutral-300 px-2.5 py-2 text-sm outline-none focus:border-cerion-accent dark:border-neutral-700 dark:bg-neutral-800"
+              className="w-full resize-none border-0 px-4 py-3 text-sm outline-none focus:ring-0 dark:bg-neutral-900"
             />
-            <div className="mt-2 flex items-center justify-end gap-2">
-              <button type="button" onClick={() => { setDraft(null); onExitCommentMode(); }} className="rounded-md px-2.5 py-1 text-xs font-medium text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800">
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!body.trim() || busy}
-                onClick={submitDraft}
-                className="rounded-md bg-cerion-accent px-3 py-1 text-xs font-semibold text-white hover:bg-cerion-accent-dark disabled:opacity-40"
-              >
-                {busy ? "Posting…" : "Comment"}
-              </button>
+            <div className="flex items-center justify-between gap-2 border-t border-neutral-100 px-3 py-2 dark:border-neutral-800">
+              <span className="text-[10px] text-neutral-400">⌘↵ to send</span>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => { setDraft(null); onExitCommentMode(); }} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-neutral-500 transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!body.trim() || busy}
+                  onClick={submitDraft}
+                  className="rounded-lg bg-cerion-accent px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-cerion-accent-dark disabled:opacity-40"
+                >
+                  {busy ? "Posting…" : "Comment"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -235,9 +253,9 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
         <button
           type="button"
           onClick={() => setShowResolved((v) => !v)}
-          className="pointer-events-auto absolute bottom-2 left-2 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur hover:bg-black/75"
+          className="pointer-events-auto absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur transition-colors hover:bg-black/75"
         >
-          <MessageSquare className="h-3 w-3" />
+          <Check className="h-3.5 w-3.5 text-emerald-400" />
           {showResolved ? "Hide" : "Show"} {resolved.length} resolved
         </button>
       )}
