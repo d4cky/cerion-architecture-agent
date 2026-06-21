@@ -130,7 +130,14 @@ export default function CommentLayer({ versionId, commentMode, onExitCommentMode
   }
 
   return (
-    <div ref={rootRef} className="pointer-events-none absolute inset-0 z-40">
+    <div
+      ref={rootRef}
+      // Stop pointerdown from reaching RenderViewport's drag handler (which would
+      // setPointerCapture + preventDefault and eat the click). Only fires when the press
+      // actually lands on comment UI; pressing the image elsewhere still pans normally.
+      onPointerDown={(e) => e.stopPropagation()}
+      className="pointer-events-none absolute inset-0 z-40"
+    >
       {/* Comment-mode: full-area click catcher + a discoverability hint. */}
       {commentMode && (
         <>
