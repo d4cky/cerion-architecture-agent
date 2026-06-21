@@ -294,14 +294,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       void queryClient.invalidateQueries({ queryKey: ["comments"] });
     },
   );
-  const viewportWrapRef = useRef<HTMLDivElement>(null);
-  const onViewportMouseMove = (e: React.MouseEvent) => {
-    const el = viewportWrapRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    sendCursor((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-  };
-
   async function handleRestoreFromTrash() {
     setProjectActionBusy(true);
     setProjectActionError(null);
@@ -489,26 +481,29 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 )}
               </div>
             </div>
-            <div ref={viewportWrapRef} onMouseMove={onViewportMouseMove} className="relative">
+            <div className="relative">
               <RenderViewport
                 current={current}
                 status={status}
                 onImageError={handleImageError}
-                overlay={(view) =>
-                  current && !isBaseVersion(current) && current.signedUrl ? (
-                    <CommentLayer
-                      versionId={current.id}
-                      commentMode={commentMode}
-                      onExitCommentMode={() => setCommentMode(false)}
-                      viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
-                      onChanged={broadcastSync}
-                      scale={view.scale}
-                      offset={view.offset}
-                    />
-                  ) : null
-                }
+                onPointerImageMove={sendCursor}
+                overlay={(view) => (
+                  <>
+                    {current && !isBaseVersion(current) && current.signedUrl && (
+                      <CommentLayer
+                        versionId={current.id}
+                        commentMode={commentMode}
+                        onExitCommentMode={() => setCommentMode(false)}
+                        viewer={{ email: selfEmail, isOwner: myRole === "owner" }}
+                        onChanged={broadcastSync}
+                        scale={view.scale}
+                        offset={view.offset}
+                      />
+                    )}
+                    <LiveCursors cursors={cursors} scale={view.scale} offset={view.offset} />
+                  </>
+                )}
               />
-              <LiveCursors cursors={cursors} />
             </div>
           </div>
 

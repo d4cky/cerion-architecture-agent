@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 import { resolutionLabel, shortModelName } from "@/lib/ui/modelLabel";
+import { unprojectPoint } from "@/lib/canvas/projection";
 import { ImageAnalysisPanel } from "./ImageAnalysisPanel";
 import { BrandThinking } from "@/components/ui/BrandThinking";
 
@@ -35,6 +36,7 @@ export function RenderViewport({
   status,
   onImageError,
   overlay,
+  onPointerImageMove,
 }: {
   current?: RenderVersion;
   status: LoopStatus;
@@ -44,6 +46,10 @@ export function RenderViewport({
   // correct on-screen position every frame — pins stay glued to image content, stay a
   // constant size, and hide when panned off-image.
   overlay?: (view: { scale: number; offset: { x: number; y: number } }) => React.ReactNode;
+  // Reports the pointer position over the image in IMAGE space (fractions 0..1, unprojected
+  // through the current zoom/pan) so live cursors map onto the same image point for every
+  // collaborator regardless of how each has zoomed/panned.
+  onPointerImageMove?: (x: number, y: number) => void;
 }) {
   const isGenerating = status === "generating";
   const hasImage = !!current?.signedUrl;
@@ -162,6 +168,19 @@ export function RenderViewport({
     return () => el.removeEventListener("wheel", onWheelNative);
   }, []);
 
+  // Report pointer position over the image in IMAGE space (unproject the current view) so
+  // teammate cursors land on the same image point regardless of each viewer's zoom/pan.
+  const onImageMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!onPointerImageMove) return;
+    const el = zoomRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const p = unprojectPoint(e.clientX - r.left, e.clientY - r.top, {
+      scale: scaleRef.current, offset: offsetRef.current, width: r.width, height: r.height,
+    });
+    onPointerImageMove(p.x, p.y);
+  }, [onPointerImageMove]);
+
   // ── Double-click to toggle 2× zoom ────────────────────────────────────────
   const onDoubleClick = useCallback(() => {
     if (scale > 1) { setScale(1); setOffset({ x: 0, y: 0 }); }
@@ -219,6 +238,7 @@ export function RenderViewport({
     <div className="flex flex-col gap-2">
       <div
         ref={zoomRef}
+        onMouseMove={onImageMouseMove}
         className={`relative flex w-full items-center justify-center overflow-hidden rounded-xl border border-neutral-200 shadow-sm ${hasImage ? "bg-black" : "bg-neutral-100"}`}
         style={naturalSize
           ? { aspectRatio: `${naturalSize.w} / ${naturalSize.h}`, maxHeight: "75vh" }
