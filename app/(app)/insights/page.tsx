@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import type { InsightsResponse } from "@/app/api/insights/route";
@@ -39,29 +40,24 @@ export default function InsightsPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600">Render insights</span>
-      </div>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Render insights</h1>
-          <p className="mt-1 text-sm text-neutral-500">Track QC scores, costs and model performance over time.</p>
-        </div>
-        <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-sm">
-          {RANGES.map((r) => (
-            <button
-              key={r.label}
-              type="button"
-              onClick={() => setRange(r.days)}
-              className={`min-h-[34px] rounded-md px-3 font-medium transition-colors ${range === r.days ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500 hover:text-neutral-700"}`}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="Render insights"
+        description="Track QC scores, costs and model performance over time."
+        actions={
+          <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-sm dark:border-neutral-700 dark:bg-neutral-800">
+            {RANGES.map((r) => (
+              <button
+                key={r.label}
+                type="button"
+                onClick={() => setRange(r.days)}
+                className={`min-h-[34px] rounded-md px-3 font-medium transition-colors ${range === r.days ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-700 dark:text-neutral-100" : "text-neutral-500 hover:text-neutral-700"}`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
 
       {isLoading && (
         <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

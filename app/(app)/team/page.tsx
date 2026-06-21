@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ShareSummary } from "@/app/api/shares/route";
 
@@ -101,15 +101,10 @@ export default function TeamPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600">Team &amp; sharing</span>
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight">Team &amp; sharing</h1>
-      <p className="mt-1 text-sm text-neutral-500">
-        Share a read-only link to a project&apos;s renders. Anyone with the link can review them — no account needed.
-      </p>
+      <PageHeader
+        title="Team & sharing"
+        description="Share a read-only link to a project's renders. Anyone with the link can review them — no account needed."
+      />
 
       {projects && projects.length > 0 && (
         <div className="mt-6 flex items-center justify-between gap-3">

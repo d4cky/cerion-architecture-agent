@@ -103,6 +103,14 @@ export const updateLimitSchema = z.object({
   dailyCap: z.number().min(0).max(1000),
 });
 
+// Profile avatar upload: a small base64 image (client downscales first). ~2.7MB base64 cap
+// ≈ 2MB binary.
+export const MAX_AVATAR_B64_LEN = 2_800_000;
+export const avatarUploadSchema = z.object({
+  imageB64: z.string().min(1).max(MAX_AVATAR_B64_LEN),
+  mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
+});
+
 export const projectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash") }),
   z.object({ action: z.literal("restore") }),

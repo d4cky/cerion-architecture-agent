@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Pencil, Settings2, Users } from "lucide-react";
+import { PageHeader } from "@/components/ui/PageHeader";
 import type { Collaboration, CollaborationMember } from "@/app/api/collaborations/route";
 import { userColor } from "@/lib/presence/userColor";
 
@@ -121,28 +122,16 @@ export default function CollaboratePage() {
 
   return (
     <main className="w-full animate-fade-scale-in p-4 sm:p-6 lg:p-10">
-      <div className="mb-3 flex items-center gap-2 text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-neutral-700 dark:hover:text-neutral-200">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600 dark:text-neutral-300">Collaboration</span>
-      </div>
-
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="flex items-center gap-3 text-3xl tracking-tight">
-            <span className="h-7 w-1.5 rounded-sm bg-cerion-accent" aria-hidden />
-            <span className="font-display">Collaboration</span>
-          </h1>
-          <p className="mt-2 max-w-xl text-sm text-neutral-500">
-            Shared workspaces where your team renders, reviews and approves together — in real time, with live cursors and presence.
-          </p>
-        </div>
-        {/* Role legend */}
-        <div className="flex shrink-0 gap-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900">
-          <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300"><Pencil className="h-3.5 w-3.5 text-cerion-accent" /> Can edit</span>
-          <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300"><Eye className="h-3.5 w-3.5 text-neutral-400" /> Can view</span>
-        </div>
-      </div>
+      <PageHeader
+        title="Collaboration"
+        description="Shared workspaces where your team renders, reviews and approves together — in real time, with live cursors and presence."
+        actions={
+          <div className="flex gap-4 rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs dark:border-neutral-800 dark:bg-neutral-900">
+            <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300"><Pencil className="h-3.5 w-3.5 text-cerion-accent" /> Can edit</span>
+            <span className="inline-flex items-center gap-1.5 text-neutral-600 dark:text-neutral-300"><Eye className="h-3.5 w-3.5 text-neutral-400" /> Can view</span>
+          </div>
+        }
+      />
 
       {isLoading ? (
         <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">

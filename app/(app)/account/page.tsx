@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
@@ -10,6 +10,9 @@ import SpendLimitSettings from "@/components/account/SpendLimitSettings";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
 import { buildContributionGrid } from "@/lib/usage/contribution";
 import { resolveDailyCap, isCustomCap } from "@/lib/usage/limits";
+import AvatarUpload from "@/components/account/AvatarUpload";
+import { createServiceClient } from "@/lib/supabase/service";
+import { signDownload } from "@/lib/storage";
 import { shortModelName } from "@/lib/ui/modelLabel";
 
 export const dynamic = "force-dynamic";
@@ -42,11 +45,17 @@ export default async function AccountPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("plan, daily_spend_cap_usd")
+    .select("plan, daily_spend_cap_usd, avatar_url")
     .eq("id", user.id)
     .maybeSingle();
   const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
   const plan = PLANS[planKey] ?? PLANS.studio;
+
+  // Sign the avatar path for display (private bucket). Null → initials fallback.
+  const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+  const avatarUrl = avatarPath
+    ? await signDownload(createServiceClient(), avatarPath).catch(() => null)
+    : null;
 
   // Account usage metering (RLS scopes render_versions to this user's projects).
   const { data: usageRows } = await supabase
@@ -63,17 +72,18 @@ export default async function AccountPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-neutral-700 dark:hover:text-neutral-200">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600 dark:text-neutral-300">Account settings</span>
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight dark:text-neutral-100">Account settings</h1>
+      <PageHeader
+        title="Account settings"
+        description="Manage your profile, subscription, usage limits and security."
+      />
 
       {/* Profile */}
       <section className="mt-7 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Profile</h2>
-        <dl className="mt-4 divide-y divide-neutral-100 text-sm dark:divide-neutral-800">
+        <div className="mt-4">
+          <AvatarUpload email={user.email ?? "you"} initialUrl={avatarUrl} />
+        </div>
+        <dl className="mt-4 divide-y divide-neutral-100 border-t border-neutral-100 pt-2 text-sm dark:divide-neutral-800 dark:border-neutral-800">
           <div className="flex items-center justify-between py-2.5">
             <dt className="text-neutral-500">Email</dt>
             <dd className="font-medium text-neutral-800 dark:text-neutral-100">{user.email}</dd>

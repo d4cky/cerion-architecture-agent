@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
@@ -228,17 +229,14 @@ export default function BatchPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400">
-        <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600">Batch render</span>
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight">Batch render</h1>
-      <p className="mt-1 text-sm text-neutral-500">
-        {mode === "renders"
-          ? "Pick renders from any project, group them, and apply one brief to the whole group."
-          : "Point at an image folder — including subfolders — and apply one brief to every file automatically."}
-      </p>
+      <PageHeader
+        title="Batch render"
+        description={
+          mode === "renders"
+            ? "Pick renders from any project, group them, and apply one brief to the whole group."
+            : "Point at an image folder — including subfolders — and apply one brief to every file automatically."
+        }
+      />
 
       {/* Source toggle: existing renders vs. a local image folder */}
       <div className="mt-4 inline-flex rounded-lg border border-neutral-200 bg-white p-0.5 shadow-sm">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { LayoutGrid, ArrowUp, ArrowDown, X, AlignLeft, AlignCenter, AlignRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -176,16 +176,13 @@ export default function BoardsPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <div className="mb-2 flex items-center gap-2 text-sm text-neutral-400 print:hidden">
-        <Link href="/dashboard" className="hover:text-neutral-700">Studio</Link>
-        <span>/</span>
-        <span className="text-neutral-600">Presentation boards</span>
+      <div className="print:hidden">
+        <PageHeader
+          title="Presentation boards"
+          description="Pick a template, arrange & resize renders, then export a client-ready PDF."
+        />
       </div>
-      <div className="mb-6 flex flex-col gap-3 print:hidden lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Presentation boards</h1>
-          <p className="mt-1 text-sm text-neutral-500">Pick a template, arrange &amp; resize renders, then export a client-ready PDF.</p>
-        </div>
+      <div className="mb-6 flex justify-end print:hidden">
         <button
           type="button"
           onClick={() => window.print()}

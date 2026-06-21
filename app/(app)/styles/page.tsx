@@ -2,7 +2,7 @@
 /* eslint-disable react-hooks/set-state-in-effect -- one-time localStorage load on mount */
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import { PageHeader } from "@/components/ui/PageHeader";
 import { Search, Lock, LockOpen } from "lucide-react";
 import { OUTPUT_PRESETS } from "@/lib/studio/outputPresets";
 import { ALL_ADAPTERS } from "@/lib/engine/adapters";
@@ -145,22 +145,21 @@ export default function StylesPage() {
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
-      <Link href="/dashboard" className="mb-4 inline-flex items-center gap-1 text-sm text-neutral-500 hover:text-neutral-800">
-        ← Studio
-      </Link>
+      <PageHeader
+        title="Style library"
+        description={
+          <>
+            A style is a reusable generation preset — output framing, geometry lock and which model(s) to run —
+            that you apply in a project&apos;s <span className="font-medium text-neutral-700 dark:text-neutral-200">Create</span> tab. Your prompt stays yours; styles only set the setup.
+          </>
+        }
+      />
 
       <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">Style library</h1>
-            {styles.length > 0 && (
-              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-500">{styles.length}</span>
-            )}
-          </div>
-          <p className="mt-1 max-w-2xl text-sm text-neutral-500">
-            A style is a reusable generation preset — output framing, geometry lock and which model(s) to run —
-            that you apply in a project&apos;s <span className="font-medium text-neutral-700">Create</span> tab. Your prompt stays yours; styles only set the setup.
-          </p>
+          {styles.length > 0 && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-semibold text-neutral-500">{styles.length} saved</span>
+          )}
         </div>
         {!draft && (
           <button

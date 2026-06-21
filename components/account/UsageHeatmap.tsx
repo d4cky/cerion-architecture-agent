@@ -39,7 +39,7 @@ export default function UsageHeatmap({ grid }: { grid: ContributionGrid }) {
   return (
     <div>
       <div className="overflow-x-auto pb-1">
-        <div style={{ width: contentW }}>
+        <div className="mx-auto" style={{ width: contentW }}>
           {/* Month labels */}
           <div className="relative mb-1 h-3.5" style={{ marginLeft: LABEL_W }}>
             {grid.monthLabels.map((m) => (
