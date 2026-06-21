@@ -81,7 +81,14 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
                           style={{ width: CELL, height: CELL }}
                         />
                       ) : (
-                        <span key={di} style={{ width: CELL, height: CELL }} />
+                        // Unused day (before sign-up / future): a faint placeholder box so the
+                        // grid reads as a full board, but inert — no colour, hover or tooltip.
+                        <span
+                          key={di}
+                          aria-hidden
+                          className="rounded-[3px] bg-neutral-100/60 ring-1 ring-inset ring-black/[0.03] dark:bg-neutral-800/30 dark:ring-white/[0.03]"
+                          style={{ width: CELL, height: CELL }}
+                        />
                       ),
                     )}
                   </div>

@@ -78,16 +78,24 @@ describe("availableYears", () => {
 
 describe("buildYearGrid", () => {
   const now = new Date("2026-06-21T00:00:00.000Z");
-  const signup = new Date("2026-03-01T00:00:00.000Z");
+  const signup = new Date("2026-03-15T00:00:00.000Z");
 
-  it("marks days before signup as out-of-range padding", () => {
+  it("starts the signup-year board at the account's creation month", () => {
     const grid = buildYearGrid([], 2026, { signup, now });
-    const beforeSignup = grid.weeks.flat().filter((c) => c.date >= "2026-01-01" && c.date < "2026-03-01");
-    expect(beforeSignup.length).toBeGreaterThan(0);
-    expect(beforeSignup.every((c) => !c.inRange && c.level === 0)).toBe(true);
+    const dates = grid.weeks.flat().map((c) => c.date);
+    // No January/February cells — the board begins in March (the signup month).
+    expect(dates.some((d) => d < "2026-03-01")).toBe(false);
+    expect(grid.monthLabels[0].label).toBe("Mar");
   });
 
-  it("marks future days (after today) as out-of-range in the current year", () => {
+  it("shows pre-signup days of the creation month as out-of-range (unused) boxes", () => {
+    const grid = buildYearGrid([], 2026, { signup, now });
+    const preSignup = grid.weeks.flat().filter((c) => c.date >= "2026-03-01" && c.date < "2026-03-15");
+    expect(preSignup.length).toBeGreaterThan(0);
+    expect(preSignup.every((c) => !c.inRange && c.level === 0)).toBe(true);
+  });
+
+  it("keeps future days of the current year as out-of-range boxes (still rendered)", () => {
     const grid = buildYearGrid([], 2026, { signup, now });
     const future = grid.weeks.flat().filter((c) => c.date > "2026-06-21" && c.date <= "2026-12-31");
     expect(future.length).toBeGreaterThan(0);
@@ -95,14 +103,15 @@ describe("buildYearGrid", () => {
   });
 
   it("does not count renders dated before signup", () => {
-    const grid = buildYearGrid([row("2026-02-10"), row("2026-04-04")], 2026, { signup, now });
+    const grid = buildYearGrid([row("2026-03-10"), row("2026-04-04")], 2026, { signup, now });
     expect(grid.totalRenders).toBe(1);
     expect(grid.activeDays).toBe(1);
   });
 
-  it("counts every day of a fully-elapsed past year", () => {
+  it("renders a full Jan–Dec board for a past year and counts every day", () => {
     const grid = buildYearGrid([row("2025-12-31"), row("2025-01-01")], 2025, { signup: new Date("2025-01-01T00:00:00Z"), now });
     expect(grid.totalRenders).toBe(2);
+    expect(grid.monthLabels[0].label).toBe("Jan");
     const dec31 = grid.weeks.flat().find((c) => c.date === "2025-12-31")!;
     expect(dec31.inRange).toBe(true);
   });

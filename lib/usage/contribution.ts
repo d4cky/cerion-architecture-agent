@@ -155,8 +155,16 @@ export function buildYearGrid(
   const rangeStart = Math.max(jan1, signupMid);
   const rangeEnd = Math.min(dec31, todayMid);
 
-  // Columns span the Sunday on/before Jan 1 through the Saturday on/after Dec 31.
-  const firstSunday = jan1 - new Date(jan1).getUTCDay() * DAY_MS;
+  // The signup year starts at the account's creation month (no dead Jan..signup run); every
+  // other year is a full Jan..Dec board. The board always extends to Dec 31 so the remaining
+  // "unused" days of the current year still show as faint empty boxes (GitHub-style).
+  const boardStart =
+    opts.signup && opts.signup.getUTCFullYear() === year
+      ? Date.UTC(year, opts.signup.getUTCMonth(), 1)
+      : jan1;
+
+  // Columns span the Sunday on/before the board start through the Saturday on/after Dec 31.
+  const firstSunday = boardStart - new Date(boardStart).getUTCDay() * DAY_MS;
   const lastSaturday = dec31 + (6 - new Date(dec31).getUTCDay()) * DAY_MS;
   const weeks = Math.round((lastSaturday - firstSunday) / (7 * DAY_MS)) + 1;
 
@@ -202,8 +210,8 @@ export function buildYearGrid(
         level: inRange ? levelFor(renders, maxRenders) : 0,
         inRange,
       });
-      // Tag a month under the first column whose Sunday lands in that month (within the year).
-      if (d === 0 && dateMs >= jan1 && dateMs <= dec31) {
+      // Tag a month under the first column whose Sunday lands in that month (within the board).
+      if (d === 0 && dateMs >= boardStart && dateMs <= dec31) {
         const m = date.getUTCMonth();
         if (m !== lastMonth) {
           monthLabels.push({ weekIndex: w, label: MONTHS[m] });
