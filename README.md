@@ -1,72 +1,178 @@
-# Architect Loop — Skeleton (Phases 0–5)
+# Cerion
 
-> **Updated:** now covers **Phases 0–5** — scaffold, DB, auth, engine+proxy, **upload + create project**, and the **client loop UI** (`useGenerateLoop`, canvas, candidate grid, version timeline, `POST /api/versions`). The full loop runs end to end locally.
+**Client-orchestrated, free-tier architectural visualization.** Bring a render, a sketch, a massing
+model, or just a brief; revise it in a tight loop until it's right; keep every version. The browser
+runs the whole generation loop and talks to [fal.ai](https://fal.ai) through a thin, guarded proxy —
+so nothing times out on Vercel Hobby and you pay **only** for model calls.
 
-
-Free-tier, client-orchestrated revision loop for architectural visualization.
-Built from `infrastructure-build-spec-v2-free-tier.md`. This repo covers **Phases 0–3**:
-scaffold, DB, auth, and the guarded fal proxy + multi-model auto-QC engine.
-
-## What's here
-- **Phase 0** scaffold: Next.js 15 (App Router), TS strict, Tailwind, React Query.
-- **Phase 1** DB: `supabase/migrations/0001_init.sql` + `0002_rls.sql`.
-- **Phase 2** auth: Supabase magic-link, session middleware, route guard.
-- **Phase 3** engine: `app/api/fal/[[...path]]` proxy (auth + rate-limit + allowlist + resolution cap + key injection), env-aware `lib/falClient`, and `lib/engine/*` (`orchestrate()` with progressive callbacks).
-
-## Setup
-```bash
-npm install
-cp .env.example .env        # fill Supabase keys + FAL_KEY
-# In Supabase: run both files in supabase/migrations, then create a PRIVATE bucket named "renders".
-npm run dev                 # http://localhost:3000  -> redirects to /login
-```
-
-## Phase 3 acceptance (run before building further)
-```bash
-npx tsx scripts/engine-smoke.ts "https://your/sample-render.png"
-# Expect: candidate + graded lines per model, then a WINNER with score + cost.
-```
-Before this passes, resolve every `// VERIFY:` (fal model slugs, response shape, proxy header).
-
-## Phase 4–5 acceptance (the full loop)
-1. `npm run dev`, sign in, then create a project via `POST /api/uploads/sign` → upload → `POST /api/projects`.
-2. Open `/projects/<id>`, type feedback, hit **Generate**.
-3. Expect: candidate images appear progressively, a `✓` score badge lands on the best, and a new version persists to the `renders` bucket + shows in the timeline.
-
-## Hard rules (do not break)
-- `FAL_KEY` lives ONLY in the proxy. Never in a client bundle.
-- Never persist a raw fal image URL — download to the `renders` bucket first (Phase 5).
-- RLS on every table; ownership re-checked in mutating routes.
-- Loop runs at `draft`; `final` only on approve. Add/swap models in `lib/engine/adapters.ts` only.
-
-## What's next (not in this skeleton)
-Phase 6: approve route is stubbed (`/api/versions/[id]/approve`) — wire the optional `final` hi-res re-gen.
-Phase 7: dashboard + upload UI + canvas polish (a **Cursor** job).
-Phase 8: deploy (Vercel Hobby + Supabase free). See `SPEC.md`.
+> **Naming — intentional, not drift.**
+> **`architect-loop`** is the *repository, engine, and deployment* (npm package `architect-loop`,
+> hosted at `architect-loop.vercel.app`). It's the infrastructure name: the orchestration loop and
+> the rules that keep it cheap and safe.
+> **Cerion** is the *product brand* the user sees — the app title, the logo, the `cerion-accent`
+> design tokens, and the `cerionstyle` trigger word baked into every per-firm style LoRA.
+> One system, two names: `architect-loop` is what it *is*, Cerion is what it's *called*.
 
 ---
 
-## How to build this with Cursor + Claude Code (use them for what each is best at)
+## The three hard rules (do not break)
 
-**Claude Code** = the builder. Repo-wide, runs commands, multi-file changes, executes whole phases.
-- Hand it the spec: *"Implement Phase 4 from infrastructure-build-spec-v2-free-tier.md. Stop at the acceptance check."*
-- Let it: scaffold, write migrations, wire routes across files, run `npm`, run the smoke test, fix build/type errors, do git commits per phase.
-- Best for Phases 0–4 (infra/backend) and Phase 8 (deploy), plus any cross-cutting refactor.
+Everything else can change; these cannot. They're what make "free + client-orchestrated" safe.
 
-**Cursor** = the shaper. In-editor, tight visual loop, inline edits, fast iteration with you watching.
-- Best for Phases 5–7: the canvas UX, progressive-reveal feel, optimistic UI, Tailwind polish — anything where you judge the result by eye and iterate in seconds.
-- Use `@file` / `@folder` context to tweak one component, ask about a function, or make a small targeted change.
+1. **Secrets are server-only.** `FAL_KEY` and `SUPABASE_SERVICE_ROLE_KEY` never reach a client
+   bundle. `FAL_KEY` exists in exactly one place — the fal proxy. Because the browser can trigger
+   spend, **every** proxy call is guarded: auth → per-user rate limit → model allowlist →
+   resolution cap. Add or swap models in `lib/engine/adapters.ts` only.
+2. **Never persist a raw fal URL.** fal outputs are ephemeral. The client downloads the winning
+   image into the private `renders` bucket first, then records the storage path. A stored fal URL
+   is a broken image tomorrow.
+3. **RLS on every table; ownership re-checked in every mutating route.** The database is the
+   security boundary, not the UI. Loop runs at `draft`; `final` resolution only ever happens on an
+   explicit enhance/approve — cheap to iterate, costly only on commit.
 
-**The efficient division**
-| Work | Tool |
+## The bet: client orchestration
+
+The browser runs `orchestrate()` and calls fal **through a thin server proxy** that injects the key
+and guards spend. Each fal call (submit → poll → fetch) is short, so **no route ever approaches the
+Hobby ~10s cap**. The server stays stateless and sub-second; fal does all the heavy compute; the app
+runs free on Vercel Hobby + Supabase free and pays only for models.
+
+```
+Browser — orchestrate() runs here ──short calls──▶ /api/fal/* proxy
+   │                                               (auth · rate-limit · allowlist · key inject)
+   │                                                         │
+   ├──signed upload──▶ Supabase Storage                      ▼
+   └──thin writes──▶ /api/* sub-second routes ──▶ fal.ai (parallel models + QC)
+                              │
+                              ▼
+                     Supabase Postgres + Auth
+```
+
+**Wins:** free ✓ · perceived latency ≈ one model (progressive reveal) ✓ · one portable engine ✓ ·
+stateless = scales by flipping switches, not rewriting (see [SPEC.md](SPEC.md) §13).
+
+---
+
+## What's shipped
+
+### Four workflow modes
+Architects think in workflows, not ML input types. The studio speaks in four modes
+([`lib/studio/modeConfig.ts`](lib/studio/modeConfig.ts)); each one routes to different models,
+prepends a different geometry directive ([`composeInstruction`](lib/engine/composeInstruction.ts)),
+and is graded with **mode-specific QC weights** ([`lib/engine/qc.ts`](lib/engine/qc.ts)) — they are
+genuinely different pipelines, not one prompt with four labels.
+
+| Mode | Input | What it does | QC emphasis |
+|---|---|---|---|
+| **Refine a render** | existing render/photo | Edit materials, lighting, details — building stays put | consistency veto on; adherence-weighted |
+| **Render a sketch** | line drawing | Lineart → photoreal; every line preserved | realism up, consistency down |
+| **Render a massing model** | SketchUp/Rhino viewport, untextured massing | Volumes + camera locked; materials & lighting generated | consistency + realism balanced |
+| **Concept from a brief** | text only | Fresh concept, no image | adherence + realism; no consistency |
+
+### Spatial engine — structure that can't warp
+Optional structural conditioning so a revision can't drift the walls. `flux-control-lora-canny`
+pins line drawings (strength 0.85 — lines are authoritative); `flux-control-lora-depth` pins massing
+models and photos (0.7 — freedom to interpret materials without moving the planes). Opt-in: reached
+by an explicit model pick, never blanket-applied.
+
+### Surgical inpaint — localized, non-destructive edits
+Paint a mask in the editor and the loop routes straight to `flux-lora-fill` masked inpainting.
+`paste_back` keeps everything outside the mask **pixel-identical**, so "change just this window"
+can't disturb the rest of the composition. The non-destructive editor
+([`lib/editor/`](lib/editor/)) also does curves, HSL, exposure/temperature and a full adjustment
+recipe before any pixels leave the browser.
+
+### Parametric prompt compiler
+Beyond free-text enhance, [`lib/prompt/compiler.ts`](lib/prompt/compiler.ts) turns informal input
+into a **deterministic structured spec** via Gemini structured output: `structuralCore`,
+`materialPalette[]`, `lightingEnvironment`, `contextFoliage`, `cameraComposition`, plus one dense
+`optimizedFluxPrompt`. Structured blocks keep materials and lighting consistent across every version
+in the timeline and surface as editable "brief chips." Deterministic fallback compile runs when
+Gemini is rate-limited (free tier), so the studio always has something to render.
+
+### Data flywheel — per-firm style LoRAs (the moat)
+Every approved / high-QC render is captured (idempotently, best-effort — never fails an approval)
+as a training triple: **input geometry → finalized prompt → winning render**
+([`training_assets`](supabase/migrations/0020_training_flywheel.sql)). A daily cron
+([`app/api/cron/train-loras/`](app/api/cron/train-loras/route.ts)) assembles a cohort's winners into
+a dataset, trains a `flux-lora-general-training` job, and stores the result as a `firm_loras` row
+scoped to the org (firm) or user — trigger word `cerionstyle`. Over time the system learns a
+studio's house style. **This is the intended moat, and it's an explicit, still-unvalidated bet** (see
+[Open bet](#open-bet) below).
+
+### CAD bridge — headless render from native plugins
+[`POST /api/headless/render`](app/api/headless/render/route.ts) is a token-authenticated entry point
+(hashed API tokens via [`/api/tokens`](app/api/tokens/route.ts)) for SketchUp/Rhino plugins. It
+reuses the exact same engine, spend cap, and rate limiter as the web app — `FAL_KEY` never leaves
+the server.
+
+### Collaboration & sharing
+Project members with roles ([`project_members`](supabase/migrations/0015_project_members.sql) + RLS
+member policies), per-render comments, live presence colors, and public share links with options.
+
+### "Enhance to 4K" — upscale, not regenerate
+Enhancing a version submits the **existing winning render** to fal's Clarity upscaler queue
+([`submitUpscale`](lib/engine/adapters.ts)) and persists the 4K result. It upscales the pixels you
+approved — it does **not** re-run generation. Submit-and-poll, so no function is held open for the
+multi-minute upscale.
+
+### Plus
+Folder batch render, usage insights & spend limits, daily-cap + in-memory rate limiting, thumbnail
+egress optimization (grids serve thumbs; full-res only for the active viewport), and 22 migrations
+(see [SPEC.md §8](SPEC.md#8-data-model--22-migrations)).
+
+---
+
+## Stack
+
+| Concern | Choice |
 |---|---|
-| Execute a whole phase from the spec | Claude Code |
-| Run migrations / smoke test / build / deploy | Claude Code |
-| Cross-file refactor, add a new model adapter everywhere | Claude Code |
-| Tune the loop UI, animations, layout, responsive feel | Cursor |
-| Quick inline fix while the app is running | Cursor |
-| Understand/navigate the codebase | Cursor |
+| Framework | Next.js 15 (App Router), React 19, TypeScript strict |
+| UI / data | Tailwind, TanStack Query |
+| DB / Auth / Storage | Supabase (Postgres + Auth + private Storage) |
+| Models | fal.ai via guarded proxy — Nano Banana Pro, Seedream 4.5, Ideogram v2, flux-control-lora (canny/depth), flux-lora-fill, clarity-upscaler, flux-lora training |
+| LLM (QC + compile/enhance) | Gemini (`@google/genai`) |
+| Validation | Zod |
+| Test | Vitest (unit) + Playwright (e2e) |
 
-**Rule of thumb:** Claude Code *builds the system*; Cursor *shapes the experience*.
-Both treat the two spec `.md` files as the source of truth, and every `// VERIFY:` comment
-is your human checkpoint — confirm against fal.ai before shipping that line.
+No LangChain, no queue in the hot path, no long routes — by rule.
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env        # fill Supabase keys, FAL_KEY, Gemini key, CRON_SECRET
+# In Supabase: run every file in supabase/migrations in order, then create a PRIVATE bucket "renders".
+npm run dev                 # http://localhost:3000  → redirects to /login
+```
+
+## Verify
+
+```bash
+npm run test        # unit (engine, qc, compiler, flywheel, editor, modes)
+npm run typecheck
+npm run smoke -- "https://your/sample-render.png"   # full engine pass through the proxy
+npm run qa:e2e      # Playwright (needs a saved session: npm run qa:session)
+```
+
+`npm run qa:all` runs test + typecheck + lint + build + e2e.
+
+---
+
+## Open bet
+
+The flywheel is the moat — and it's unvalidated. It assumes architects (a) generate enough approved
+renders to train on, and (b) value a learned "house style" enough to stay. Validate it explicitly
+with real architects before building more platform: *"If this learned your studio's style over time,
+is that worth staying for?"* If they shrug, the flywheel is engineering you can pause; if they light
+up, it's the whole pitch. **Product gate: don't build more platform until three architects say "I'd
+pay."**
+
+## More
+
+- [SPEC.md](SPEC.md) — architecture, data model, engine internals, free-tier realities, scale-up switches.
+- [AGENT_PLAYBOOK.md](AGENT_PLAYBOOK.md) — how this repo is built (one phase = one branch = one PR).
+- [DEPLOY.md](DEPLOY.md) — Vercel Hobby + Supabase free deployment.
+- [02_TEST_CASES.md](02_TEST_CASES.md) — acceptance cases.
+</content>
+</invoke>
