@@ -9,6 +9,9 @@ const SLOT_COUNT = 3;
 function modelName(id: string): string {
   if (id.includes("seedream")) return "Seedream 4.5";
   if (id.includes("nano-banana-pro")) return "Nano Banana Pro";
+  if (id.includes("flux-control-lora-canny")) return "Structural Lines";
+  if (id.includes("flux-control-lora-depth")) return "Structural Depth";
+  if (id.includes("flux-lora-fill")) return "Surgical Fill";
   return id.split("/").pop() ?? id;
 }
 
@@ -29,10 +32,12 @@ function queueLabel(c: LiveCandidate): string {
 function SkeletonSlot({ label }: { label?: string }) {
   return (
     <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-dashed border-neutral-200 bg-neutral-100">
-      <div className="h-full w-full animate-shimmer bg-gradient-to-r from-neutral-100 via-neutral-200/70 to-neutral-100 bg-[length:200%_100%]" />
+      {/* Gradient stops can't be remapped by the global .dark layer (they're --tw-gradient-*,
+          not .bg-neutral-* classes), so theme them explicitly or the skeleton glares in dark mode. */}
+      <div className="h-full w-full animate-shimmer bg-gradient-to-r from-neutral-100 via-neutral-200/70 to-neutral-100 bg-[length:200%_100%] dark:from-neutral-800 dark:via-neutral-700/70 dark:to-neutral-800" />
       {label && (
         <span className="absolute inset-0 flex items-center justify-center">
-          <BrandThinking phrases={[label]} dots={false} className="text-[11px] text-cerion-ink/70" />
+          <BrandThinking phrases={[label]} dots={false} className="text-[11px] text-cerion-ink/70 dark:text-neutral-300" />
         </span>
       )}
     </div>

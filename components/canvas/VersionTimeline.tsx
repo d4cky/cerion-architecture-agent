@@ -41,6 +41,9 @@ function shortModelName(id: string | null): string {
   if (!id) return "model";
   if (id.includes("seedream")) return "Seedream";
   if (id.includes("nano-banana-pro")) return "Nano";
+  if (id.includes("flux-control-lora-canny")) return "Lines";
+  if (id.includes("flux-control-lora-depth")) return "Depth";
+  if (id.includes("flux-lora-fill")) return "Fill";
   return id.split("/").pop() ?? id;
 }
 

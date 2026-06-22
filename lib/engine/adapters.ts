@@ -9,7 +9,22 @@ const MODELS = {
   seedream45: "fal-ai/bytedance/seedream/v4.5/edit",
   ideogramV2: "fal-ai/ideogram/v2",
   clarityUpscaler: "fal-ai/clarity-upscaler",
+  // Spatial geometry engine: structural conditioning so revisions can't warp walls.
+  // Canny pins line drawings; depth pins massing models / photos.
+  fluxControlCanny: "fal-ai/flux-control-lora-canny",
+  fluxControlDepth: "fal-ai/flux-control-lora-depth",
+  // Surgical delta loop: masked inpainting. paste_back keeps everything outside the mask
+  // pixel-identical, so a localized revision can't disturb the rest of the composition.
+  fluxFill: "fal-ai/flux-lora-fill",
 } as const;
+
+// control_lora_strength = how hard the structure is pinned (1 = max). Canny lines are
+// authoritative for lineart, so pin hard; depth gives a little freedom to interpret massing
+// into materials/lighting without warping the spatial planes.
+const CONTROL_LORA_STRENGTH: Record<string, number> = {
+  [MODELS.fluxControlCanny]: 0.85,
+  [MODELS.fluxControlDepth]: 0.7,
+};
 
 const MODEL_TIMEOUT_MS = Number(process.env.NEXT_PUBLIC_MODEL_TIMEOUT_MS ?? 90_000);
 
@@ -80,6 +95,22 @@ function seedreamSizeParam(
   return preset ? { image_size: preset } : {};
 }
 
+// flux-control-lora `image_size` accepts the same named presets as Seedream minus the
+// auto_* tiers. Map our aspect ratios onto the closest one; default keeps draft-tier size.
+const ASPECT_TO_FLUX: Record<AspectRatio, string> = {
+  "auto":  "landscape_4_3",
+  "1:1":   "square_hd",
+  "5:4":   "square_hd",
+  "4:5":   "portrait_4_3",
+  "4:3":   "landscape_4_3",
+  "3:4":   "portrait_4_3",
+  "3:2":   "landscape_4_3",
+  "2:3":   "portrait_16_9",
+  "16:9":  "landscape_16_9",
+  "9:16":  "portrait_16_9",
+  "21:9":  "landscape_16_9",
+};
+
 /** Build the fal request payload for a given model. Exported for unit testing. */
 export function buildModelInput(
   modelId: string,
@@ -93,6 +124,43 @@ export function buildModelInput(
       style: "realistic",
       expand_prompt: false, // use exact prompt — precision matters for architectural briefs
     };
+  }
+
+  // flux-control-lora (canny/depth): structural conditioning. Distinct schema — the source
+  // image is the control image (`control_lora_image_url`), not an `image_urls` edit input,
+  // and structure is held by `control_lora_strength` rather than a guidance window.
+  if (modelId.includes("flux-control-lora")) {
+    const params: Record<string, unknown> = {
+      prompt: input.instruction,
+      control_lora_image_url: input.sourceImageUrl,
+      control_lora_strength: CONTROL_LORA_STRENGTH[modelId] ?? 0.75,
+      num_inference_steps: 28, // fast draft/iteration throughput
+      num_images: 1,
+      output_format: "png",
+      enable_safety_checker: true,
+    };
+    if (input.aspectRatio) params.image_size = ASPECT_TO_FLUX[input.aspectRatio];
+    if (input.loraUrl) params.loras = [{ path: input.loraUrl, scale: 1 }];
+    return params;
+  }
+
+  // flux-lora-fill: masked inpainting for the surgical delta loop. The source render is the
+  // base (`image_url`), the painted selection is the `mask_url`. paste_back guarantees the
+  // unmasked region is restored exactly — no drift in perspective, materials, or layout.
+  if (modelId === MODELS.fluxFill) {
+    const params: Record<string, unknown> = {
+      prompt: input.instruction,
+      image_url: input.sourceImageUrl,
+      mask_url: input.maskImageUrl,
+      num_inference_steps: 28,
+      num_images: 1,
+      output_format: "png",
+      paste_back: true,
+      enable_safety_checker: true,
+    };
+    if (typeof input.seed === "number") params.seed = input.seed;
+    if (input.loraUrl) params.loras = [{ path: input.loraUrl, scale: 1 }];
+    return params;
   }
 
   const base: Record<string, unknown> = {
@@ -288,8 +356,43 @@ export const ideogramV2: ModelAdapter = {
   generate: (i, onProgress) => run(MODELS.ideogramV2, i, 0.08, onProgress),
 };
 
+// Spatial geometry engine. Each requires a source image (the control image) and is gated to
+// the input type whose structure it conditions on: canny → line drawings, depth → massing/photo.
+export const fluxControlCanny: ModelAdapter = {
+  id: MODELS.fluxControlCanny,
+  supports: (t, hasSource) => t === "lineart_render" && !!hasSource,
+  estimateCostUsd: () => 0.05,
+  generate: (i, onProgress) => run(MODELS.fluxControlCanny, i, 0.05, onProgress),
+};
+
+export const fluxControlDepth: ModelAdapter = {
+  id: MODELS.fluxControlDepth,
+  // Bound to the "Render a massing model" workflow — NOT generic photoreal edits (where it
+  // rebuilds the scene from depth and underperforms proven edit models).
+  supports: (t, hasSource) => t === "massing_render" && !!hasSource,
+  estimateCostUsd: () => 0.05,
+  generate: (i, onProgress) => run(MODELS.fluxControlDepth, i, 0.05, onProgress),
+};
+
+// Surgical delta loop. Never part of the generic fan-out (supports() is always false): it's
+// only ever selected by selectAdapters' mask guard when a maskImageUrl is present, because it
+// requires a mask to do anything meaningful.
+export const fluxFill: ModelAdapter = {
+  id: MODELS.fluxFill,
+  supports: () => false,
+  estimateCostUsd: () => 0.05,
+  generate: (i, onProgress) => run(MODELS.fluxFill, i, 0.05, onProgress),
+};
+
 // Add or swap models HERE only. The orchestrator never changes.
-export const ALL_ADAPTERS: ModelAdapter[] = [nanoBananaPro, seedream45, ideogramV2];
+export const ALL_ADAPTERS: ModelAdapter[] = [
+  nanoBananaPro,
+  seedream45,
+  ideogramV2,
+  fluxControlCanny,
+  fluxControlDepth,
+  fluxFill,
+];
 
 /** Estimate the cost of one loop iteration across the given model IDs. */
 export function estimateLoopCost(opts: {

@@ -51,6 +51,7 @@ export function ImageEditorModal({
   initialRecipe,
   onClose,
   onSaved,
+  onGenerativeFill,
 }: {
   imageUrl: string;
   projectId: string;
@@ -58,6 +59,12 @@ export function ImageEditorModal({
   initialRecipe?: unknown;
   onClose: () => void;
   onSaved?: () => void;
+  /** Surgical delta loop: regenerate only the painted region via the masked-fill model. */
+  onGenerativeFill?: (opts: {
+    maskDataUrl: string;
+    maskSize: { width: number; height: number };
+    prompt: string;
+  }) => Promise<void> | void;
 }) {
   const [tab, setTab] = useState<Tab>("adjust");
   const [ready, setReady] = useState(false);
@@ -67,6 +74,9 @@ export function ImageEditorModal({
   const [thumb, setThumb] = useState<ImageData | null>(null);
   const [coverage, setCoverage] = useState(0);
   const [loaded, setLoaded] = useState<{ img: HTMLImageElement; w: number; h: number } | null>(null);
+  // Surgical delta loop: prompt for the masked region + in-flight flag.
+  const [fillPrompt, setFillPrompt] = useState("");
+  const [filling, setFilling] = useState(false);
 
   // Mask is a stack of selection layers; their composite drives the renderer.
   const [layers, setLayers] = useState<EditLayer[]>([makeLayer("Layer 1")]);
@@ -353,6 +363,25 @@ export function ImageEditorModal({
     }
   }
 
+  async function handleGenerativeFill() {
+    if (!maskCanvasRef.current || !onGenerativeFill || !fillPrompt.trim() || coverage <= 0) return;
+    setFilling(true);
+    setError(null);
+    try {
+      // Bake the mask at the source's natural resolution so it matches the image the fill
+      // model receives (mask and image dimensions must line up).
+      const feather = recipe.present.mask?.feather ?? 0;
+      const maskDataUrl = maskToDataUrl(maskCanvasRef.current, feather, 0);
+      const { w, h } = dimsRef.current;
+      await onGenerativeFill({ maskDataUrl, maskSize: { width: w, height: h }, prompt: fillPrompt.trim() });
+      // The page closes the modal and runs the loop; nothing more to do here.
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setFilling(false);
+    }
+  }
+
   async function handleDownload() {
     if (!rendererRef.current) return;
     rendererRef.current.render(recipe.present);
@@ -460,6 +489,30 @@ export function ImageEditorModal({
                 activeVisible={activeLayer?.visible ?? true}
                 onMaskUpdate={onMaskUpdate}
               />
+            </div>
+          )}
+          {/* Surgical delta loop: describe a change for just the painted region. paste_back
+              keeps the rest of the render pixel-identical. */}
+          {ready && !compareUrl && tab === "mask" && onGenerativeFill && coverage > 0 && (
+            <div className="absolute bottom-4 left-1/2 flex w-[min(36rem,90%)] -translate-x-1/2 items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900/95 p-2 shadow-xl backdrop-blur">
+              <input
+                type="text"
+                value={fillPrompt}
+                onChange={(e) => setFillPrompt(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void handleGenerativeFill(); }}
+                placeholder="Describe the change for this region — e.g. Carrara marble countertop"
+                disabled={filling}
+                className="min-w-0 flex-1 rounded-md border border-neutral-700 bg-neutral-950 px-2.5 py-1.5 text-xs text-neutral-100 placeholder:text-neutral-500 focus:border-cerion-accent focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void handleGenerativeFill()}
+                disabled={filling || !fillPrompt.trim()}
+                className="flex shrink-0 items-center gap-1.5 rounded-md bg-cerion-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40"
+              >
+                {filling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+                Generative fill
+              </button>
             </div>
           )}
           {/* WebGL preview (hidden, not unmounted, on mask/compare to keep GL alive).

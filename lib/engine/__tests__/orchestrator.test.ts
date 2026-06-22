@@ -35,7 +35,7 @@ describe("orchestrate", () => {
     expect(out.passedThreshold).toBe(true);
   });
 
-  it("retries once then returns best-effort flagged when none pass", async () => {
+  it("does NOT regenerate when none pass — returns the best-effort candidate (no loop)", async () => {
     let calls = 0;
     const out = await orchestrate(base, {}, {
       adapters: [fakeAdapter("a")],
@@ -45,8 +45,8 @@ describe("orchestrate", () => {
       },
     });
     expect(out.passedThreshold).toBe(false);
-    expect(out.winner).not.toBeNull();
-    expect(calls).toBe(2); // initial + 1 retry (MAX_RETRIES=1)
+    expect(out.winner).not.toBeNull(); // QC ranks; we still surface the best candidate
+    expect(calls).toBe(1); // MAX_RETRIES defaults to 0 — no "make it again and again" loop
   });
 
   it("cost mode runs exactly one cheapest model", async () => {

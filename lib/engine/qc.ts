@@ -20,6 +20,15 @@ const MODE_WEIGHTS: Record<InputType, QcWeights> = {
     artifact_free: 0.10,
     format:        0.05,
   },
+  massing_render: {
+    // Massing → render: the volumes/camera MUST be preserved (high consistency), while we still
+    // reward believable materials and lighting.
+    adherence:     0.30,
+    consistency:   0.30,
+    realism:       0.30,
+    artifact_free: 0.05,
+    format:        0.05,
+  },
   text_to_image: {
     adherence:     0.45,
     consistency:   0.00,

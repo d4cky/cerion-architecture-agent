@@ -1,5 +1,5 @@
 export type Mode = "quality" | "latency" | "cost";
-export type InputType = "photoreal_edit" | "lineart_render" | "text_to_image";
+export type InputType = "photoreal_edit" | "lineart_render" | "massing_render" | "text_to_image";
 export type Resolution = "draft" | "final";
 
 /** Nano Banana Pro `aspect_ratio` — all accepted values per fal.ai schema. */
@@ -38,6 +38,19 @@ export interface GenerationInput {
   geometryLock?: boolean;
   /** Additional reference images for edit-capable models. */
   referenceImageUrls?: string[];
+  /**
+   * Surgical delta loop: a white-on-transparent mask URL (fal-hosted). When set, the loop
+   * routes to the masked-fill model — only the masked region regenerates, everything else is
+   * pasted back untouched, preserving perspective and composition.
+   */
+  maskImageUrl?: string;
+  /** Optional seed for reproducible regeneration of the masked region. */
+  seed?: number;
+  /**
+   * Data-flywheel moat: URL of a trained per-firm/project style LoRA. When set, flux-family
+   * adapters merge it in so drafts inherit the firm's house style automatically.
+   */
+  loraUrl?: string;
 }
 
 export interface ModelResult {

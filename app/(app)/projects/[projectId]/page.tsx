@@ -158,6 +158,12 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
       seedreamSize: controls?.seedreamSize,
       models: controls?.models,
       geometryLock: controls?.geometryLock,
+      compile: controls?.compile,
+      // Hand the current version's instruction to the compiler for material continuity.
+      projectContext: controls?.compile ? current?.feedback_text ?? undefined : undefined,
+      maskDataUrl: controls?.maskDataUrl,
+      maskSize: controls?.maskSize,
+      bestOf: controls?.bestOf,
       referenceImageUrls: controls?.referenceImageUrls,
       appendResults: controls?.appendResults,
       generatorId: controls?.generatorId,
@@ -617,6 +623,15 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
           onClose={() => setEditorOpen(false)}
           onSaved={() => {
             void queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+          }}
+          onGenerativeFill={async ({ maskDataUrl, maskSize, prompt }) => {
+            setEditorOpen(false);
+            await runGenerate(
+              prompt,
+              "draft",
+              { maskDataUrl, maskSize, geometryLock: true },
+              { parentVersionId: current.id, sourceImageUrl: current.signedUrl, source: "revise" },
+            );
           }}
         />
       )}
