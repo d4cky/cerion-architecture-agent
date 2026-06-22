@@ -7,6 +7,11 @@ export const ALLOWED_MODEL_PREFIXES = [
   "fal-ai/nano-banana-pro",
   "fal-ai/bytedance",
   "fal-ai/ideogram",
+  // Spatial geometry engine. Submit ids are `fal-ai/flux-control-lora-{canny,depth}`; queue
+  // status/result paths stay under `fal-ai/flux-control-lora-*`, so the shared prefix matches both.
+  // Also covers the surgical-fill model `fal-ai/flux-lora-fill`.
+  "fal-ai/flux-control-lora",
+  "fal-ai/flux-lora",
 ] as const;
 
 // fal SDK v1.6+ routes token refresh / storage upload through rest.fal.ai — not model paths.

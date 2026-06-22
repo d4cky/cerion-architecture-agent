@@ -135,7 +135,12 @@ export async function POST(req: NextRequest) {
         "is the building geometry, layout, and identity preserved vs the source?",
         "does the render respect the sketch composition while allowing photoreal interpretation?",
       )
-    : hasSource ? EDIT_PROMPT : TEXT_PROMPT;
+    : inputType === "massing_render"
+      ? EDIT_PROMPT.replace(
+          "is the building geometry, layout, and identity preserved vs the source?",
+          "are the massing volumes, proportions, and camera preserved vs the source model, now rendered photorealistically?",
+        )
+      : hasSource ? EDIT_PROMPT : TEXT_PROMPT;
 
   const parts = [
     createPartFromText(`${systemPrompt}\n\nRequested change: "${instruction}"`),

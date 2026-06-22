@@ -10,7 +10,10 @@ import type {
   QcVerdict,
 } from "./types";
 
-const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 1);
+// Default 0: QC is a RANKER, not a gate. We fan out across the strong models in one pass and
+// land the ✓ on the best — we never silently regenerate ("make it again and again"). Set
+// MAX_RETRIES>0 only if you explicitly want auto-retry behavior back.
+const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 0);
 const QC_COST_USD = 0.002;
 
 // composeInstruction lives in its own fal-free module so client components can preview
@@ -25,6 +28,13 @@ export interface OrchestrateDeps {
 
 function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
   const hasSource = !!input.sourceImageUrl;
+  // Surgical delta loop: a painted mask means "regenerate only this region". Route straight to
+  // the masked-fill model regardless of mode — it's the only adapter that honours the mask, and
+  // it's intentionally excluded from generic selection (supports() === false).
+  if (input.maskImageUrl) {
+    const fill = all.find((a) => a.id.includes("flux-lora-fill"));
+    if (fill) return [fill];
+  }
   // Explicit model list overrides mode — use exactly those IDs (intersected with known adapters).
   if (input.models && input.models.length > 0) {
     const pinned = all.filter((a) => input.models!.includes(a.id) && a.supports(input.inputType, hasSource));
@@ -39,12 +49,16 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
     };
     return rank(a.id) - rank(b.id);
   });
+  // Structural control models (flux-control-lora-*) are OPT-IN only — reachable via an explicit
+  // `models` pick (handled above), never via mode-based auto-selection, since they underperform
+  // as a blanket default.
+  const auto = preferred.filter((a) => !a.id.includes("flux-control-lora"));
   if (input.mode === "cost")
-    return [...preferred]
+    return [...auto]
       .sort((a, b) => a.estimateCostUsd(input.resolution) - b.estimateCostUsd(input.resolution))
       .slice(0, 1);
-  if (input.mode === "latency") return preferred.slice(0, 2);
-  return preferred; // quality
+  if (input.mode === "latency") return auto.slice(0, 2);
+  return auto; // quality — fan out across the strong models, QC picks the winner
 }
 
 function refine(input: GenerationInput, reasons: string[]): GenerationInput {

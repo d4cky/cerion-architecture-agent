@@ -7,7 +7,7 @@ export const ALLOWED_UPLOAD_MIME_TYPES = ["text/plain"] as const;
 
 export const modeSchema = z.enum(["quality", "latency", "cost"]);
 export const resolutionSchema = z.enum(["draft", "final"]);
-export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "text_to_image"]);
+export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "massing_render", "text_to_image"]);
 
 export const createProjectSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -84,6 +84,15 @@ export const enhancePromptSchema = z.object({
   brief: z.array(z.string().max(120)).max(40).optional(),
 });
 
+// POST /api/prompt/compile — parametric architectural compiler input.
+export const compilePromptSchema = z.object({
+  rawInput: z.string().trim().min(1).max(2000),
+  inputKind: inputKindSchema.default("photoreal_edit"),
+  geometryLock: z.boolean().default(true),
+  brief: z.array(z.string().max(120)).max(40).optional(),
+  projectContext: z.string().max(4000).optional(),
+});
+
 export const uploadSignSchema = z.object({
   filename: z.string().trim().min(1).max(180).default("upload.png"),
   contentType: z.string().trim().min(1),
@@ -110,6 +119,31 @@ export const avatarUploadSchema = z.object({
   imageB64: z.string().min(1).max(MAX_AVATAR_B64_LEN),
   mime: z.enum(["image/png", "image/jpeg", "image/webp"]),
 });
+
+// CAD viewport bridge (Epic 5).
+export const createApiTokenSchema = z.object({
+  name: z.string().trim().min(1).max(80).default("CAD plugin"),
+});
+
+// ~8MB binary as base64. The plugin captures a viewport (typically ≤2K) so this is ample.
+export const MAX_HEADLESS_B64_LEN = 11_000_000;
+export const headlessRenderSchema = z
+  .object({
+    projectId: z.string().uuid(),
+    instruction: z.string().trim().min(1).max(2000),
+    // Either an inline viewport capture (uploaded server-side) or an already-hosted fal URL.
+    sourceImageB64: z.string().min(1).max(MAX_HEADLESS_B64_LEN).optional(),
+    sourceImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be a fal asset URL" }).optional(),
+    inputKind: inputKindSchema.default("photoreal_edit"),
+    aspectRatio: z.string().max(12).optional(),
+    mode: modeSchema.default("cost"),
+    // Parallel-projection camera payload from the CAD viewport (stored for provenance).
+    camera: z.record(z.unknown()).optional(),
+  })
+  .refine((d) => Boolean(d.sourceImageB64 || d.sourceImageUrl), {
+    message: "sourceImageB64 or sourceImageUrl is required",
+  });
+export type HeadlessRenderInput = z.infer<typeof headlessRenderSchema>;
 
 export const projectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("trash") }),

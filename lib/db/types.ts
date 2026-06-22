@@ -37,5 +37,47 @@ export interface RenderVersion {
   // Version-history attribution (migration 0017) — who created this render.
   created_by?: string | null;
   author_email?: string | null;
-  signedUrl?: string; // attached at read time
+  signedUrl?: string; // full-res URL, attached at read time — use only for the active viewport
+  thumbUrl?: string;  // small thumbnail URL — use in grids/timelines/cards to cut egress
+}
+
+// Data flywheel (migration 0020).
+export interface TrainingAsset {
+  id: string;
+  user_id: string;
+  org_id: string | null;
+  project_id: string | null;
+  version_id: string | null;
+  input_geometry_url: string | null;
+  finalized_prompt: string | null;
+  winning_render_url: string | null;
+  qc_score: number | null;
+  created_at: string;
+}
+
+// CAD viewport bridge (migration 0021). Plaintext token + hash are never returned to clients.
+export interface ApiToken {
+  id: string;
+  name: string;
+  prefix: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export type FirmLoraStatus = "pending" | "training" | "ready" | "failed";
+
+export interface FirmLora {
+  id: string;
+  org_id: string | null;
+  user_id: string | null;
+  project_id: string | null;
+  status: FirmLoraStatus;
+  lora_url: string | null;
+  trigger_word: string | null;
+  request_id: string | null;
+  asset_count: number;
+  error: string | null;
+  trained_at: string | null;
+  created_at: string;
 }

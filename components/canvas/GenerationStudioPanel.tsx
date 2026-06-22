@@ -67,6 +67,13 @@ export interface StudioGenerateOptions {
   seedreamSize?: SeedreamImageSize;
   models?: string[];
   geometryLock?: boolean;
+  /** Run the instruction through the parametric compiler before rendering. */
+  compile?: boolean;
+  /** Surgical delta loop: painted mask (PNG data URL) + its natural pixel size. */
+  maskDataUrl?: string;
+  maskSize?: { width: number; height: number };
+  /** Best-of-N: fan out across models, keep only the QC winner (no compare grid). */
+  bestOf?: boolean;
   appendResults?: boolean;
   generatorId?: string;
   batchId?: string;
@@ -187,11 +194,36 @@ export function GenerationStudioPanel({
     inputKind === "text_to_image" && !hasSourceImage ? a.id.includes("ideogram") : isSeedream(a.id),
   ) ?? supportedModels[0];
 
+  // Default model(s) per workflow mode:
+  //  • Render a sketch        → Structural Lines (canny) — the line-faithful renderer
+  //  • Render a massing model → Structural Depth (depth) — the volume-faithful renderer
+  //  • Refine / Concept       → best-of across the strong proven models (Nano + Seedream/Ideogram)
+  const modeDefaultIds = useMemo(() => {
+    const find = (needle: string) => supportedModels.find((m) => m.id.includes(needle))?.id;
+    if (inputKind === "lineart_render") {
+      const canny = find("flux-control-lora-canny");
+      if (canny) return [canny];
+    }
+    if (inputKind === "massing_render") {
+      const depth = find("flux-control-lora-depth");
+      if (depth) return [depth];
+    }
+    return supportedModels
+      .filter((m) => !m.id.includes("flux-control-lora") && !m.id.includes("flux-lora-fill"))
+      .slice(0, 2)
+      .map((m) => m.id);
+  }, [inputKind, supportedModels]);
+
   const makeGenerator = (name: string, prompt = "", modelId?: string): ImageGenerator => ({
     id: freshGeneratorId(),
     name,
     prompt,
-    modelIds: [modelId && supportedModels.some((m) => m.id === modelId) ? modelId : (defaultModel?.id ?? "")].filter(Boolean),
+    modelIds:
+      modelId && supportedModels.some((m) => m.id === modelId)
+        ? [modelId]
+        : modeDefaultIds.length > 0
+          ? [...modeDefaultIds]
+          : [defaultModel?.id ?? ""].filter(Boolean),
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
     brief: [],
@@ -209,6 +241,12 @@ export function GenerationStudioPanel({
   // Geometry Lock applies wherever there's existing geometry to preserve (any image edit).
   const showGeometryLock = inputKind !== "text_to_image" || !!hasSourceImage;
   const [geometryLock, setGeometryLock] = useState(true);
+  // Parametric compiler: compile the instruction into a dense, material-specific prompt
+  // before rendering. On by default — it's the spatial/material-predictability win.
+  const [useCompiler, setUseCompiler] = useState(true);
+  // Best-of-N: when several models are selected, auto-pick the QC winner (one perfect output)
+  // instead of showing a compare grid. On by default — this is the no-loop "best result" flow.
+  const [bestOf, setBestOf] = useState(true);
   const [briefOpen, setBriefOpen] = useState(false);
   const [styles, setStyles] = useState<SavedStyle[]>([]);
   const [savingStyle, setSavingStyle] = useState(false);
@@ -407,6 +445,8 @@ export function GenerationStudioPanel({
         seedreamSize: generator.seedreamSize,
         models: modelIds,
         geometryLock: showGeometryLock ? geometryLock : undefined,
+        compile: useCompiler,
+        bestOf: comparing && bestOf,
         referenceImageUrls: generator.referenceImages.map((r) => r.url),
         generatorId: generator.id,
       });
@@ -448,6 +488,8 @@ export function GenerationStudioPanel({
             seedreamSize: g.seedreamSize,
             models: spec.modelIds,
             geometryLock: showGeometryLock ? geometryLock : undefined,
+            compile: useCompiler,
+            bestOf: spec.modelIds.length > 1 && bestOf,
             referenceImageUrls: g.referenceImages.map((r) => r.url),
             generatorId: g.id,
             batchId,
@@ -591,6 +633,17 @@ export function GenerationStudioPanel({
                 <span className="text-neutral-400">— keep the building&apos;s geometry, change only what you describe</span>
               </label>
             )}
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-neutral-600">
+              <input
+                type="checkbox"
+                checked={useCompiler}
+                onChange={(e) => setUseCompiler(e.target.checked)}
+                disabled={isBusy}
+                className="h-4 w-4 rounded border-neutral-300 accent-neutral-900"
+              />
+              <span className="font-medium">Parametric compiler</span>
+              <span className="text-neutral-400">— translate your words into precise material, lighting &amp; camera specs</span>
+            </label>
 
             {/* Reference styles — images the model draws materials/objects/look from. */}
             <div className="mt-2">
@@ -727,11 +780,37 @@ export function GenerationStudioPanel({
                 );
               })}
             </div>
-            <p className="mt-1.5 text-[11px] text-neutral-400">
-              {comparing
-                ? `Runs all ${generatorModelIds.length} side by side, then picks the best — costs more.`
-                : "Pick one model, or select several to compare them side by side."}
-            </p>
+            {comparing ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-neutral-200 p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setBestOf(true)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${bestOf ? "bg-neutral-900 text-white" : "text-neutral-600"}`}
+                  >
+                    Pick best
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setBestOf(false)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${!bestOf ? "bg-neutral-900 text-white" : "text-neutral-600"}`}
+                  >
+                    Compare
+                  </button>
+                </div>
+                <span className="text-[11px] text-neutral-400">
+                  {bestOf
+                    ? `Runs ${generatorModelIds.length} models in one pass, keeps the best — a single result.`
+                    : `Runs ${generatorModelIds.length} models side by side so you can compare.`}
+                </span>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-neutral-400">
+                Pick one model, or select several — we run them together and keep the best automatically.
+              </p>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

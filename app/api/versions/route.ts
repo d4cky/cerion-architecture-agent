@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { recordVersionSchema } from "@/lib/validation";
-import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
+import { renderPath, signDownload } from "@/lib/storage";
+import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { estimateLoopCost } from "@/lib/engine/adapters";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   const costUsd = estimated > 0 ? estimated : b.costUsd;
 
   try {
-    await persistFromUrl(service, path, b.falImageUrl); // ephemeral fal url -> permanent storage
+    await persistRenderWithThumb(service, path, b.falImageUrl); // ephemeral fal url -> permanent storage + thumb
   } catch (e) {
     return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
   }

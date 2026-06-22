@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
+import { uploadMaskToFal } from "@/lib/editor/uploadMask";
+import { defaultRecipe } from "@/lib/editor/recipe";
 import { findCachedVersion } from "@/lib/cache";
 import type { RenderVersion } from "@/lib/db/types";
 import type { AspectRatio, InputType, Mode, ModelQueueStatus, Resolution, SeedreamImageSize } from "@/lib/engine/types";
@@ -55,6 +57,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
   const [status, setStatus] = useState<LoopStatus>("idle");
   const [candidates, setCandidates] = useState<LiveCandidate[]>([]);
   const [error, setError] = useState<LoopError | null>(null);
+  // Data flywheel: the project's trained style LoRA, fetched once and reused across renders.
+  const loraRef = useRef<{ loaded: boolean; url: string | undefined }>({ loaded: false, url: undefined });
 
   const generate = useCallback(
     async (opts: {
@@ -67,6 +71,25 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       seedreamSize?: SeedreamImageSize;
       models?: string[];
       geometryLock?: boolean;
+      /** When true, run the instruction through the parametric compiler (/api/prompt/compile)
+       *  and render with the dense optimised prompt. The human instruction is still what's
+       *  cached and persisted. Fails open: on any error the raw instruction is used. */
+      compile?: boolean;
+      /** Prior-version context handed to the compiler for material continuity. */
+      projectContext?: string;
+      /**
+       * Surgical delta loop: a painted mask (white-on-transparent PNG data URL). When set, the
+       * render routes to the masked-fill model — only this region changes — and the mask is
+       * persisted into the version's edit_recipe so the edit can be reopened/replayed.
+       */
+      maskDataUrl?: string;
+      /** Natural pixel size of the mask, stored with the recipe. */
+      maskSize?: { width: number; height: number };
+      /**
+       * Best-of-N: fan out across multiple models in one pass, but persist + show ONLY the QC
+       * winner (no compare grid). This is the "one perfect shot" default — no regenerate loop.
+       */
+      bestOf?: boolean;
       referenceImageUrls?: string[];
       appendResults?: boolean;
       generatorId?: string;
@@ -90,13 +113,16 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       const cachedVersions =
         queryClient.getQueryData<{ versions: RenderVersion[] }>(["project", projectId])
           ?.versions ?? [];
-      const cached = findCachedVersion({
-        parentId: opts.parentVersionId,
-        instruction: opts.instruction,
-        resolution: opts.resolution ?? "draft",
-        versions: cachedVersions,
-        referenceImageUrls: opts.referenceImageUrls,
-      });
+      // Masked (surgical) edits are unique per painted region — never serve them from cache.
+      const cached = opts.maskDataUrl
+        ? null
+        : findCachedVersion({
+            parentId: opts.parentVersionId,
+            instruction: opts.instruction,
+            resolution: opts.resolution ?? "draft",
+            versions: cachedVersions,
+            referenceImageUrls: opts.referenceImageUrls,
+          });
       if (cached) {
         // Surface the cached render as a candidate so the studio card shows a result
         // on a cache hit instead of looking empty (the viewer alone would update).
@@ -129,10 +155,58 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       try {
         const startedAt = Date.now();
         const runId = `${startedAt}-${Math.random().toString(36).slice(2)}`;
+
+        // Parametric compiler: turn the human instruction into a dense, material-specific
+        // prompt before rendering. Fails open — the route never hard-fails (deterministic
+        // fallback) but a network error here also just keeps the raw instruction.
+        let renderInstruction = opts.instruction;
+        if (opts.compile) {
+          try {
+            const cr = await fetch("/api/prompt/compile", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                rawInput: opts.instruction,
+                inputKind,
+                geometryLock: opts.geometryLock ?? true,
+                projectContext: opts.projectContext,
+              }),
+            });
+            if (cr.ok) {
+              const { prompt } = (await cr.json()) as { prompt?: { optimizedFluxPrompt?: string } };
+              if (prompt?.optimizedFluxPrompt) renderInstruction = prompt.optimizedFluxPrompt;
+            }
+          } catch {
+            /* keep raw instruction */
+          }
+        }
+
+        // Surgical delta loop: upload the painted mask so fal can fetch it (data: URLs aren't
+        // fetchable). A failed upload would silently fall back to a full re-render, which is
+        // worse than surfacing the error — so let it throw into the catch below.
+        let maskImageUrl: string | undefined;
+        if (opts.maskDataUrl) maskImageUrl = await uploadMaskToFal(opts.maskDataUrl);
+
+        // Data flywheel: apply the project's trained style LoRA (flux adapters only). Fetched
+        // once per project, cached, and fail-open — a missing/failed lookup just skips it.
+        if (!loraRef.current.loaded) {
+          try {
+            const lr = await fetch(`/api/projects/${projectId}/lora`);
+            loraRef.current = {
+              loaded: true,
+              url: lr.ok ? ((await lr.json()) as { loraUrl?: string }).loraUrl ?? undefined : undefined,
+            };
+          } catch {
+            loraRef.current = { loaded: true, url: undefined };
+          }
+        }
+
         const out = await orchestrate(
           {
-            instruction: opts.instruction,
+            instruction: renderInstruction,
             inputType: inputKind,
+            maskImageUrl,
+            loraUrl: loraRef.current.url,
             // Default to 'cost' (single cheapest model). Quality fan-out is an explicit opt-in.
             mode: opts.mode ?? "cost",
             resolution: opts.resolution ?? "draft",
@@ -200,7 +274,9 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         // Compare mode: multiple models both returned → persist every candidate so
         // the compare grid survives a page refresh (non-winners are saved too, grouped
         // under a shared batch_id so VersionTimeline can cluster them).
-        if (out.candidates.length > 1) {
+        // Best-of-N (bestOf) skips this: it fanned out for quality but only the winner is
+        // kept, so it falls through to the single-winner save path below.
+        if (out.candidates.length > 1 && !opts.bestOf) {
           type SaveOk  = { ok: true;  version: RenderVersion; isWinner: boolean };
           type SaveErr = { ok: false; status: number; body: { error?: string }; isWinner: boolean };
           type SaveOutcome = SaveOk | SaveErr;
@@ -287,6 +363,19 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             batchId: opts.batchId,
             generatorLabel: opts.generatorLabel,
             source: opts.source ?? (opts.batchId ? "board" : "revise"),
+            // Persist the painted selection so the surgical edit can be reopened/replayed.
+            editRecipe: opts.maskDataUrl
+              ? {
+                  ...defaultRecipe(),
+                  mask: {
+                    dataUrl: opts.maskDataUrl,
+                    width: opts.maskSize?.width ?? 0,
+                    height: opts.maskSize?.height ?? 0,
+                    invert: false,
+                    feather: 0,
+                  },
+                }
+              : undefined,
           }),
         });
 

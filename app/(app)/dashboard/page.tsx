@@ -208,7 +208,7 @@ export default function DashboardPage() {
                     className="group relative w-40 shrink-0 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={r.signedUrl} alt="" loading="lazy" decoding="async" className="aspect-[4/3] w-full object-cover" />
+                    <img src={r.thumbUrl ?? r.signedUrl} alt="" loading="lazy" decoding="async" className="aspect-[4/3] w-full object-cover" />
                     <span className="block truncate px-2.5 py-1.5 text-[11px] text-neutral-500">{r.projectTitle}</span>
                   </Link>
                 ))}
@@ -603,7 +603,7 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
       <div className="flex flex-col gap-4">
         {/* Workflow selector — architect-facing labels, descriptions inline */}
-        <div role="radiogroup" aria-label="Workflow" className="grid gap-2 sm:grid-cols-3">
+        <div role="radiogroup" aria-label="Workflow" className="grid gap-2 sm:grid-cols-2">
           {WORKFLOW_ORDER.map((kind) => {
             const mode = WORKFLOW_MODES[kind];
             const active = inputKind === kind;
@@ -633,7 +633,11 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
         {needsImage && (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-neutral-500">
-              {inputKind === "lineart_render" ? "Sketch / line drawing" : "Source image"}
+              {inputKind === "lineart_render"
+                ? "Sketch / line drawing"
+                : inputKind === "massing_render"
+                  ? "Massing model / 3D viewport"
+                  : "Source image"}
             </span>
             <input
               ref={fileRef}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownloads } from "@/lib/storage";
+import { signRenders } from "@/lib/storage";
 import type { InputType } from "@/lib/engine/types";
 
 export interface RenderItem {
@@ -14,6 +14,7 @@ export interface RenderItem {
   qcScore: number | null;
   createdAt: string;
   signedUrl: string;
+  thumbUrl?: string;
 }
 
 /** Lists the user's ready/approved renders (with a stored image) across all live projects. */
@@ -51,11 +52,12 @@ export async function GET() {
   const service = createServiceClient();
 
   // One batched signing call instead of N — avoids the 504/timeout when there are many renders.
-  const signed = await signDownloads(service, rows.map((r) => r.image_url));
+  // Signs thumbnails alongside so the grid serves tiny previews, not full-res renders.
+  const signed = await signRenders(service, rows.map((r) => r.image_url));
 
   const items: RenderItem[] = rows.flatMap((r) => {
-    const url = signed.get(r.image_url);
-    if (!url) return []; // skip renders we couldn't sign rather than failing the whole request
+    const rendered = signed.get(r.image_url);
+    if (!rendered) return []; // skip renders we couldn't sign rather than failing the whole request
     const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;
     return [{
       id: r.id,
@@ -66,7 +68,8 @@ export async function GET() {
       modelUsed: r.model_used,
       qcScore: r.qc_score,
       createdAt: r.created_at,
-      signedUrl: url,
+      signedUrl: rendered.url,
+      thumbUrl: rendered.thumbUrl,
     }];
   });
 

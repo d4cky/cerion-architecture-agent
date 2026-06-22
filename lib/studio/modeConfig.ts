@@ -1,9 +1,11 @@
 import type { InputType } from "@/lib/engine/types";
 
 /**
- * Architect-facing framing of the three generation modes. Users think in workflows
- * ("I have a sketch", "refine this render", "start a concept"), not ML input types — so
- * the UI speaks in these labels while `kind` stays the stored `input_kind` value.
+ * Architect-facing framing of the generation modes. Users think in workflows ("I have a sketch",
+ * "I have a massing model", "refine this render", "start a concept"), not ML input types — so the
+ * UI speaks in these labels while `kind` stays the stored `input_kind` value. The geometry-input
+ * workflows (sketch, massing) drive the structural renderers; the others use the edit/concept
+ * models.
  */
 export interface WorkflowMode {
   kind: InputType;
@@ -29,7 +31,15 @@ export const WORKFLOW_MODES: Record<InputType, WorkflowMode> = {
   lineart_render: {
     kind: "lineart_render",
     label: "Render a sketch",
-    description: "Turn a line drawing or sketch into a photoreal architectural render.",
+    description: "Turn a line drawing or sketch into a photoreal architectural render — every line stays put.",
+    needsImage: true,
+    supportsGeometryLock: true,
+  },
+  massing_render: {
+    kind: "massing_render",
+    label: "Render a massing model",
+    description:
+      "Turn an untextured massing model or 3D viewport (SketchUp, Rhino) into a photoreal render — volumes and camera stay locked.",
     needsImage: true,
     supportsGeometryLock: true,
   },
@@ -43,15 +53,22 @@ export const WORKFLOW_MODES: Record<InputType, WorkflowMode> = {
 };
 
 /** Display order for cards / chips. */
-export const WORKFLOW_ORDER: InputType[] = ["photoreal_edit", "lineart_render", "text_to_image"];
+export const WORKFLOW_ORDER: InputType[] = [
+  "photoreal_edit",
+  "lineart_render",
+  "massing_render",
+  "text_to_image",
+];
 
 /**
- * Derive the workflow from what the user brings in: no image ⇒ concept from a brief;
- * an image ⇒ refine a render, unless they flag it as a sketch ⇒ render a sketch.
+ * Derive the workflow from what the user brings in: no image ⇒ concept from a brief; an image ⇒
+ * refine a render, unless they flag it as a sketch or a massing model ⇒ the matching geometry mode.
  */
-export function deriveInputKind(opts: { hasImage: boolean; isSketch?: boolean }): InputType {
+export function deriveInputKind(opts: { hasImage: boolean; isSketch?: boolean; isMassing?: boolean }): InputType {
   if (!opts.hasImage) return "text_to_image";
-  return opts.isSketch ? "lineart_render" : "photoreal_edit";
+  if (opts.isSketch) return "lineart_render";
+  if (opts.isMassing) return "massing_render";
+  return "photoreal_edit";
 }
 
 export function workflowLabel(kind: InputType): string {

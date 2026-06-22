@@ -21,6 +21,12 @@ describe("composeInstruction (Geometry Lock)", () => {
     expect(out).toContain("User instruction: render it");
   });
 
+  it("applies a massing-specific preamble for massing renders", () => {
+    const out = composeInstruction("massing_render", "warm dusk materials", true);
+    expect(out).toMatch(/Architectural massing-to-render/i);
+    expect(out).toContain("User instruction: warm dusk materials");
+  });
+
   it("passes text-to-image through untouched (nothing to preserve)", () => {
     expect(composeInstruction("text_to_image", "a glass tower", true)).toBe("a glass tower");
     expect(composeInstruction("text_to_image", "a glass tower", false)).toBe("a glass tower");
