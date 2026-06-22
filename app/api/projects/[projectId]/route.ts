@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownloads } from "@/lib/storage";
+import { signRenders } from "@/lib/storage";
 import { collectProjectStoragePaths, removeStorageObjects } from "@/lib/projects/storageCleanup";
 import { projectActionSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
@@ -41,11 +41,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
   // Sign every version's path in ONE storage round-trip instead of N — far faster
   // and avoids piling up createSignedUrl calls (which can 504) on large histories.
   const paths = (versions ?? []).map((v) => v.image_url).filter((p): p is string => !!p);
-  const signed = await signDownloads(service, paths);
-  const withUrls: RenderVersion[] = (versions ?? []).map((v) => ({
-    ...v,
-    signedUrl: v.image_url ? signed.get(v.image_url) : undefined,
-  }));
+  const signed = await signRenders(service, paths);
+  const withUrls: RenderVersion[] = (versions ?? []).map((v) => {
+    const r = v.image_url ? signed.get(v.image_url) : undefined;
+    return { ...v, signedUrl: r?.url, thumbUrl: r?.thumbUrl };
+  });
 
   return NextResponse.json({ project, versions: withUrls, myRole });
 }

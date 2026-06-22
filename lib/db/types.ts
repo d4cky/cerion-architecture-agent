@@ -37,7 +37,8 @@ export interface RenderVersion {
   // Version-history attribution (migration 0017) — who created this render.
   created_by?: string | null;
   author_email?: string | null;
-  signedUrl?: string; // attached at read time
+  signedUrl?: string; // full-res URL, attached at read time — use only for the active viewport
+  thumbUrl?: string;  // small thumbnail URL — use in grids/timelines/cards to cut egress
 }
 
 // Data flywheel (migration 0020).

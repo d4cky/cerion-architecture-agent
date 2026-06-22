@@ -407,9 +407,10 @@ function ComparePanel({
 
   if (comparable.length < 2 || !left || !right) return null;
 
-  const previewUrl =
-    comparable.find((v) => v.id === currentId)?.signedUrl ??
-    comparable[comparable.length - 1]?.signedUrl;
+  // A small cover preview — use the thumbnail (falls back to full for legacy renders) to avoid
+  // pulling a full-res image just for a 96px-tall teaser.
+  const preview = comparable.find((v) => v.id === currentId) ?? comparable[comparable.length - 1];
+  const previewUrl = preview?.thumbUrl ?? preview?.signedUrl;
 
   return (
     <div className="mt-4 rounded-xl border border-neutral-200 bg-neutral-50 p-3">

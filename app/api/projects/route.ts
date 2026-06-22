@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { signRenders } from "@/lib/storage";
 import { createProjectSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
 
@@ -76,20 +76,18 @@ export async function GET(req: NextRequest) {
   }
 
   const service = createServiceClient();
-  const signed = new Map<string, string>();
-  await Promise.all(
-    [...pathByProject].map(async ([pid, path]) => {
-      try {
-        signed.set(pid, await signDownload(service, path));
-      } catch {
-        // A missing/unsignable object just falls back to the initial-letter tile.
-      }
-    }),
-  );
+  // Cover tiles only need the thumbnail — sign thumbs (one round-trip) and fall back to the full
+  // image only for legacy renders that predate thumbnails.
+  const rendered = await signRenders(service, [...pathByProject.values()]);
+  const thumbByProject = new Map<string, string>();
+  for (const [pid, path] of pathByProject) {
+    const r = rendered.get(path);
+    if (r) thumbByProject.set(pid, r.thumbUrl ?? r.url);
+  }
 
   return NextResponse.json({
     // `shared` = a project owned by someone else that the user collaborates on (RLS
     // now returns those too, alongside owned projects).
-    projects: projects.map((p) => ({ ...p, thumbnailUrl: signed.get(p.id), shared: p.user_id !== user.id })),
+    projects: projects.map((p) => ({ ...p, thumbnailUrl: thumbByProject.get(p.id), shared: p.user_id !== user.id })),
   });
 }

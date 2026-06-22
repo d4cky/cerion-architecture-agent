@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { enhanceResultSchema } from "@/lib/validation";
 import { pollUpscale } from "@/lib/engine/adapters";
-import { persistFromUrl, renderPath, signDownload } from "@/lib/storage";
+import { renderPath, signDownload } from "@/lib/storage";
+import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
@@ -76,7 +77,7 @@ export async function POST(
   const finalVersionId = crypto.randomUUID();
   const path = renderPath(user.id, projectId, finalVersionId);
   try {
-    await persistFromUrl(service, path, poll.imageUrl);
+    await persistRenderWithThumb(service, path, poll.imageUrl);
   } catch (e) {
     return NextResponse.json({ state: "error", error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
   }
