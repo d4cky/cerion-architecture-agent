@@ -103,6 +103,35 @@ export function sanitizeFilename(filename: string) {
   return filename.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 180) || "upload.png";
 }
 
+// ── Prompt-injection hardening (Phase 4.4) ──────────────────────────────────────
+// User instructions are forwarded to Gemini. Strip control chars and flag obvious
+// jailbreak / system-prompt-extraction attempts so they can be logged (suspicious_input)
+// and the cleaned text forwarded. Hard length cap is enforced by the zod schemas (2000).
+export const MAX_PROMPT_LEN = 2000;
+
+// Strip C0/C1 control chars (keeps \n and \t) before forwarding a prompt to the LLM.
+const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+
+/** Remove control characters (keeps \n and \t) and cap length. */
+export function sanitizePromptText(s: string, maxLen = MAX_PROMPT_LEN): string {
+  return s.replace(CONTROL_CHARS, "").slice(0, maxLen);
+}
+
+const JAILBREAK_PATTERNS: RegExp[] = [
+  /ignore\s+(all\s+|the\s+|your\s+)?(previous|prior|above)/i,
+  /disregard\s+(all\s+|the\s+|your\s+)?(previous|prior|above)/i,
+  /system\s*prompt/i,
+  /(^|\n)\s*system\s*:/i,
+  /you\s+are\s+now\b/i,
+  /(reveal|repeat|print|show)\b[^\n]*\b(instructions?|prompt)\b/i,
+  /developer\s+mode/i,
+];
+
+/** Return the jailbreak patterns matched by a string (empty = clean). */
+export function detectInjection(s: string): string[] {
+  return JAILBREAK_PATTERNS.filter((re) => re.test(s)).map((re) => re.source);
+}
+
 export const uploadSignedDownloadSchema = z.object({
   path: z.string().min(1),
 });

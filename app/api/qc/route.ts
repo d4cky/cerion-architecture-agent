@@ -5,7 +5,12 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { parseDimensions, computeQcScore } from "@/lib/engine/qc";
 import type { QcDimensions } from "@/lib/engine/types";
-import { inputKindSchema } from "@/lib/validation";
+import { inputKindSchema, MAX_PROMPT_LEN, detectInjection, sanitizePromptText } from "@/lib/validation";
+import { logEvent, logAiCall } from "@/lib/events";
+import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
+import { consumeRateLimit } from "@/lib/ratelimit";
+
+const QC_MODEL = "gemini-3.1-flash-lite";
 
 const bodySchema = z
   .object({
@@ -17,7 +22,7 @@ const bodySchema = z
     sourceImageUrl: z.string().url().optional(), // source for consistency scoring; absent on text-to-image
     sourceB64: z.string().min(1).optional(),
     sourceMime: z.enum(["image/png", "image/jpeg"]).optional(),
-    instruction: z.string().min(1),
+    instruction: z.string().min(1).max(MAX_PROMPT_LEN),
     inputType: inputKindSchema.default("photoreal_edit"),
   })
   .refine((d) => !!(d.imageUrl || d.imageB64), { message: "image required" });
@@ -70,9 +75,25 @@ export async function POST(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
+  // Per-user rate limit — QC is a billable Gemini vision call; cap direct abuse. Generous
+  // enough for a board "Generate All" fan-out (several candidates scored back-to-back).
+  if (!(await consumeRateLimit(`${user.id}:qc`, 60)))
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  const { imageUrl, imageB64, imageMime, sourceImageUrl, sourceB64, sourceMime, instruction, inputType } = parsed.data;
+  const { imageUrl, imageB64, imageMime, sourceImageUrl, sourceB64, sourceMime, inputType } = parsed.data;
+
+  // Prompt hardening: flag obvious injection attempts, then forward the cleaned text.
+  const rawInstruction = parsed.data.instruction;
+  const flags = detectInjection(rawInstruction);
+  if (flags.length)
+    await logEvent(supabase, {
+      userId: user.id,
+      type: "suspicious_input",
+      payload: { route: "qc", patterns: flags, sample: rawInstruction.slice(0, 200) },
+    });
+  const instruction = sanitizePromptText(rawInstruction);
 
   // Identify the image for caching whether it arrived as a URL or inline base64.
   const outId = imageUrl ?? createHash("sha256").update(imageB64 ?? "").digest("hex");
@@ -153,7 +174,7 @@ export async function POST(req: NextRequest) {
   async function generateWithClient(options: ConstructorParameters<typeof GoogleGenAI>[0]) {
     const ai = new GoogleGenAI(options);
     return ai.models.generateContent({
-      model: "gemini-3.1-flash-lite",
+      model: QC_MODEL,
       contents: requestContents as never,
       // temperature 0 for reproducible scores; cap output — QC returns one short JSON line.
       config: { temperature: 0, maxOutputTokens: 256 },
@@ -189,6 +210,8 @@ export async function POST(req: NextRequest) {
     const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
     const result = parseAndScore(raw);
     qcCache.set(key, result);
+    const { inputTokens, outputTokens } = tokensFromGeminiResponse(response);
+    await logAiCall(supabase, { userId: user.id, provider: "gemini", model: QC_MODEL, inputTokens, outputTokens });
     return NextResponse.json(result);
   } catch (error) {
     if (useEnterprise && apiKey && isServiceDisabledError(error)) {
@@ -196,6 +219,8 @@ export async function POST(req: NextRequest) {
       const raw = fallback.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
       const result = parseAndScore(raw);
       qcCache.set(key, result);
+      const { inputTokens, outputTokens } = tokensFromGeminiResponse(fallback);
+      await logAiCall(supabase, { userId: user.id, provider: "gemini", model: QC_MODEL, inputTokens, outputTokens });
       return NextResponse.json(result);
     }
 

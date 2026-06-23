@@ -24,3 +24,49 @@ export function resolveDailyCap(profileCap: number | null | undefined, fallback:
 export function isCustomCap(profileCap: number | null | undefined): boolean {
   return profileCap !== null && profileCap !== undefined && Number.isFinite(profileCap) && profileCap >= 0;
 }
+
+// ── Tier-based caps ───────────────────────────────────────────────────────────
+// The tier sets the ceiling; a user-set daily_spend_cap_usd can only LOWER it.
+
+export type UserTier = "trial" | "paid" | "admin";
+
+/** Coerce an unknown DB value to a valid tier (defaults to the most restrictive: trial). */
+export function asTier(v: unknown): UserTier {
+  return v === "paid" || v === "admin" ? v : "trial";
+}
+
+/** Per-tier daily ceiling from env (conservative defaults). Admin is uncapped. */
+export function tierCapUsd(tier: UserTier): number {
+  switch (tier) {
+    case "admin":
+      return Infinity;
+    case "paid":
+      return Number(process.env.DAILY_SPEND_CAP_PAID_USD ?? 5);
+    case "trial":
+    default:
+      return Number(
+        process.env.DAILY_SPEND_CAP_PER_USER_USD ??
+          // Back-compat: honour the legacy single-cap env if the new one is unset.
+          process.env.DAILY_SPEND_CAP_USD ??
+          0.5,
+      );
+  }
+}
+
+/**
+ * Effective per-user daily cap: the tier ceiling, optionally lowered by the user's own cap.
+ * Admins are always uncapped (Infinity), regardless of any stored value.
+ */
+export function effectiveUserCap(tier: UserTier, profileCap: number | null | undefined): number {
+  const ceiling = tierCapUsd(tier);
+  if (tier === "admin") return ceiling;
+  if (profileCap === null || profileCap === undefined || !Number.isFinite(profileCap) || profileCap < 0) {
+    return ceiling;
+  }
+  return Math.min(Math.min(profileCap, MAX_DAILY_CAP_USD), ceiling);
+}
+
+/** Global backstop across ALL users for one UTC day (Phase 4.3). */
+export function globalCapUsd(): number {
+  return Number(process.env.DAILY_SPEND_CAP_GLOBAL_USD ?? 10);
+}
