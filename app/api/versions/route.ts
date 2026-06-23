@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
   const responseBody = { ...version, signedUrl, passedThreshold: b.passedThreshold };
 
   // Generate AI title in the background so the viewer updates even if the client effect misses.
-  void generateAndPersistVersionTitle(supabase, versionId, b.instruction).catch((err) => {
+  void generateAndPersistVersionTitle(supabase, versionId, b.instruction, user.id).catch((err) => {
     console.error("[versions] title generation failed:", err instanceof Error ? err.message : err);
   });
 

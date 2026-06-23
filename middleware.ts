@@ -24,7 +24,18 @@ export async function middleware(request: NextRequest) {
   );
 
   // Refresh the session so Server Components and route handlers see a valid user.
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  // Admin gate: /admin/* pages are operator-only (profiles.tier='admin'). The matching API
+  // route (/api/admin/*) self-gates too, but the page must never render for a non-admin.
+  if (request.nextUrl.pathname.startsWith("/admin")) {
+    if (!user) return NextResponse.redirect(new URL("/login", request.url));
+    const { data: profile } = await supabase.from("profiles").select("tier").eq("id", user.id).maybeSingle();
+    if ((profile as { tier?: string } | null)?.tier !== "admin") {
+      return NextResponse.redirect(new URL("/dashboard", request.url));
+    }
+  }
+
   return response;
 }
 

@@ -5,6 +5,8 @@ import {
   geminiClientOptions,
   resolveGeminiAuth,
 } from "@/lib/gemini/auth";
+import { logAiCall } from "@/lib/events";
+import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
 
 export function buildTitlePrompt(feedbackText: string): string {
   return (
@@ -24,7 +26,10 @@ export function parseGeneratedTitle(raw: string): string | null {
   return title.length > 0 ? title.slice(0, 80) : null;
 }
 
-export async function generateTitleFromInstruction(instruction: string): Promise<string | null> {
+export async function generateTitleFromInstruction(
+  instruction: string,
+  track?: { sb: SupabaseClient; userId?: string },
+): Promise<string | null> {
   const auth = resolveGeminiAuth();
   const clientOptions = geminiClientOptions(auth);
   if (!clientOptions) return null;
@@ -36,6 +41,10 @@ export async function generateTitleFromInstruction(instruction: string): Promise
     // A title is 2–5 words; cap output tokens to avoid paying for a long generation.
     config: { temperature: 0.4, maxOutputTokens: 24 },
   });
+  if (track) {
+    const { inputTokens, outputTokens } = tokensFromGeminiResponse(response);
+    await logAiCall(track.sb, { userId: track.userId, provider: "gemini", model: GEMINI_TEXT_MODEL, inputTokens, outputTokens });
+  }
   const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   return parseGeneratedTitle(raw);
 }
@@ -45,8 +54,9 @@ export async function generateAndPersistVersionTitle(
   supabase: SupabaseClient,
   versionId: string,
   instruction: string,
+  userId?: string,
 ): Promise<string | null> {
-  const title = await generateTitleFromInstruction(instruction);
+  const title = await generateTitleFromInstruction(instruction, { sb: supabase, userId });
   if (!title) return null;
 
   const { error } = await supabase.from("render_versions").update({ title }).eq("id", versionId);

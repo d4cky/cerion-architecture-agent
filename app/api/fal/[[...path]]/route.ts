@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { sumTodayCostUsd } from "@/lib/spend";
-import { resolveDailyCap } from "@/lib/usage/limits";
+import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
+import { logEvent } from "@/lib/events";
 
 const TARGET_HEADER = "x-fal-target-url";
 
@@ -32,10 +34,15 @@ function resolutionOk(body: unknown): boolean {
 }
 
 async function handler(req: NextRequest) {
-  // 1. require auth
+  // 1. require auth + a verified email (no spend before email verification — blocks scripted
+  //    signup-and-burn where 1000 throwaway addresses each torch the per-user cap)
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (req.method !== "GET" && !user.email_confirmed_at)
+    return NextResponse.json({ error: "email_not_verified" }, { status: 403 });
+
+  const service = createServiceClient();
 
   // 2. rate limit — only gate new submissions (POST/PUT), not status polls (GET)
   if (req.method !== "GET" && !(await consumeRateLimit(`${user.id}:fal`, Number(process.env.RATE_LIMIT_PER_MIN ?? 10))))
@@ -48,22 +55,29 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
   }
 
-  // 4. daily spend cap — checked on every generation (POST) call. Uses the user's own cap
-  //    (Account → Usage) when set, else the system default.
+  // 4. daily spend cap — checked on every generation (POST). Two ceilings: the user's
+  //    tier cap (lowered by any self-set cap) and the global all-users backstop. Rejections
+  //    are logged to events with the user_id so the operator can see who hit the wall.
   if (req.method === "POST") {
-    const spent = await sumTodayCostUsd(supabase);
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("daily_spend_cap_usd")
-      .eq("id", user.id)
-      .maybeSingle();
-    const cap = resolveDailyCap(
-      (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null,
-      Number(process.env.DAILY_SPEND_CAP_USD ?? 2),
-    );
-    if (spent >= cap) {
+    const [userSpent, globalSpent, capInputs] = await Promise.all([
+      sumTodayCostUsd(supabase),
+      sumGlobalTodayCostUsd(service),
+      readUserCapInputs(supabase, user.id),
+    ]);
+    const decision = evaluateSpend({
+      tier: capInputs.tier,
+      profileCap: capInputs.profileCap,
+      userSpent,
+      globalSpent,
+    });
+    if (!decision.ok) {
+      await logEvent(service, {
+        userId: user.id,
+        type: "spend_rejected",
+        payload: { reason: decision.reason, spent: decision.spent, cap: decision.cap },
+      });
       return NextResponse.json(
-        { error: "daily_spend_cap_exceeded", spent, cap },
+        { error: decision.reason, spent: decision.spent, cap: decision.cap },
         { status: 402 },
       );
     }
@@ -98,6 +112,25 @@ async function handler(req: NextRequest) {
   });
 
   const text = await falRes.text();
+
+  // C. Guaranteed failure audit. Browser-side generation never calls /api/versions on
+  //    failure, so a failed fal call would otherwise leave no row AND no event. The proxy
+  //    is the only server chokepoint that sees every fal call, so log non-2xx here with
+  //    cost_usd=0 + a failure_reason. (Pending/IN_PROGRESS polls return 200 and are skipped.)
+  if (!falRes.ok) {
+    await logEvent(service, {
+      userId: user.id,
+      type: "generate_failed",
+      payload: {
+        provider: "fal",
+        cost_usd: 0,
+        status: falRes.status,
+        failure_reason: text.slice(0, 500),
+        target,
+      },
+    });
+  }
+
   return new NextResponse(text, {
     status: falRes.status,
     headers: { "Content-Type": falRes.headers.get("Content-Type") ?? "application/json" },

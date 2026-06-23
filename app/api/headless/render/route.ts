@@ -6,8 +6,8 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { fal } from "@/lib/falClient";
 import { renderPath, signDownload } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
-import { aggregateCost } from "@/lib/spend";
-import { resolveDailyCap } from "@/lib/usage/limits";
+import { aggregateCost, aggregateAiCost, todayStartIso } from "@/lib/spend";
+import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import type { AspectRatio } from "@/lib/engine/types";
@@ -15,19 +15,19 @@ import type { AspectRatio } from "@/lib/engine/types";
 export const runtime = "nodejs";
 export const maxDuration = 120; // a draft render + QC can run tens of seconds server-side
 
-/** Sum today's (UTC) render spend for a user, by their projects (service client = no RLS). */
+/** Sum today's (UTC) spend for a user — fal renders (by project) + AI calls (by user_id).
+ *  Service client = no RLS, so we filter explicitly. Mirrors the RLS-scoped sumTodayCostUsd. */
 async function spentTodayUsd(sb: ReturnType<typeof createServiceClient>, userId: string): Promise<number> {
-  const start = new Date();
-  start.setUTCHours(0, 0, 0, 0);
+  const since = todayStartIso();
   const { data: projs } = await sb.from("projects").select("id").eq("user_id", userId);
   const ids = (projs ?? []).map((p) => p.id);
-  if (ids.length === 0) return 0;
-  const { data } = await sb
-    .from("render_versions")
-    .select("cost_usd")
-    .in("project_id", ids)
-    .gte("created_at", start.toISOString());
-  return aggregateCost(data ?? []);
+  const [renders, ai] = await Promise.all([
+    ids.length
+      ? sb.from("render_versions").select("cost_usd").in("project_id", ids).gte("created_at", since)
+      : Promise.resolve({ data: [] as { cost_usd?: number | null }[] }),
+    sb.from("events").select("payload").eq("type", "ai_call").eq("user_id", userId).gte("created_at", since),
+  ]);
+  return aggregateCost(renders.data ?? []) + aggregateAiCost(ai.data ?? []);
 }
 
 /**
@@ -60,14 +60,26 @@ export async function POST(req: NextRequest) {
   if (!project || project.user_id !== userId || project.deleted_at)
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  // 5) Daily spend cap (same rule the proxy enforces).
-  const { data: profile } = await sb.from("profiles").select("daily_spend_cap_usd").eq("id", userId).maybeSingle();
-  const cap = resolveDailyCap(
-    (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null,
-    Number(process.env.DAILY_SPEND_CAP_USD ?? 2),
-  );
-  if ((await spentTodayUsd(sb, userId)) >= cap)
-    return NextResponse.json({ error: "daily_spend_cap_exceeded", cap }, { status: 402 });
+  // 5) Daily spend cap — tier per-user cap + global backstop (same rule the proxy enforces).
+  const [userSpent, globalSpent, capInputs] = await Promise.all([
+    spentTodayUsd(sb, userId),
+    sumGlobalTodayCostUsd(sb),
+    readUserCapInputs(sb, userId),
+  ]);
+  const decision = evaluateSpend({
+    tier: capInputs.tier,
+    profileCap: capInputs.profileCap,
+    userSpent,
+    globalSpent,
+  });
+  if (!decision.ok) {
+    await logEvent(sb, {
+      userId,
+      type: "spend_rejected",
+      payload: { reason: decision.reason, spent: decision.spent, cap: decision.cap, via: "headless" },
+    });
+    return NextResponse.json({ error: decision.reason, spent: decision.spent, cap: decision.cap }, { status: 402 });
+  }
 
   // 6) Resolve the source: inline viewport capture (uploaded to fal) or a hosted fal URL.
   let sourceImageUrl = b.sourceImageUrl;
