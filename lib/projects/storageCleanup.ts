@@ -1,8 +1,8 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { RENDERS_BUCKET } from "@/lib/storage";
+import { thumbKeyFor } from "@/lib/storage";
+import { r2Delete } from "@/lib/storage/r2";
 import type { Project, RenderVersion } from "@/lib/db/types";
 
-/** Collect unique storage object paths tied to a project (source + version renders). */
+/** Collect unique storage object keys tied to a project (source + version renders). */
 export function collectProjectStoragePaths(
   project: Pick<Project, "source_image_url">,
   versions: Pick<RenderVersion, "image_url">[],
@@ -15,9 +15,10 @@ export function collectProjectStoragePaths(
   return [...paths];
 }
 
-/** Best-effort removal of stored images before hard-deleting the project row. */
-export async function removeStorageObjects(service: SupabaseClient, paths: string[]) {
-  if (paths.length === 0) return;
-  const { error } = await service.storage.from(RENDERS_BUCKET).remove(paths);
-  if (error) throw error;
+/** Best-effort removal of stored images (and their thumbnails) from R2 before hard-deleting. */
+export async function removeStorageObjects(keys: string[]) {
+  if (keys.length === 0) return;
+  // Each render has a companion .thumb.jpg; remove both so nothing is orphaned.
+  const withThumbs = keys.flatMap((k) => [k, thumbKeyFor(k)]);
+  await r2Delete(withThumbs);
 }

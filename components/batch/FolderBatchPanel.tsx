@@ -3,8 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, Square, Download, X } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import { RENDERS_BUCKET } from "@/lib/storage";
+import { uploadImageToStorage } from "@/lib/storage/uploadClient";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
 import { estimateLoopCost } from "@/lib/engine/adapters";
@@ -106,32 +105,10 @@ export function FolderBatchPanel({
     .filter((u): u is string => !!u);
 
   async function processOne(file: FolderFile, batchId: string) {
-    const supabase = createClient();
+    // 1. Upload the original straight to R2; its public CDN URL is the source the model edits.
+    const { path, url: sourceUrl } = await uploadImageToStorage(file.file);
 
-    // 1. Sign + upload the original straight to storage.
-    const signRes = await fetch("/api/uploads/sign", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ filename: file.name, contentType: file.file.type, size: file.file.size }),
-    });
-    if (!signRes.ok) throw new Error("upload_url_failed");
-    const { path, token } = (await signRes.json()) as { path: string; token: string };
-
-    const { error: upErr } = await supabase.storage
-      .from(RENDERS_BUCKET)
-      .uploadToSignedUrl(path, token, file.file, { contentType: file.file.type });
-    if (upErr) throw new Error(`upload_failed: ${upErr.message}`);
-
-    // 2. Signed download URL — the source the model edits.
-    const dlRes = await fetch("/api/uploads/signed-download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    });
-    if (!dlRes.ok) throw new Error("sign_download_failed");
-    const { signedUrl: sourceUrl } = (await dlRes.json()) as { signedUrl: string };
-
-    // 3. Create a project for this image so the result persists + spend is tracked.
+    // 2. Create a project for this image so the result persists + spend is tracked.
     const title = file.dir === "(root)" ? file.name : `${file.dir}/${file.name}`;
     const projRes = await fetch("/api/projects", {
       method: "POST",

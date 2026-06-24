@@ -6,8 +6,7 @@ import {
   X, Sliders, Spline, Droplets, Scissors, Download, Save, GitCompareArrows, Loader2,
   History as HistoryIcon,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import { RENDERS_BUCKET } from "@/lib/storage";
+import { uploadImageToStorage } from "@/lib/storage/uploadClient";
 import { EditorRenderer } from "@/lib/editor/render";
 import { defaultRecipe, isIdentityRecipe, parseRecipe } from "@/lib/editor/recipe";
 import {
@@ -314,27 +313,7 @@ export function ImageEditorModal({
       const blob = await rendererRef.current.toBlob("image/jpeg", 0.92);
       const file = new File([blob], "edited.jpg", { type: "image/jpeg" });
 
-      const signRes = await fetch("/api/uploads/sign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
-      });
-      if (!signRes.ok) throw new Error(`Upload URL failed: ${await readErr(signRes)}`);
-      const { path, token } = (await signRes.json()) as { path: string; token: string };
-
-      const supabase = createClient();
-      const { error: upErr } = await supabase.storage
-        .from(RENDERS_BUCKET)
-        .uploadToSignedUrl(path, token, file, { contentType: file.type });
-      if (upErr) throw new Error(`Upload failed: ${upErr.message}`);
-
-      const dlRes = await fetch("/api/uploads/signed-download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path }),
-      });
-      if (!dlRes.ok) throw new Error(`Sign download failed: ${await readErr(dlRes)}`);
-      const { signedUrl } = (await dlRes.json()) as { signedUrl: string };
+      const { url: signedUrl } = await uploadImageToStorage(file);
 
       const rec = await fetch("/api/versions", {
         method: "POST",

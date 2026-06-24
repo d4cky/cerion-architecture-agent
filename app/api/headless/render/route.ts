@@ -4,7 +4,7 @@ import { verifyApiToken, bearerFromHeader } from "@/lib/headless/auth";
 import { headlessRenderSchema } from "@/lib/validation";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { fal } from "@/lib/falClient";
-import { renderPath, signDownload } from "@/lib/storage";
+import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { aggregateCost, aggregateAiCost, todayStartIso } from "@/lib/spend";
 import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
   const versionId = crypto.randomUUID();
   const path = renderPath(userId, b.projectId, versionId);
   try {
-    await persistRenderWithThumb(sb, path, out.winner.imageUrl);
+    await persistRenderWithThumb(path, out.winner.imageUrl);
   } catch (e) {
     return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
   }
@@ -154,7 +154,7 @@ export async function POST(req: NextRequest) {
     payload: { camera: b.camera ?? null, model: out.winner.modelId },
   });
 
-  const signedUrl = await signDownload(sb, path);
+  const signedUrl = publicUrl(path);
   return NextResponse.json({
     versionId,
     imageUrl: signedUrl,

@@ -36,6 +36,8 @@ test("M3/M4: served client chunks contain no service-role JWT or secret values",
     FAL_KEY: clean(process.env.FAL_KEY),
     GEMINI_API_KEY: clean(process.env.GEMINI_API_KEY),
     SUPABASE_SERVICE_ROLE_KEY: clean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+    R2_SECRET_ACCESS_KEY: clean(process.env.R2_SECRET_ACCESS_KEY),
+    R2_ACCESS_KEY_ID: clean(process.env.R2_ACCESS_KEY_ID),
   })) {
     if (!value || value.length < 16) continue;
     expect(bundle.includes(value), `${name} value leaked into client bundle`).toBe(false);

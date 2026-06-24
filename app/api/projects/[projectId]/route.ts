@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { signRenders } from "@/lib/storage";
+import { renderUrlsMap } from "@/lib/storage";
 import { collectProjectStoragePaths, removeStorageObjects } from "@/lib/projects/storageCleanup";
 import { projectActionSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
@@ -37,11 +36,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
     .eq("project_id", projectId)
     .order("created_at", { ascending: true });
 
-  const service = createServiceClient();
-  // Sign every version's path in ONE storage round-trip instead of N — far faster
-  // and avoids piling up createSignedUrl calls (which can 504) on large histories.
+  // Public CDN URLs are pure string construction — no per-path round-trip, no 504 risk.
   const paths = (versions ?? []).map((v) => v.image_url).filter((p): p is string => !!p);
-  const signed = await signRenders(service, paths);
+  const signed = renderUrlsMap(paths);
   const withUrls: RenderVersion[] = (versions ?? []).map((v) => {
     const r = v.image_url ? signed.get(v.image_url) : undefined;
     return { ...v, signedUrl: r?.url, thumbUrl: r?.thumbUrl };
@@ -123,10 +120,9 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ projectId: 
     .select("image_url")
     .eq("project_id", projectId);
 
-  const service = createServiceClient();
   const paths = collectProjectStoragePaths(project, versions ?? []);
   try {
-    await removeStorageObjects(service, paths);
+    await removeStorageObjects(paths);
   } catch (e) {
     return NextResponse.json({ error: `storage_cleanup_failed: ${(e as Error).message}` }, { status: 502 });
   }

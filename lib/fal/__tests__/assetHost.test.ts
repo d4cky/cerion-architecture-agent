@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { isFalAssetUrl } from "../assetHost";
+import { describe, it, expect, afterEach } from "vitest";
+import { isFalAssetUrl, isPublicCdnHost } from "../assetHost";
+
+const ENV = { ...process.env };
+afterEach(() => {
+  process.env = { ...ENV };
+});
 
 describe("isFalAssetUrl (SSRF guard)", () => {
   it("accepts https fal asset hosts", () => {
@@ -21,5 +26,30 @@ describe("isFalAssetUrl (SSRF guard)", () => {
     expect(isFalAssetUrl("ftp://fal.media/x")).toBe(false);
     expect(isFalAssetUrl("not a url")).toBe(false);
     expect(isFalAssetUrl("")).toBe(false);
+  });
+
+  it("accepts our own R2 public CDN host when configured (uploaded originals)", () => {
+    process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL = "https://cdn.example.com";
+    expect(isFalAssetUrl("https://cdn.example.com/u/p/v.png")).toBe(true);
+    // a lookalike host must NOT pass
+    expect(isFalAssetUrl("https://cdn.example.com.evil.com/x")).toBe(false);
+  });
+
+  it("does not accept arbitrary hosts when the CDN base is unset", () => {
+    delete process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL;
+    expect(isFalAssetUrl("https://cdn.example.com/u/p/v.png")).toBe(false);
+  });
+});
+
+describe("isPublicCdnHost", () => {
+  it("matches only the configured CDN hostname", () => {
+    process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL = "https://cdn.example.com";
+    expect(isPublicCdnHost("cdn.example.com")).toBe(true);
+    expect(isPublicCdnHost("CDN.EXAMPLE.COM")).toBe(true);
+    expect(isPublicCdnHost("other.com")).toBe(false);
+  });
+  it("is false when unconfigured", () => {
+    delete process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL;
+    expect(isPublicCdnHost("cdn.example.com")).toBe(false);
   });
 });

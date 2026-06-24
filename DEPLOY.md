@@ -87,6 +87,39 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 
 ---
 
+## 3a. Cloudflare R2 storage (renders, thumbnails, uploads, avatars)
+
+All image objects live in R2 and are served from a **public, CDN-cached** domain. This is the
+egress fix: signed Supabase URLs were uncacheable (a unique token per request = a cache miss and
+full origin egress on every view); public R2 + CDN serves repeat views from cache at **$0 egress**.
+
+**One-time Cloudflare setup (dashboard):**
+1. R2 → **Create bucket** (e.g. `renders`). Set `R2_BUCKET` to its name.
+2. R2 → **Manage API tokens** → create a token with **Object Read & Write** on that bucket.
+   Put the values in Vercel as `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY` (server-only).
+   `R2_ACCOUNT_ID` is your account id (the S3 endpoint is derived from it).
+3. Make the bucket **publicly readable + CDN-cached**: either enable the managed **r2.dev** domain
+   (fine to start) or connect a **custom domain** (recommended; e.g. `cdn.yourdomain.com`).
+   Set `NEXT_PUBLIC_R2_PUBLIC_BASE_URL` to that URL (no trailing slash).
+4. **CORS** (required for browser direct-uploads): R2 → bucket → Settings → CORS, allow your app
+   origin(s) for method **PUT** and header `content-type`:
+   ```json
+   [{ "AllowedOrigins": ["https://your-app.vercel.app", "http://localhost:3000"],
+      "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   ```
+
+**Migrate existing objects (run once, before pointing prod at R2):**
+```bash
+npx tsx scripts/migrate-storage-to-r2.ts --dry-run   # preview
+npx tsx scripts/migrate-storage-to-r2.ts             # copy Supabase → R2 + regenerate thumbs
+```
+The script preserves object keys, so `image_url`/`source_image_url`/`avatar_url` need no rewrite.
+Verify on a preview deploy that grids, the viewer, uploads, and avatars all load before switching
+production traffic. (Keep the Supabase bucket until you've confirmed — rollback is just reverting
+`NEXT_PUBLIC_R2_PUBLIC_BASE_URL` and this branch.)
+
+---
+
 ## 4. Vercel deploy
 
 1. Push this repo to GitHub (already done).

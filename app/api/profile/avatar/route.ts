@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { RENDERS_BUCKET, signDownload } from "@/lib/storage";
+import { publicUrl, RENDER_CACHE_SECONDS } from "@/lib/storage";
+import { r2Put } from "@/lib/storage/r2";
 import { avatarUploadSchema } from "@/lib/validation";
 import { consumeRateLimit } from "@/lib/ratelimit";
 
@@ -24,20 +24,19 @@ export async function POST(req: NextRequest) {
   if (buf.length === 0 || buf.length > 2_200_000)
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
-  const service = createServiceClient();
   const path = `${user.id}/avatar/${crypto.randomUUID()}.${EXT[parsed.data.mime]}`;
-  const { error: upErr } = await service.storage
-    .from(RENDERS_BUCKET)
-    .upload(path, buf, { contentType: parsed.data.mime, upsert: true });
-  if (upErr) return NextResponse.json({ error: "server_error" }, { status: 500 });
+  try {
+    await r2Put(path, buf, parsed.data.mime, RENDER_CACHE_SECONDS);
+  } catch {
+    return NextResponse.json({ error: "server_error" }, { status: 500 });
+  }
 
   const { error: dbErr } = await supabase
     .from("profiles")
     .upsert({ id: user.id, avatar_url: path }, { onConflict: "id" });
   if (dbErr) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
-  const avatarUrl = await signDownload(service, path).catch(() => null);
-  return NextResponse.json({ avatarUrl });
+  return NextResponse.json({ avatarUrl: publicUrl(path) });
 }
 
 // Remove the avatar (revert to the initials fallback).

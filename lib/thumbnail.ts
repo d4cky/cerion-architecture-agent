@@ -1,14 +1,8 @@
-// Server-only thumbnail generation. Lives OUTSIDE lib/storage.ts because that module is imported
-// by client components and `sharp` (native, pulls node:* deps) cannot be bundled to the client.
-// Only server routes and the backfill script import this file, so sharp stays server-side.
-import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  RENDERS_BUCKET,
-  thumbKeyFor,
-  fetchWithRetry,
-  uploadRenderBuffer,
-  RENDER_CACHE_SECONDS,
-} from "./storage";
+// SERVER-ONLY render persistence + thumbnail generation. Lives outside lib/storage.ts because
+// that module is client-imported and neither `sharp` (native) nor the R2/AWS SDK can be bundled
+// to the client. All writes go to Cloudflare R2 (lib/storage/r2.ts).
+import { thumbKeyFor, fetchWithRetry, RENDER_CACHE_SECONDS } from "./storage";
+import { r2Put } from "./storage/r2";
 
 const THUMB_MAX_PX = 512;
 
@@ -22,30 +16,27 @@ export async function makeThumb(buf: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
+/** Persist a full image from an (ephemeral fal) URL to R2. Returns the stored key. */
+export async function persistFromUrl(key: string, url: string): Promise<string> {
+  const res = await fetchWithRetry(url);
+  const buf = Buffer.from(await res.arrayBuffer());
+  return r2Put(key, buf, "image/png", RENDER_CACHE_SECONDS);
+}
+
 /**
  * Persist a render from an (ephemeral fal) URL: store the full image AND a companion thumbnail.
  * The thumbnail is best-effort — a failure there must never lose the already-paid-for render, and
  * grids fall back to the full image when a thumb is missing.
  */
-export async function persistRenderWithThumb(
-  sb: SupabaseClient,
-  path: string,
-  url: string,
-): Promise<string> {
+export async function persistRenderWithThumb(key: string, url: string): Promise<string> {
   const res = await fetchWithRetry(url);
   const buf = Buffer.from(await res.arrayBuffer());
-  await uploadRenderBuffer(sb, path, buf);
+  await r2Put(key, buf, "image/png", RENDER_CACHE_SECONDS);
   try {
     const thumb = await makeThumb(buf);
-    await sb.storage
-      .from(RENDERS_BUCKET)
-      .upload(thumbKeyFor(path), thumb, {
-        contentType: "image/jpeg",
-        upsert: true,
-        cacheControl: String(RENDER_CACHE_SECONDS),
-      });
+    await r2Put(thumbKeyFor(key), thumb, "image/jpeg", RENDER_CACHE_SECONDS);
   } catch {
     /* keep the full render; grids fall back to it */
   }
-  return path;
+  return key;
 }

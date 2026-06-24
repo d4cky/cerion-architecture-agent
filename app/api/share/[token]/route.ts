@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import { isExpired } from "@/lib/share/expiry";
 
 export interface SharedRender {
@@ -51,15 +51,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
     .not("image_url", "is", null)
     .order("created_at", { ascending: true });
 
-  const renders: SharedRender[] = await Promise.all(
-    (versions ?? []).map(async (v) => ({
-      id: v.id,
-      title: v.title,
-      qcScore: v.qc_score,
-      createdAt: v.created_at,
-      signedUrl: await signDownload(service, v.image_url as string),
-    })),
-  );
+  const renders: SharedRender[] = (versions ?? []).map((v) => ({
+    id: v.id,
+    title: v.title,
+    qcScore: v.qc_score,
+    createdAt: v.created_at,
+    signedUrl: publicUrl(v.image_url as string),
+  }));
 
   const body: SharedProject = {
     projectTitle: project.title,
