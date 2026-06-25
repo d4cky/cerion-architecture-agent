@@ -1,15 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import type { AdminUsage } from "@/lib/usage/admin";
+import type { WaitlistUser } from "@/app/api/admin/waitlist/route";
 
 async function fetchAdminUsage(): Promise<AdminUsage> {
   const res = await fetch("/api/admin/usage");
   if (!res.ok) throw new Error(res.status === 403 ? "Admin only" : "Failed to load usage");
   return (await res.json()) as AdminUsage;
+}
+
+async function fetchWaitlist(): Promise<WaitlistUser[]> {
+  const res = await fetch("/api/admin/waitlist");
+  if (!res.ok) throw new Error("Failed to load waitlist");
+  return ((await res.json()) as { pending: WaitlistUser[] }).pending;
 }
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
@@ -27,12 +34,33 @@ const TH = "px-3 py-2 text-left font-medium text-neutral-500";
 const TD = "px-3 py-2 border-t border-neutral-200 dark:border-neutral-800";
 
 export default function AdminUsagePage() {
-  const [view, setView] = useState<"live" | "30d">("live");
+  const [view, setView] = useState<"live" | "30d" | "waitlist">("live");
+  const queryClient = useQueryClient();
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-usage"],
     queryFn: fetchAdminUsage,
     refetchInterval: 30_000,
   });
+  const { data: pending } = useQuery({
+    queryKey: ["admin-waitlist"],
+    queryFn: fetchWaitlist,
+    enabled: view === "waitlist",
+  });
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  async function setApproved(userId: string, approved: boolean) {
+    setBusyId(userId);
+    try {
+      await fetch("/api/admin/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, approved }),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin-waitlist"] });
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
@@ -41,14 +69,14 @@ export default function AdminUsagePage() {
         description="Operator view — live spend, per-user caps, and 30-day trends."
         actions={
           <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-sm dark:border-neutral-700 dark:bg-neutral-800">
-            {(["live", "30d"] as const).map((v) => (
+            {(["live", "30d", "waitlist"] as const).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setView(v)}
                 className={`min-h-[34px] rounded-md px-3 font-medium transition-colors ${view === v ? "bg-white text-neutral-900 shadow-sm dark:bg-neutral-700 dark:text-neutral-100" : "text-neutral-500 hover:text-neutral-700"}`}
               >
-                {v === "live" ? "Live (today)" : "Last 30 days"}
+                {v === "live" ? "Live (today)" : v === "30d" ? "Last 30 days" : "Waitlist"}
               </button>
             ))}
           </div>
@@ -177,6 +205,34 @@ export default function AdminUsagePage() {
             </table>
           </Panel>
         </div>
+      )}
+
+      {view === "waitlist" && (
+        <Panel title="Pending approvals (invite-only)">
+          <table className="w-full text-sm">
+            <thead><tr><th className={TH}>Email</th><th className={TH}>Tier</th><th className={TH}>Requested</th><th className={TH}>Action</th></tr></thead>
+            <tbody>
+              {(pending ?? []).map((u) => (
+                <tr key={u.id}>
+                  <td className={TD}>{u.email ?? u.id.slice(0, 8)}</td>
+                  <td className={TD}>{u.tier}</td>
+                  <td className={TD}>{u.created_at ? new Date(u.created_at).toLocaleString() : "—"}</td>
+                  <td className={TD}>
+                    <button
+                      type="button"
+                      disabled={busyId === u.id}
+                      onClick={() => setApproved(u.id, true)}
+                      className="rounded-md bg-cerion-accent px-3 py-1 font-medium text-white disabled:opacity-50"
+                    >
+                      {busyId === u.id ? "Approving…" : "Approve"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {pending && pending.length === 0 && <tr><td className={TD} colSpan={4}>No one waiting — all caught up.</td></tr>}
+            </tbody>
+          </table>
+        </Panel>
       )}
     </main>
   );

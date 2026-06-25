@@ -1,7 +1,7 @@
 // SERVER-ONLY Cloudflare R2 access (S3-compatible). Never import from a client component —
 // it pulls the AWS SDK and reads the secret access key. Public *reads* don't go through here
 // at all; they use the CDN URL builder in lib/storage.ts (publicUrl), which is client-safe.
-import { S3Client, PutObjectCommand, DeleteObjectsCommand } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const R2_BUCKET = process.env.R2_BUCKET ?? "renders";
@@ -71,6 +71,20 @@ export async function r2Delete(keys: string[]): Promise<void> {
       }),
     );
   }
+}
+
+/** List every object key under a prefix (paginated). Used to purge a user's objects on delete. */
+export async function r2List(prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const res = await r2Client().send(
+      new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: prefix, ContinuationToken: token }),
+    );
+    for (const o of res.Contents ?? []) if (o.Key) keys.push(o.Key);
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  return keys;
 }
 
 /**
