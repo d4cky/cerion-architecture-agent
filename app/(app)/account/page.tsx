@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
+import DataControls from "@/components/account/DataControls";
 import ChangePassword from "@/components/account/ChangePassword";
 import MfaSettings from "@/components/account/MfaSettings";
 import UsageHeatmap from "@/components/account/UsageHeatmap";
@@ -196,6 +197,15 @@ export default async function AccountPage() {
         <div className="mt-3 flex items-center justify-between gap-3">
           <p className="text-sm text-neutral-500">Sign out of Cerion on this device.</p>
           <SignOutButton />
+        </div>
+      </section>
+
+      {/* Your data (GDPR) */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Your data</h2>
+        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-neutral-500">Download everything we store about you, or permanently delete your account.</p>
+          <DataControls />
         </div>
       </section>
     </main>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { publicUrl } from "@/lib/storage";
+import { canUseApp } from "@/lib/access";
 import AccountMenu from "@/components/AccountMenu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -28,10 +29,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   const { data: profile } = await supabase
     .from("profiles")
-    .select("plan, avatar_url")
+    .select("plan, avatar_url, tier, approved")
     .eq("id", user.id)
     .maybeSingle();
-  const plan = (profile as { plan?: string } | null)?.plan ?? "studio";
+  const p = profile as { plan?: string; tier?: string | null; approved?: boolean | null } | null;
+
+  // Invite-only gate: unapproved users see the waitlist page (operator email always allowed).
+  if (!canUseApp({ email: user.email, tier: p?.tier, approved: p?.approved })) {
+    redirect("/waitlist");
+  }
+
+  const plan = p?.plan ?? "studio";
 
   // Public CDN URL for the nav avatar; null → initials fallback in the menu.
   const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;

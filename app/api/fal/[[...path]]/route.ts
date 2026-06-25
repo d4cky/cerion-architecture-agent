@@ -5,6 +5,7 @@ import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { sumTodayCostUsd } from "@/lib/spend";
 import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
+import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
 const TARGET_HEADER = "x-fal-target-url";
@@ -64,6 +65,10 @@ async function handler(req: NextRequest) {
       sumGlobalTodayCostUsd(service),
       readUserCapInputs(supabase, user.id),
     ]);
+    // Invite-only: unapproved users can't spend even if they call the API directly.
+    if (!canUseApp({ email: user.email, tier: capInputs.tier, approved: capInputs.approved })) {
+      return NextResponse.json({ error: "not_approved" }, { status: 403 });
+    }
     const decision = evaluateSpend({
       tier: capInputs.tier,
       profileCap: capInputs.profileCap,

@@ -1,21 +1,11 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { todayStartIso } from "@/lib/spend";
 import { globalCapUsd } from "@/lib/usage/limits";
 import { buildAdminUsage, type EventRow, type ProfileRow, type RenderRow } from "@/lib/usage/admin";
+import { requireAdmin } from "@/lib/admin/guard";
 
 export const runtime = "nodejs";
-
-/** Has this request's user got tier='admin'? Read via RLS (own profile only). */
-async function requireAdmin() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { ok: false as const, status: 401 };
-  const { data } = await supabase.from("profiles").select("tier").eq("id", user.id).maybeSingle();
-  if ((data as { tier?: string } | null)?.tier !== "admin") return { ok: false as const, status: 403 };
-  return { ok: true as const, userId: user.id };
-}
 
 /** Operator usage dashboard data. Admin-gated; elevated all-user reads via the service client. */
 export async function GET() {

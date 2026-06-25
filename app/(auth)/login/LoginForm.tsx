@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import Turnstile, { TURNSTILE_ENABLED } from "@/components/auth/Turnstile";
 
 type Mode = "password" | "magic";
 type Step = "credentials" | "mfa";
@@ -26,6 +27,8 @@ export function LoginForm() {
   const [info, setInfo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bot-check token (Cloudflare Turnstile). Undefined/unused when Turnstile isn't configured.
+  const [captchaToken, setCaptchaToken] = useState<string>("");
 
   const supabase = createClient();
 
@@ -66,7 +69,7 @@ export function LoginForm() {
         const redirectTo = `${window.location.origin}/auth/callback`;
         const { error: otpErr } = await supabase.auth.signInWithOtp({
           email: email.trim(),
-          options: { emailRedirectTo: redirectTo },
+          options: { emailRedirectTo: redirectTo, captchaToken: captchaToken || undefined },
         });
         if (otpErr) setError(otpErr.message);
         else setSent(true);
@@ -77,7 +80,7 @@ export function LoginForm() {
         const { error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback`, captchaToken: captchaToken || undefined },
         });
         if (signUpErr) {
           setError(signUpErr.message);
@@ -91,6 +94,7 @@ export function LoginForm() {
       const { error: signInErr } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
+        options: { captchaToken: captchaToken || undefined },
       });
       if (signInErr) {
         setError(signInErr.message);
@@ -119,10 +123,11 @@ export function LoginForm() {
     }
   }
 
+  const captchaOk = !TURNSTILE_ENABLED || !!captchaToken;
   const canSubmit =
-    mode === "magic"
+    (mode === "magic"
       ? !!email.trim()
-      : !!email.trim() && password.length >= (isSignup ? 8 : 1);
+      : !!email.trim() && password.length >= (isSignup ? 8 : 1)) && captchaOk;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
@@ -195,6 +200,8 @@ export function LoginForm() {
               className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2"
             />
           )}
+
+          {TURNSTILE_ENABLED && <Turnstile onVerify={setCaptchaToken} />}
 
           <button
             type="button"
