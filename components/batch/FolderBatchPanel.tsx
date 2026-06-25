@@ -283,7 +283,7 @@ export function FolderBatchPanel({
                       className="group relative block overflow-hidden rounded-lg border border-neutral-200 disabled:cursor-default"
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={src} alt={f.name} className="aspect-square w-full object-cover" />
+                      <img src={src} alt={f.name} loading="lazy" decoding="async" className="aspect-square w-full object-cover" />
                       <FileStatus res={res} />
                       <span className="block truncate px-1.5 py-1 text-left text-[10px] text-neutral-500">{f.name}</span>
                     </button>

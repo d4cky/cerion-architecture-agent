@@ -423,7 +423,7 @@ function ComparePanel({
       >
         {previewUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
-          <img src={previewUrl} alt="" decoding="async" className="h-24 w-full object-cover opacity-50 transition-opacity group-hover:opacity-40" draggable={false} />
+          <img src={previewUrl} alt="" loading="lazy" decoding="async" className="h-24 w-full object-cover opacity-50 transition-opacity group-hover:opacity-40" draggable={false} />
         ) : (
           <div className="flex h-24 items-center justify-center bg-neutral-800 text-2xl text-white/30">⇄</div>
         )}
