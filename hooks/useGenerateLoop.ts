@@ -340,6 +340,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             return { ...cur, versions: [...cur.versions.filter((v) => !newIds.has(v.id)), ...savedVersions] };
           });
           await queryClient.invalidateQueries({ queryKey: ["project", projectId] });
+          void queryClient.invalidateQueries({ queryKey: ["spend"] }); // refresh header budget badge
           setStatus("done");
           return { version: (winnerOutcome as SaveOk).version, passedThreshold: out.passedThreshold as boolean };
         }
