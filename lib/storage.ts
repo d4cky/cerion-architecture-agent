@@ -1,46 +1,58 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+// CLIENT-SAFE storage helpers: object-key derivation + public CDN URL building. No secrets,
+// no AWS SDK, no Supabase client — this module is imported by client components, so the actual
+// R2 writes live in server-only modules (lib/storage/r2.ts, lib/thumbnail.ts).
+//
+// Objects live in Cloudflare R2 behind a public CDN domain (NEXT_PUBLIC_R2_PUBLIC_BASE_URL).
+// Keys are UUID-pathed (`<userId>/<projectId>/<versionId>.png`) so the URLs are effectively
+// unguessable; serving is public + CDN-cached, which is what drives egress to ~zero.
 
-export const RENDERS_BUCKET = process.env.RENDERS_BUCKET ?? "renders";
-
+/** Object key for a render. Stored verbatim in render_versions.image_url. */
 export function renderPath(userId: string, projectId: string, versionId: string) {
   return `${userId}/${projectId}/${versionId}.png`;
 }
 
-// Egress control: every full render gets a small companion thumbnail (see lib/thumbnail.ts —
-// kept out of THIS module because storage.ts is imported by client components and sharp can't be
-// bundled to the client). Grids/timelines/cards serve the thumb; only the active viewport +
-// download fetch the full image. This is the difference between ~5 GB and ~hundreds of GB of
-// Storage egress at scale.
-export const RENDER_CACHE_SECONDS = 7 * 24 * 3600;
+// Long, immutable cache window — objects are write-once, so the CDN can cache forever.
+export const RENDER_CACHE_SECONDS = 365 * 24 * 3600;
 
-/** Derive the thumbnail object key for a render path (`a/b/c.png` → `a/b/c.thumb.jpg`). */
+/** Derive the thumbnail object key for a render key (`a/b/c.png` → `a/b/c.thumb.jpg`). */
 export function thumbKeyFor(path: string): string {
   return path.replace(/\.[a-z0-9]+$/i, "") + ".thumb.jpg";
 }
 
-/** Upload a buffer to the renders bucket with retries + a long cache window. Client-safe. */
-export async function uploadRenderBuffer(
-  sb: SupabaseClient,
-  path: string,
-  buf: Buffer,
-  contentType = "image/png",
-) {
-  let lastErr: unknown;
-  for (let i = 0; i < 3; i++) {
-    const { error } = await sb.storage
-      .from(RENDERS_BUCKET)
-      .upload(path, buf, { contentType, upsert: true, cacheControl: String(RENDER_CACHE_SECONDS) });
-    if (!error) return path;
-    lastErr = error;
-    await new Promise((r) => setTimeout(r, 500 * (i + 1)));
-  }
-  throw lastErr;
+/** Public CDN base for the R2 bucket (e.g. https://cdn.example.com). Public, so NEXT_PUBLIC_. */
+export function publicBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL ?? "").replace(/\/+$/, "");
 }
 
-// Server-side: download an ephemeral fal image and store it permanently. One image,
-// a few seconds — comfortably inside the Hobby function limit. The fetch is retried once
-// because a single transient hiccup here surfaces as "Couldn't save this version" even
-// though the render succeeded.
+/** Build the public, CDN-cached URL for a stored object key. */
+export function publicUrl(key: string): string {
+  if (!key) return "";
+  // Keys are already path-safe (UUID segments); encode each segment defensively.
+  const encoded = key.split("/").map(encodeURIComponent).join("/");
+  const base = publicBaseUrl();
+  return base ? `${base}/${encoded}` : `/${encoded}`;
+}
+
+export interface RenderUrls {
+  url: string;
+  /** Thumbnail URL (grids/timelines). Always derivable; the backfill guarantees the object exists. */
+  thumbUrl: string;
+}
+
+/** Public URLs for a render key: the full image + its companion thumbnail. */
+export function renderUrls(key: string): RenderUrls {
+  return { url: publicUrl(key), thumbUrl: publicUrl(thumbKeyFor(key)) };
+}
+
+/** Map many render keys → their public URLs (replaces the old batch-signing round-trip). */
+export function renderUrlsMap(keys: string[]): Map<string, RenderUrls> {
+  const out = new Map<string, RenderUrls>();
+  for (const k of new Set(keys.filter(Boolean))) out.set(k, renderUrls(k));
+  return out;
+}
+
+// Server-side helper kept here because it's pure fetch (no secrets) and shared by the persist
+// path. Retries a transient network hiccup that would otherwise surface as "Couldn't save".
 export async function fetchWithRetry(url: string, attempts = 2, delayMs = 400): Promise<Response> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
@@ -54,74 +66,4 @@ export async function fetchWithRetry(url: string, attempts = 2, delayMs = 400): 
     if (i < attempts - 1 && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
   }
   throw new Error(`persistFromUrl: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
-}
-
-export async function persistFromUrl(sb: SupabaseClient, path: string, url: string) {
-  const res = await fetchWithRetry(url);
-  const buf = Buffer.from(await res.arrayBuffer());
-  // Full image only. Render persists that should ALSO get a thumbnail use
-  // persistRenderWithThumb (lib/thumbnail.ts) — sharp can't live in this client-imported module.
-  return uploadRenderBuffer(sb, path, buf);
-}
-
-export async function signDownload(sb: SupabaseClient, path: string, ttlSeconds = 7 * 24 * 3600) {
-  const { data, error } = await sb.storage.from(RENDERS_BUCKET).createSignedUrl(path, ttlSeconds);
-  if (error) throw error;
-  return data.signedUrl;
-}
-
-/**
- * Sign many paths in ONE Storage round-trip. Far faster and more robust than N
- * createSignedUrl calls (which can pile up and time out with a 504). Returns a
- * path -> signedUrl map; paths that fail to sign are simply omitted.
- */
-export async function signDownloads(
-  sb: SupabaseClient,
-  paths: string[],
-  ttlSeconds = 7 * 24 * 3600,
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  let pending = [...new Set(paths)];
-  if (pending.length === 0) return out;
-
-  // Retry the signing call (and any individually-failed paths) through a transient 504.
-  for (let attempt = 0; attempt < 3 && pending.length > 0; attempt++) {
-    if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
-    const { data } = await sb.storage.from(RENDERS_BUCKET).createSignedUrls(pending, ttlSeconds);
-    if (data) {
-      for (const row of data) {
-        if (row.signedUrl && row.path) out.set(row.path, row.signedUrl);
-      }
-    }
-    pending = pending.filter((p) => !out.has(p));
-  }
-  return out;
-}
-
-export interface SignedRender {
-  url: string;
-  /** Thumbnail URL; absent for legacy renders saved before thumbnails existed (falls back to url). */
-  thumbUrl?: string;
-}
-
-/**
- * Sign full renders AND their thumbnails in a single round-trip. Returns a map keyed by the FULL
- * render path. Use this anywhere images are listed so the client can serve thumbnails in grids and
- * reserve the full image for the active viewport.
- */
-export async function signRenders(
-  sb: SupabaseClient,
-  paths: string[],
-  ttlSeconds = 7 * 24 * 3600,
-): Promise<Map<string, SignedRender>> {
-  const full = [...new Set(paths.filter(Boolean))];
-  if (full.length === 0) return new Map();
-  const thumbs = full.map(thumbKeyFor);
-  const signed = await signDownloads(sb, [...full, ...thumbs], ttlSeconds);
-  const out = new Map<string, SignedRender>();
-  for (const p of full) {
-    const url = signed.get(p);
-    if (url) out.set(p, { url, thumbUrl: signed.get(thumbKeyFor(p)) });
-  }
-  return out;
 }

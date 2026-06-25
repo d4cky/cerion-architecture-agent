@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { uploadImageToStorage } from "@/lib/storage/uploadClient";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { ProjectActionsMenu } from "@/components/projects/ProjectActionsMenu";
 import { deleteProjectPermanent, restoreProject } from "@/lib/projects/client";
@@ -14,8 +14,6 @@ import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
 import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, Users, type LucideIcon } from "lucide-react";
-
-const RENDERS_BUCKET = "renders";
 
 interface ProjectRow {
   id: string;
@@ -553,23 +551,9 @@ function NewProjectForm({ onCancel, onCreated }: { onCancel: () => void; onCreat
 
       if (file) {
         setStep("uploading");
-        setFailedStep("sign");
-
-        const signRes = await fetch("/api/uploads/sign", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: file.name, contentType: file.type, size: file.size }),
-        });
-        if (!signRes.ok) throw new Error("Failed to get upload URL");
-        const { path, token } = (await signRes.json()) as { path: string; token: string };
-
         setFailedStep("upload");
-        const supabase = createClient();
-        const { error: uploadErr } = await supabase.storage
-          .from(RENDERS_BUCKET)
-          .uploadToSignedUrl(path, token, file, { contentType: file.type });
-        if (uploadErr) throw new Error(uploadErr.message);
-        sourcePath = path;
+        const uploaded = await uploadImageToStorage(file);
+        sourcePath = uploaded.path;
       }
 
       setStep("creating");

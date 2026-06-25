@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { recordVersionSchema } from "@/lib/validation";
-import { renderPath, signDownload } from "@/lib/storage";
+import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { estimateLoopCost } from "@/lib/engine/adapters";
 import { consumeRateLimit } from "@/lib/ratelimit";
@@ -36,7 +35,6 @@ export async function POST(req: NextRequest) {
   if (!project || project.deleted_at) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const versionId = crypto.randomUUID();
-  const service = createServiceClient();
   const path = renderPath(user.id, b.projectId, versionId);
 
   // Derive cost server-side from the model + resolution rather than trusting the
@@ -47,7 +45,7 @@ export async function POST(req: NextRequest) {
   const costUsd = estimated > 0 ? estimated : b.costUsd;
 
   try {
-    await persistRenderWithThumb(service, path, b.falImageUrl); // ephemeral fal url -> permanent storage + thumb
+    await persistRenderWithThumb(path, b.falImageUrl); // ephemeral fal url -> permanent R2 storage + thumb
   } catch (e) {
     return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
   }
@@ -87,7 +85,7 @@ export async function POST(req: NextRequest) {
     payload: { model: b.modelUsed, score: b.qcScore, cost: costUsd, passedThreshold: b.passedThreshold },
   });
 
-  const signedUrl = await signDownload(service, path);
+  const signedUrl = publicUrl(path);
   const responseBody = { ...version, signedUrl, passedThreshold: b.passedThreshold };
 
   // Generate AI title in the background so the viewer updates even if the client effect misses.

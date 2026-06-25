@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { enhanceVersionSchema } from "@/lib/validation";
 import { submitUpscale } from "@/lib/engine/adapters";
-import { signDownload } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 
 // Submit-only: kicks off the 4K upscale on fal's queue and returns a request id
 // immediately. The client then polls the sibling `result` route until it lands, so no
@@ -49,8 +48,7 @@ export async function POST(
   }
   if (!source.image_url) return NextResponse.json({ error: "missing_image" }, { status: 400 });
 
-  const service = createServiceClient();
-  const sourceUrl = await signDownload(service, source.image_url, 60 * 30);
+  const sourceUrl = publicUrl(source.image_url);
   try {
     const { modelId, requestId } = await submitUpscale(sourceUrl);
     return NextResponse.json({ requestId, modelId }, { status: 202 });

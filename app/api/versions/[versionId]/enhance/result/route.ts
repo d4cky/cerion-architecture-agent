@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
 import { enhanceResultSchema } from "@/lib/validation";
 import { pollUpscale } from "@/lib/engine/adapters";
-import { renderPath, signDownload } from "@/lib/storage";
+import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
@@ -44,8 +43,6 @@ export async function POST(
     .single();
   if (!source) return NextResponse.json({ error: "version_not_found" }, { status: 404 });
 
-  const service = createServiceClient();
-
   // Idempotency: if a final child of this source already exists (e.g. an earlier poll
   // already finalized, or a double-submit), return it instead of inserting again.
   const { data: existing } = await supabase
@@ -58,7 +55,7 @@ export async function POST(
     .limit(1)
     .maybeSingle();
   if (existing) {
-    const signedUrl = existing.image_url ? await signDownload(service, existing.image_url) : undefined;
+    const signedUrl = existing.image_url ? publicUrl(existing.image_url as string) : undefined;
     return NextResponse.json({ state: "done", ...existing, signedUrl, passedThreshold: true });
   }
 
@@ -77,7 +74,7 @@ export async function POST(
   const finalVersionId = crypto.randomUUID();
   const path = renderPath(user.id, projectId, finalVersionId);
   try {
-    await persistRenderWithThumb(service, path, poll.imageUrl);
+    await persistRenderWithThumb(path, poll.imageUrl);
   } catch (e) {
     return NextResponse.json({ state: "error", error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
   }
@@ -118,7 +115,7 @@ export async function POST(
     payload: { model: modelId, cost: poll.costUsd, sourceVersionId, action: "enhance" },
   });
 
-  const signedUrl = await signDownload(service, path);
+  const signedUrl = publicUrl(path);
   if (!title && source.feedback_text) {
     void generateAndPersistVersionTitle(supabase, finalVersionId, source.feedback_text).catch((err) => {
       console.error("[enhance/result] title generation failed:", err instanceof Error ? err.message : err);

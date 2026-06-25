@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { signRenders } from "@/lib/storage";
+import { renderUrlsMap } from "@/lib/storage";
 import type { InputType } from "@/lib/engine/types";
 
 export interface RenderItem {
@@ -49,11 +48,9 @@ export async function GET() {
   };
 
   const rows = (data ?? []) as unknown as Row[];
-  const service = createServiceClient();
 
-  // One batched signing call instead of N — avoids the 504/timeout when there are many renders.
-  // Signs thumbnails alongside so the grid serves tiny previews, not full-res renders.
-  const signed = await signRenders(service, rows.map((r) => r.image_url));
+  // Public CDN URLs (full + thumbnail) by pure construction — grids serve tiny previews.
+  const signed = renderUrlsMap(rows.map((r) => r.image_url));
 
   const items: RenderItem[] = rows.flatMap((r) => {
     const rendered = signed.get(r.image_url);

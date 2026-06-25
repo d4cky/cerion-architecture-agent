@@ -11,8 +11,7 @@ import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
 import { availableYears, buildYearGrid } from "@/lib/usage/contribution";
 import { resolveDailyCap, isCustomCap } from "@/lib/usage/limits";
 import AvatarUpload from "@/components/account/AvatarUpload";
-import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import { shortModelName } from "@/lib/ui/modelLabel";
 
 export const dynamic = "force-dynamic";
@@ -51,11 +50,9 @@ export default async function AccountPage() {
   const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
   const plan = PLANS[planKey] ?? PLANS.studio;
 
-  // Sign the avatar path for display (private bucket). Null → initials fallback.
+  // Public CDN URL for avatar display. Null → initials fallback.
   const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
-  const avatarUrl = avatarPath
-    ? await signDownload(createServiceClient(), avatarPath).catch(() => null)
-    : null;
+  const avatarUrl = avatarPath ? publicUrl(avatarPath) : null;
 
   // Account usage metering (RLS scopes render_versions to this user's projects).
   const { data: usageRows } = await supabase

@@ -1,7 +1,6 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { fal } from "@/lib/falClient";
-import { RENDERS_BUCKET } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import { buildZip, type ZipEntry } from "./zip";
 import { DEFAULT_TRAINING_STEPS } from "./cohorts";
 
@@ -9,20 +8,15 @@ export const LORA_TRAINING_MODEL = "fal-ai/flux-lora-general-training";
 
 /**
  * Assemble the cohort's winning renders into a single ZIP and upload it to fal storage, returning
- * the `images_data_url` the trainer expects. Render paths live in a private bucket, so we sign +
- * fetch each one server-side. Runs with the service-role client (cron context).
+ * the `images_data_url` the trainer expects. Renders are served from the public R2 CDN, so we
+ * fetch each one by its public URL. Runs in the cron context.
  */
-export async function assembleDatasetZip(
-  sb: SupabaseClient,
-  renderPaths: string[],
-): Promise<string> {
+export async function assembleDatasetZip(renderPaths: string[]): Promise<string> {
   const entries: ZipEntry[] = [];
   let i = 0;
   for (const path of renderPaths) {
     if (!path) continue;
-    const { data: signed } = await sb.storage.from(RENDERS_BUCKET).createSignedUrl(path, 600);
-    if (!signed?.signedUrl) continue;
-    const res = await fetch(signed.signedUrl);
+    const res = await fetch(publicUrl(path));
     if (!res.ok) continue;
     const bytes = new Uint8Array(await res.arrayBuffer());
     const ext = path.toLowerCase().endsWith(".jpg") || path.toLowerCase().endsWith(".jpeg") ? "jpg" : "png";

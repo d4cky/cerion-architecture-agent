@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { signDownload } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import AccountMenu from "@/components/AccountMenu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -33,11 +33,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     .maybeSingle();
   const plan = (profile as { plan?: string } | null)?.plan ?? "studio";
 
-  // Sign the avatar path for the nav (private bucket); null → initials fallback in the menu.
+  // Public CDN URL for the nav avatar; null → initials fallback in the menu.
   const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
-  const avatarUrl = avatarPath
-    ? await signDownload(createServiceClient(), avatarPath).catch(() => null)
-    : null;
+  const avatarUrl = avatarPath ? publicUrl(avatarPath) : null;
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">

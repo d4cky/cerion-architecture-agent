@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { RENDERS_BUCKET, signDownload } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import { uploadSignedDownloadSchema } from "@/lib/validation";
 
+// Resolve a viewable URL for a previously-uploaded original. Objects now live in R2 behind a
+// public CDN, so this just validates ownership (by path prefix) and returns the public URL.
+// Retained for backward compatibility — the in-app upload flow gets the URL from /uploads/sign.
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const {
@@ -18,13 +20,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const service = createServiceClient();
-  const { data } = await service.storage.from(RENDERS_BUCKET).list(`${user.id}/originals`, {
-    search: path.split("/").pop(),
-    limit: 1,
-  });
-  if (!data || data.length === 0) return NextResponse.json({ error: "not_found" }, { status: 404 });
-
-  const signedUrl = await signDownload(service, path, 60 * 60);
-  return NextResponse.json({ signedUrl });
+  return NextResponse.json({ signedUrl: publicUrl(path) });
 }

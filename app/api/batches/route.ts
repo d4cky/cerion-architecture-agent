@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { signDownloads } from "@/lib/storage";
+import { publicUrl } from "@/lib/storage";
 import { groupBatches, type BatchGroupRow } from "@/lib/batches/group";
 
 export type { BatchHistoryEntry, BatchHistoryItem } from "@/lib/batches/group";
@@ -42,11 +41,8 @@ export async function GET() {
   };
   const rows = (data ?? []) as unknown as Row[];
 
-  const service = createServiceClient();
-  const signed = await signDownloads(service, rows.map((r) => r.image_url));
-
   const groupRows: BatchGroupRow[] = rows.flatMap((r) => {
-    const url = signed.get(r.image_url);
+    const url = publicUrl(r.image_url);
     if (!url) return [];
     const project = Array.isArray(r.projects) ? r.projects[0] : r.projects;
     return [{

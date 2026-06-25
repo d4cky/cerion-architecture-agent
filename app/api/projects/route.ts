@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createServiceClient } from "@/lib/supabase/service";
-import { signRenders } from "@/lib/storage";
+import { renderUrlsMap } from "@/lib/storage";
 import { createProjectSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
 
@@ -75,14 +74,12 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const service = createServiceClient();
-  // Cover tiles only need the thumbnail — sign thumbs (one round-trip) and fall back to the full
-  // image only for legacy renders that predate thumbnails.
-  const rendered = await signRenders(service, [...pathByProject.values()]);
+  // Cover tiles only need the thumbnail — public CDN URLs by construction.
+  const rendered = renderUrlsMap([...pathByProject.values()]);
   const thumbByProject = new Map<string, string>();
   for (const [pid, path] of pathByProject) {
     const r = rendered.get(path);
-    if (r) thumbByProject.set(pid, r.thumbUrl ?? r.url);
+    if (r) thumbByProject.set(pid, r.thumbUrl);
   }
 
   return NextResponse.json({

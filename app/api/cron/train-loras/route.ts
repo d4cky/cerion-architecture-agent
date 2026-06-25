@@ -62,7 +62,7 @@ async function handle(req: NextRequest) {
         .filter((a) => cohort.assetIds.includes(a.id))
         .map((a) => a.winning_render_url as string | null)
         .filter((p): p is string => Boolean(p));
-      const zipUrl = await assembleDatasetZip(sb, paths);
+      const zipUrl = await assembleDatasetZip(paths);
       const requestId = await submitLoraTraining(zipUrl, { triggerWord: TRIGGER_WORD });
       await sb.from("firm_loras").update({ status: "training", request_id: requestId }).eq("id", row.id);
       started++;
