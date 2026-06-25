@@ -38,6 +38,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${saira.variable} ${bitcount.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Warm DNS+TCP+TLS to the R2 CDN so the first render/thumbnail loads a round-trip sooner.
+            No crossOrigin: <img> GETs are non-CORS, so the connection is reused as-is. */}
+        {process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL && (
+          <link rel="preconnect" href={process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL} />
+        )}
       </head>
       <body>
         <Providers>{children}</Providers>

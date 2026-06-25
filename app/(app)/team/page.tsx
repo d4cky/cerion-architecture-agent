@@ -15,7 +15,7 @@ interface ProjectRow {
 function Thumb({ project }: { project: ProjectRow }) {
   if (project.thumbnailUrl) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={project.thumbnailUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />;
+    return <img src={project.thumbnailUrl} alt="" loading="lazy" decoding="async" className="h-14 w-14 shrink-0 rounded-lg object-cover" />;
   }
   return (
     <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-neutral-100 text-base font-semibold text-neutral-400">

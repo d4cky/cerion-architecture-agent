@@ -675,7 +675,7 @@ export function GenerationStudioPanel({
                   {generator.referenceImages.map((ref) => (
                     <div key={ref.url} className="group relative h-14 w-14 overflow-hidden rounded-lg border border-neutral-200">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={ref.url} alt={ref.name} title={ref.name} className="h-full w-full object-cover" />
+                      <img src={ref.url} alt={ref.name} title={ref.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       <button
                         type="button"
                         onClick={() => removeReferenceImage(generator, ref.url)}
