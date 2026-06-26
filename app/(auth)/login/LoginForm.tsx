@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Turnstile, { TURNSTILE_ENABLED } from "@/components/auth/Turnstile";
+import { authCallbackUrl } from "@/lib/auth/appOrigin";
 
 type Mode = "password" | "magic";
 type Step = "credentials" | "mfa";
@@ -66,7 +67,7 @@ export function LoginForm({ signupsOpen = true }: { signupsOpen?: boolean }) {
     setBusy(true);
     try {
       if (mode === "magic") {
-        const redirectTo = `${window.location.origin}/auth/callback`;
+        const redirectTo = authCallbackUrl();
         const { error: otpErr } = await supabase.auth.signInWithOtp({
           email: email.trim(),
           // When signups are paused, only let EXISTING users get a link — no new accounts.
@@ -89,7 +90,7 @@ export function LoginForm({ signupsOpen = true }: { signupsOpen?: boolean }) {
         const { error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: `${window.location.origin}/auth/callback`, captchaToken: captchaToken || undefined },
+          options: { emailRedirectTo: authCallbackUrl(), captchaToken: captchaToken || undefined },
         });
         if (signUpErr) {
           setError(signUpErr.message);

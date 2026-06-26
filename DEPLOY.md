@@ -12,11 +12,16 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    - `supabase/migrations/0002_rls.sql`
 3. Go to **Storage → Buckets → New bucket**. Name it exactly `renders`, set it to **Private**.
 4. Go to **Authentication → URL Configuration** (this controls the magic-link PKCE flow):
-   - **Site URL**: `https://your-app.vercel.app` — the canonical production origin.
+   - **Site URL**: `https://architect-loop.vercel.app` — the **product** origin only.
    - **Redirect URLs** — add **every** origin the app is opened from, each as a wildcard:
-     - `https://your-app.vercel.app/**` (production)
+     - `https://architect-loop.vercel.app/**` (production)
      - `http://localhost:3000/**` (local dev)
-     - any other custom domain / Vercel alias you actually use
+     - any other custom domain / Vercel preview alias you actually use
+
+   > **Do NOT set Site URL to cerion-hub.** cerion-hub shares this Supabase project for
+   > operator CRUD (waitlist/users) but uses its own password gate — it is not a sign-in
+   > destination for product users. If Site URL points at cerion-hub, magic links land on
+   > `/lock` instead of `/dashboard`. Run `scripts/fix-auth-redirects.mjs` if misconfigured.
 
    > **Why this matters (PKCE).** The magic link's code verifier is stored in a cookie
    > on the origin that requested the link. Supabase only redirects back to origins in
