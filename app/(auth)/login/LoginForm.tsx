@@ -87,17 +87,29 @@ export function LoginForm({ signupsOpen = true }: { signupsOpen?: boolean }) {
           setError("New signups are paused right now. Please check back soon.");
           return;
         }
-        const { error: signUpErr } = await supabase.auth.signUp({
+        const { data, error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
           options: { emailRedirectTo: authCallbackUrl(), captchaToken: captchaToken || undefined },
         });
         if (signUpErr) {
           setError(signUpErr.message);
-        } else {
-          setInfo("Account created. Check your email to confirm, then sign in.");
-          setIsSignup(false);
+          return;
         }
+        // Supabase hides duplicate signups — empty identities means the email is already registered.
+        if (data.user && data.user.identities?.length === 0) {
+          setError("An account with this email already exists. Sign in instead.");
+          setIsSignup(false);
+          return;
+        }
+        // When email confirmation is off, signUp returns a session immediately — sign the user in
+        // instead of telling them to wait for a mail that will never arrive.
+        if (data.session) {
+          await continueAfterPassword();
+          return;
+        }
+        setInfo("Account created. Check your email for a confirmation link, then sign in.");
+        setIsSignup(false);
         return;
       }
 
