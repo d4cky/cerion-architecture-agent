@@ -396,9 +396,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               <span
                 className={`hidden rounded-full border px-3 py-1.5 font-medium sm:inline-flex ${spendBadgeClass(spend)}`}
                 title={
-                  spend.cap === null
+                  spend.cap == null
                     ? "Admin — unlimited daily budget"
-                    : `Spent $${spend.todaySpend.toFixed(2)} of $${spend.cap.toFixed(2)} today (UTC reset)`
+                    : `Spent $${(spend.todaySpend ?? 0).toFixed(2)} of $${spend.cap.toFixed(2)} today (UTC reset)`
                 }
               >
                 {spend.cap === null ? "Unlimited" : `$${(spend.remaining ?? 0).toFixed(2)} left today`}

@@ -6,6 +6,7 @@ import type { RenderVersion } from "@/lib/db/types";
 import { CompareViewer } from "@/components/canvas/CompareViewer";
 import { VersionNameEditor } from "@/components/canvas/VersionNameEditor";
 import { versionAuthor } from "@/lib/versions/attribution";
+import { formatQcScore } from "@/lib/ui/formatNumber";
 import { RotateCcw } from "lucide-react";
 import { useAspectMismatch, type CompareFitMode, type CompareZoomMode } from "@/components/canvas/CompareSlider";
 
@@ -94,7 +95,7 @@ function VersionChip({
   const [showInfo, setShowInfo] = useState(false);
   const isCurrent  = version.id === currentId;
   const isApproved = version.status === "approved";
-  const score      = version.qc_score;
+  const scoreLabel = formatQcScore(version.qc_score);
   const isBase     = isBaseVersion(version);
   const label      = versionLabel(version, index);
 
@@ -196,7 +197,7 @@ function VersionChip({
           )}
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-neutral-400">
             {version.model_used && <span>{shortModelName(version.model_used)}</span>}
-            {typeof score === "number" && <span>QC {score.toFixed(2)}</span>}
+            {scoreLabel && <span>QC {scoreLabel}</span>}
             <span className="capitalize">{version.resolution}</span>
             {version.source !== "revise" && <span className="capitalize">{version.source}</span>}
           </div>
@@ -347,7 +348,8 @@ function TreeBranch({
 
 function compareOptionLabel(v: RenderVersion, index: number): string {
   const model = shortModelName(v.model_used);
-  const qc = typeof v.qc_score === "number" ? ` · QC ${v.qc_score.toFixed(2)}` : "";
+  const qcLabel = formatQcScore(v.qc_score);
+  const qc = qcLabel ? ` · QC ${qcLabel}` : "";
   if (v.source === "compare") return `${model}${v.is_winner ? " ✓" : ""}${qc}`;
   if (v.title) return `${v.title} · ${model}${qc}`;
   return `v${index}${qc}`;

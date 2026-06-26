@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { LiveCandidate } from "@/hooks/useGenerateLoop";
 import { BrandThinking } from "@/components/ui/BrandThinking";
+import { formatQcScore, isFiniteNumber } from "@/lib/ui/formatNumber";
 
 const SLOT_COUNT = 3;
 
@@ -58,8 +59,9 @@ function CandidateCard({
   onDelete?: (id: string) => void;
 }) {
   const label = modelName(candidate.modelId);
-  const hasScore = candidate.score !== undefined;
-  const tone = hasScore ? scoreTone(candidate.score!) : null;
+  const score = isFiniteNumber(candidate.score) ? candidate.score : null;
+  const qcLabel = score != null ? formatQcScore(score) : null;
+  const tone = score != null ? scoreTone(score) : null;
 
   return (
     <div
@@ -117,10 +119,10 @@ function CandidateCard({
       {/* Footer: model + score */}
       <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-1 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-5 text-[10px] text-white">
         <span className="truncate opacity-90">{label}</span>
-        {hasScore && tone && (
+        {qcLabel && tone && (
           <span className={`flex items-center gap-1 font-medium ${isBest ? "text-emerald-300" : tone.text}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-            {candidate.score!.toFixed(2)}
+            {qcLabel}
           </span>
         )}
       </div>
@@ -237,11 +239,14 @@ function CandidateInspector({
             <p className="line-clamp-2 text-xs text-white/45">{candidate.prompt ?? "Generated candidate"}</p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {candidate.score !== undefined && (
+            {(() => {
+              const qcLabel = formatQcScore(candidate.score);
+              return qcLabel ? (
               <span className="rounded-full bg-emerald-400/10 px-2 py-1 text-xs text-emerald-300">
-                QC {candidate.score.toFixed(2)}
+                QC {qcLabel}
               </span>
-            )}
+              ) : null;
+            })()}
             <a
               href={candidate.imageUrl}
               download
@@ -329,7 +334,7 @@ export function CandidateGrid({
   const [inspected, setInspected] = useState<LiveCandidate | null>(null);
   if (candidates.length === 0 && !isGenerating) return null;
 
-  const scored = candidates.filter((c) => c.score !== undefined);
+  const scored = candidates.filter((c) => isFiniteNumber(c.score));
   const sortedScored = [...scored].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const bestCandidateId = sortedScored[0] && (sortedScored[0].score ?? 0) >= 0.75 ? sortedScored[0].id : undefined;
 

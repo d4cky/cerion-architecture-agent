@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { RenderVersion } from "@/lib/db/types";
 import type { LoopStatus } from "@/hooks/useGenerateLoop";
 import { resolutionLabel, shortModelName } from "@/lib/ui/modelLabel";
+import { formatQcScore, isFiniteNumber } from "@/lib/ui/formatNumber";
 import { unprojectPoint } from "@/lib/canvas/projection";
 import { ImageAnalysisPanel } from "./ImageAnalysisPanel";
 import { BrandThinking } from "@/components/ui/BrandThinking";
@@ -222,7 +223,8 @@ export function RenderViewport({
   }, [scale]);
 
   const displayModel = shortModelName(current?.model_used);
-  const score = current?.qc_score;
+  const qcScore = isFiniteNumber(current?.qc_score) ? current.qc_score : null;
+  const qcLabel = qcScore != null ? formatQcScore(qcScore) : null;
 
   const showOverlay  = isGenerating || imgLoading || imgLoadError;
   const overlayLabel = isGenerating  ? { text: "Generating your revision…", sub: "~10–15s" }
@@ -358,11 +360,15 @@ export function RenderViewport({
           <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-neutral-600 dark:bg-[#2a2a2a] dark:text-neutral-300">
             {resolutionLabel(current.resolution)}
           </span>
-          {typeof score === "number" && (
+          {qcLabel && qcScore != null && (
             <span className="ml-auto flex items-center gap-1 font-medium text-neutral-600">
               QC
-              <span className={score >= 0.75 ? "text-emerald-600 dark:text-emerald-400" : score > 0 ? "text-amber-600 dark:text-amber-400" : "text-neutral-400"}>
-                {score.toFixed(2)}
+              <span className={
+                qcScore >= 0.75 ? "text-emerald-600 dark:text-emerald-400"
+                  : qcScore > 0 ? "text-amber-600 dark:text-amber-400"
+                  : "text-neutral-400"
+              }>
+                {qcLabel}
               </span>
             </span>
           )}

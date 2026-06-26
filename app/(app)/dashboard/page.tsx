@@ -166,8 +166,8 @@ export default function DashboardPage() {
             <StatTile
               label="Spend today"
               value={spend ? `$${spend.todaySpend.toFixed(2)}` : "—"}
-              hint={spend ? `cap $${spend.cap.toFixed(2)}` : undefined}
-              tone={spend && spend.todaySpend >= spend.cap * 0.8 ? "danger" : undefined}
+              hint={spend ? (spend.cap != null ? `cap $${spend.cap.toFixed(2)}` : "unlimited") : undefined}
+              tone={spend && spend.cap != null && spend.todaySpend >= spend.cap * 0.8 ? "danger" : undefined}
             />
             <Link href="/insights" className="keep-dark group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>

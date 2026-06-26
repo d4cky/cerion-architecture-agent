@@ -5,6 +5,7 @@ import { collectProjectStoragePaths, removeStorageObjects } from "@/lib/projects
 import { projectActionSchema } from "@/lib/validation";
 import { logEvent } from "@/lib/events";
 import type { RenderVersion } from "@/lib/db/types";
+import { normalizeQcScore } from "@/lib/ui/formatNumber";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await ctx.params;
@@ -41,7 +42,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ projectId: str
   const signed = renderUrlsMap(paths);
   const withUrls: RenderVersion[] = (versions ?? []).map((v) => {
     const r = v.image_url ? signed.get(v.image_url) : undefined;
-    return { ...v, signedUrl: r?.url, thumbUrl: r?.thumbUrl };
+    return {
+      ...v,
+      qc_score: normalizeQcScore(v.qc_score),
+      signedUrl: r?.url,
+      thumbUrl: r?.thumbUrl,
+    };
   });
 
   return NextResponse.json({ project, versions: withUrls, myRole });

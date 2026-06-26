@@ -6,6 +6,7 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { uploadMaskToFal } from "@/lib/editor/uploadMask";
 import { defaultRecipe } from "@/lib/editor/recipe";
 import { findCachedVersion } from "@/lib/cache";
+import { normalizeQcScore } from "@/lib/ui/formatNumber";
 import type { RenderVersion } from "@/lib/db/types";
 import type { AspectRatio, InputType, Mode, ModelQueueStatus, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 
@@ -141,7 +142,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
                     modelId: cached.model_used ?? "cached",
                     imageUrl: cachedUrl,
                     prompt: opts.instruction,
-                    score: cached.qc_score ?? undefined,
+                    score: normalizeQcScore(cached.qc_score) ?? undefined,
                     returnedAtMs: 0,
                     gradedAtMs: 0,
                   },
@@ -258,7 +259,11 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
               setCandidates((prev) =>
                 prev.map((c) =>
                   c.runId === runId && c.modelId === g.modelId
-                    ? { ...c, score: g.qc.score, gradedAtMs: Date.now() - startedAt }
+                    ? {
+                        ...c,
+                        score: normalizeQcScore(g.qc.score) ?? undefined,
+                        gradedAtMs: Date.now() - startedAt,
+                      }
                     : c,
                 ),
               ),
