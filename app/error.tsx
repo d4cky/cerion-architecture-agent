@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 export default function Error({
   error,
   reset,
@@ -7,6 +9,13 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // Surface the real error to the browser console — Next.js strips messages from the prod
+  // boundary, so without this a client-side throw is invisible. The on-screen message + digest
+  // below give a non-technical user something to copy back to us, too.
+  useEffect(() => {
+    console.error("[app/error] boundary caught:", error);
+  }, [error]);
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-neutral-50 px-4">
       <div className="w-full max-w-md rounded-xl border border-neutral-200 bg-white p-5 shadow-sm">
@@ -14,8 +23,13 @@ export default function Error({
         <p className="mt-2 text-sm leading-relaxed text-neutral-500">
           The canvas hit an unexpected error. You can retry without leaving the project.
         </p>
+        {error.message && (
+          <p className="mt-3 break-words rounded-lg bg-neutral-50 px-3 py-2 font-mono text-xs text-neutral-600">
+            {error.message}
+          </p>
+        )}
         {error.digest && (
-          <p className="mt-3 font-mono text-xs text-neutral-400">Digest: {error.digest}</p>
+          <p className="mt-2 font-mono text-xs text-neutral-400">Digest: {error.digest}</p>
         )}
         <button
           type="button"
