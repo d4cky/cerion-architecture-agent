@@ -8,7 +8,7 @@ import Turnstile, { TURNSTILE_ENABLED } from "@/components/auth/Turnstile";
 type Mode = "password" | "magic";
 type Step = "credentials" | "mfa";
 
-export function LoginForm() {
+export function LoginForm({ signupsOpen = true }: { signupsOpen?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const callbackError = searchParams.get("error");
@@ -69,7 +69,12 @@ export function LoginForm() {
         const redirectTo = `${window.location.origin}/auth/callback`;
         const { error: otpErr } = await supabase.auth.signInWithOtp({
           email: email.trim(),
-          options: { emailRedirectTo: redirectTo, captchaToken: captchaToken || undefined },
+          // When signups are paused, only let EXISTING users get a link — no new accounts.
+          options: {
+            emailRedirectTo: redirectTo,
+            captchaToken: captchaToken || undefined,
+            shouldCreateUser: signupsOpen ? undefined : false,
+          },
         });
         if (otpErr) setError(otpErr.message);
         else setSent(true);
@@ -77,6 +82,10 @@ export function LoginForm() {
       }
 
       if (isSignup) {
+        if (!signupsOpen) {
+          setError("New signups are paused right now. Please check back soon.");
+          return;
+        }
         const { error: signUpErr } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -146,6 +155,11 @@ export function LoginForm() {
       )}
       {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       {info && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{info}</p>}
+      {!signupsOpen && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          New signups are paused. Existing members can still sign in.
+        </p>
+      )}
 
       {step === "mfa" ? (
         <>
@@ -219,7 +233,7 @@ export function LoginForm() {
           </button>
 
           <div className="flex items-center justify-between text-xs text-neutral-500">
-            {mode === "password" ? (
+            {mode === "password" && signupsOpen ? (
               <button type="button" onClick={() => { setIsSignup((v) => !v); setError(null); }} className="font-medium text-cerion-accent hover:underline">
                 {isSignup ? "Have an account? Sign in" : "Create an account"}
               </button>
