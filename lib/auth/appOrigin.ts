@@ -15,7 +15,8 @@ function stripTrailingSlash(url: string): string {
 
 function isLocalhostOrigin(origin: string): boolean {
   try {
-    const { hostname } = new URL(origin);
+    const urlString = origin.startsWith("http") ? origin : `http://${origin}`;
+    const { hostname } = new URL(urlString);
     return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
   } catch {
     return false;
@@ -41,9 +42,21 @@ export function authAppOrigin(): string {
   // pointing at localhost when NEXT_PUBLIC_APP_URL was wrong at build time or empty.
   if (typeof window !== "undefined") {
     const runtime = window.location.origin;
-    if (!configured || (isLocalhostOrigin(configured) && !isLocalhostOrigin(runtime))) {
+    
+    // Always trust the browser's runtime URL if we are testing locally (e.g. port 3001)
+    if (isLocalhostOrigin(runtime)) {
       return runtime;
     }
+
+    // If we're on a remote domain (prod/preview) but configured is pointing to localhost,
+    // trust the runtime so we don't break prod/preview just because .env leaked in.
+    if (!configured || isLocalhostOrigin(configured)) {
+      return runtime;
+    }
+
+    // Otherwise, we're on a remote domain and have a remote configured origin.
+    // Return configured (e.g. prod URL) even if runtime is a preview URL, because
+    // Supabase usually only allowlists the prod Site URL.
     return configured;
   }
 
