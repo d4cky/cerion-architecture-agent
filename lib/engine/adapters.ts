@@ -318,13 +318,17 @@ async function run(
     return { modelId: runtimeModelId, imageUrl, latencyMs: Date.now() - startedAt, costUsd };
   } catch (e: unknown) {
     if (e instanceof Error) {
+      const body = (e as { body?: { detail?: unknown; error?: unknown } }).body;
       // Extract fal ValidationError body.detail (string or Pydantic array of field errors)
-      const detail = (e as { body?: { detail?: unknown } }).body?.detail;
+      const detail = body?.detail;
       if (typeof detail === "string" && detail.length > 0) throw new Error(`${modelId}: ${detail}`);
       if (Array.isArray(detail) && detail.length > 0) {
         const msgs = (detail as { msg?: string }[]).map((d) => d.msg ?? "").filter(Boolean);
         if (msgs.length > 0) throw new Error(`${modelId}: ${msgs.join("; ")}`);
       }
+      // Surface our own proxy's error code (e.g. spend_cap_exceeded_per_user, resolution_exceeded,
+      // rate_limited) so the UI can classify it precisely instead of showing "all models failed".
+      if (typeof body?.error === "string" && body.error.length > 0) throw new Error(`${modelId}: ${body.error}`);
       throw e;
     }
     throw new Error(`${modelId}: request failed`);
@@ -405,4 +409,23 @@ export function estimateLoopCost(opts: {
     (sum, a) => sum + a.estimateCostUsd(resolution) * count,
     0,
   );
+}
+
+/**
+ * Estimate the USD cost of a fal model call from its queue target URL/path. Used by the fal proxy
+ * to record spend at the trusted server chokepoint, independent of what the client later reports.
+ * Reuses the adapter cost constants (single source of truth) and is conservative: an unrecognised
+ * model path falls back to the priciest adapter so the cap can never be undercharged. Resolution
+ * is not encoded in the submit path, so this uses each adapter's flat (resolution-agnostic) rate.
+ */
+export function estimateCostForFalTarget(target: string): number {
+  const path = target.toLowerCase();
+  const exact = ALL_ADAPTERS.find((a) => path.includes(a.id.toLowerCase()));
+  if (exact) return exact.estimateCostUsd("draft");
+  // Fall back on the model family (submit ids like nano text differ from the edit adapter id).
+  if (path.includes("nano-banana-pro")) return nanoBananaPro.estimateCostUsd("draft");
+  if (path.includes("seedream")) return seedream45.estimateCostUsd("draft");
+  if (path.includes("ideogram")) return ideogramV2.estimateCostUsd("draft");
+  if (path.includes("flux-control-lora") || path.includes("flux-lora")) return fluxFill.estimateCostUsd("draft");
+  return nanoBananaPro.estimateCostUsd("draft"); // conservative default = most expensive model
 }

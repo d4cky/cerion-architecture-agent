@@ -27,16 +27,22 @@ function base() {
 }
 
 describe("buildAdminUsage", () => {
-  it("aggregates per-user spend today (fal + AI) sorted by spend desc", () => {
+  it("aggregates per-user spend today from the ledger, sorted by spend desc", () => {
     process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
     const u = buildAdminUsage({
       ...base(),
+      // Render/event rows drive COUNTS; the ledger is the money source of truth.
       renders: [
         { project_id: "pa", cost_usd: 0.15, created_at: "2026-06-23T01:00:00Z", status: "ready" },
         { project_id: "pb", cost_usd: 0.03, created_at: "2026-06-23T02:00:00Z", status: "approved" },
       ],
       events: [
         { user_id: "alice", type: "ai_call", payload: { estimated_cost_usd: 0.001 }, created_at: "2026-06-23T03:00:00Z" },
+      ],
+      ledger: [
+        { user_id: "alice", kind: "fal", cost_usd: 0.15, created_at: "2026-06-23T01:00:00Z" },
+        { user_id: "bob", kind: "fal", cost_usd: 0.03, created_at: "2026-06-23T02:00:00Z" },
+        { user_id: "alice", kind: "ai", cost_usd: 0.001, created_at: "2026-06-23T03:00:00Z" },
       ],
     });
 
@@ -47,12 +53,15 @@ describe("buildAdminUsage", () => {
     expect(u.today.perUser[0].userId).toBe("alice");
     expect(u.today.perUser[0].spend).toBeCloseTo(0.151, 5);
     expect(u.today.perUser[0].pctOfCap).toBeCloseTo(0.151 / 0.5, 4);
+    // Render count still comes from render_versions.
+    expect(u.today.perUser[0].renders).toBe(1);
   });
 
   it("counts spend rejections per user today", () => {
     const u = buildAdminUsage({
       ...base(),
       renders: [],
+      ledger: [],
       events: [
         { user_id: "alice", type: "spend_rejected", payload: { reason: "spend_cap_exceeded_per_user" }, created_at: "2026-06-23T04:00:00Z" },
         { user_id: "alice", type: "spend_rejected", payload: {}, created_at: "2026-06-23T05:00:00Z" },
@@ -61,7 +70,7 @@ describe("buildAdminUsage", () => {
     expect(u.today.rejectionsByUser[0]).toMatchObject({ userId: "alice", count: 2 });
   });
 
-  it("rolls up daily totals and the funnel over the window", () => {
+  it("rolls up daily totals (from ledger) and the funnel (from renders) over the window", () => {
     const u = buildAdminUsage({
       ...base(),
       renders: [
@@ -71,6 +80,11 @@ describe("buildAdminUsage", () => {
       events: [
         { user_id: "alice", type: "ai_call", payload: { estimated_cost_usd: 0.002 }, created_at: "2026-06-23T03:00:00Z" },
       ],
+      ledger: [
+        { user_id: "alice", kind: "fal", cost_usd: 0.15, created_at: "2026-06-22T01:00:00Z" },
+        { user_id: "bob", kind: "fal", cost_usd: 0.03, created_at: "2026-06-23T02:00:00Z" },
+        { user_id: "alice", kind: "ai", cost_usd: 0.002, created_at: "2026-06-23T03:00:00Z" },
+      ],
     });
     const byDate = Object.fromEntries(u.last30.daily.map((d) => [d.date, d]));
     expect(byDate["2026-06-22"].falCost).toBeCloseTo(0.15, 5);
@@ -79,13 +93,26 @@ describe("buildAdminUsage", () => {
     expect(u.last30.topSpenders[0].userId).toBe("alice");
   });
 
-  it("excludes orphan renders whose project has no known owner", () => {
+  it("counts a null-user ledger row in the global total but not against any user", () => {
     const u = buildAdminUsage({
       ...base(),
-      renders: [{ project_id: "ghost", cost_usd: 0.99, created_at: "2026-06-23T01:00:00Z" }],
+      renders: [],
       events: [],
+      ledger: [{ user_id: null, kind: "fal", cost_usd: 0.99, created_at: "2026-06-23T01:00:00Z" }],
     });
     expect(u.today.falCost).toBeCloseTo(0.99, 5); // counted in the global total
     expect(u.today.perUser).toHaveLength(0); // but not attributed to any user
+  });
+
+  it("shows ledger spend even when render_versions rows were deleted (tamper-resistant)", () => {
+    const u = buildAdminUsage({
+      ...base(),
+      renders: [], // user wiped their render rows
+      events: [],
+      ledger: [{ user_id: "alice", kind: "fal", cost_usd: 0.45, created_at: "2026-06-23T01:00:00Z" }],
+    });
+    expect(u.today.total).toBeCloseTo(0.45, 5);
+    expect(u.today.perUser[0]).toMatchObject({ userId: "alice", renders: 0 });
+    expect(u.today.perUser[0].spend).toBeCloseTo(0.45, 5);
   });
 });

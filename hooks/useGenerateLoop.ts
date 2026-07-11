@@ -23,6 +23,14 @@ export type LoopError =
 
 function classifyOrchestrationFailure(failures?: string[]): LoopError {
   const text = (failures ?? []).join(" ").toLowerCase();
+  // Proxy-enforced limits, surfaced from the fal adapter's error body. Check these first so a
+  // spend/resolution block reads as itself, not a generic "every model failed".
+  if (text.includes("spend_cap") || text.includes("daily_cap")) {
+    return "daily_cap";
+  }
+  if (text.includes("resolution_exceeded")) {
+    return "resolution_exceeded";
+  }
   if (text.includes("qc_unavailable") || text.includes("service disabled") || text.includes("aiplatform.googleapis.com")) {
     return "qc_unavailable";
   }

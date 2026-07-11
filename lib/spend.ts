@@ -16,15 +16,40 @@ export function todayStartIso(): string {
   return d.toISOString();
 }
 
-// Sum all spend recorded today (UTC) for the calling user: fal renders + AI (Gemini) calls.
-// Uses the RLS-scoped server client so no explicit userId filter is needed.
-export async function sumTodayCostUsd(supabase: SupabaseClient): Promise<number> {
+// ── Server-authoritative spend ledger ────────────────────────────────────────────────
+// The spend_ledger table is service-role-only (0027) and is the single source of truth for
+// the daily cap. It is written ONLY at trusted server chokepoints (the fal proxy on a
+// successful model submit, and logAiCall for Gemini calls), so a client can neither inflate
+// nor reset it. render_versions.cost_usd / events remain for display + operator dashboards.
+
+/**
+ * Record one unit of spend to the ledger. MUST be called with a service-role client — the table
+ * is not writable by the browser roles. No-ops on non-positive/NaN cost. Never throws for a
+ * missing user, but callers should still pass userId so per-user caps see the spend.
+ */
+export async function recordLedgerSpend(
+  service: SupabaseClient,
+  e: { userId?: string | null; kind: "fal" | "ai"; costUsd: number; model?: string | null; target?: string | null },
+): Promise<void> {
+  if (!Number.isFinite(e.costUsd) || e.costUsd <= 0) return;
+  await service.from("spend_ledger").insert({
+    user_id: e.userId ?? null,
+    kind: e.kind,
+    cost_usd: e.costUsd,
+    model: e.model ?? null,
+    request_target: e.target ?? null,
+  });
+}
+
+/**
+ * Sum today's (UTC) spend from the ledger. Pass `userId` for a per-user total (the tier cap);
+ * omit it for the global all-users total (the backstop). Requires a service-role client because
+ * the ledger has no RLS policy for the browser roles.
+ */
+export async function sumLedgerTodayUsd(service: SupabaseClient, userId?: string): Promise<number> {
   const since = todayStartIso();
-
-  const [renders, aiCalls] = await Promise.all([
-    supabase.from("render_versions").select("cost_usd").gte("created_at", since),
-    supabase.from("events").select("payload").eq("type", "ai_call").gte("created_at", since),
-  ]);
-
-  return aggregateCost(renders.data ?? []) + aggregateAiCost(aiCalls.data ?? []);
+  let query = service.from("spend_ledger").select("cost_usd").gte("created_at", since);
+  if (userId) query = query.eq("user_id", userId);
+  const { data } = await query;
+  return aggregateCost(data ?? []);
 }
