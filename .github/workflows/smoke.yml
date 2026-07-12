@@ -1,0 +1,33 @@
+name: smoke
+
+# Vercel posts a deployment_status when a deploy finishes. We hit the running app's /api/health to
+# confirm it actually WORKS — a successful `next build` only proves it compiled, not that the
+# functions run (e.g. sharp loading, R2 configured). Production-only: preview URLs are often
+# protected and would 401 a public curl.
+on:
+  deployment_status:
+
+jobs:
+  smoke:
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      github.event.deployment_status.environment == 'Production'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Health-check the live deployment
+        env:
+          URL: ${{ github.event.deployment_status.environment_url }}
+        run: |
+          set -euo pipefail
+          echo "Smoke-testing $URL/api/health"
+          code=$(curl -sS -o health.json -w '%{http_code}' \
+            --max-time 30 --retry 4 --retry-delay 5 --retry-all-errors \
+            "$URL/api/health" || echo 000)
+          echo "HTTP $code"
+          cat health.json 2>/dev/null || true
+          echo
+          if [ "$code" != "200" ]; then
+            echo "::error::/api/health returned HTTP $code — deployment is up but not healthy"
+            exit 1
+          fi
+          node -e "const h=require('./health.json'); if(!h.ok){console.error('::error::unhealthy checks: '+JSON.stringify(h.checks));process.exit(1)} console.log('healthy on sha', h.sha, JSON.stringify(h.checks))"
