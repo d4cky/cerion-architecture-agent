@@ -8,11 +8,17 @@
  *   npx tsx scripts/backfill-thumbnails.ts            # generate missing thumbnails
  *   npx tsx scripts/backfill-thumbnails.ts --dry-run  # report what's missing, write nothing
  *
+ * Runs a bounded worker pool (BACKFILL_CONCURRENCY, default 12) because the work is almost all
+ * network wait (download full image → encode → upload thumb); the pool caps in-flight sockets and
+ * memory, and sharp is pinned to one thread per encode so N parallel encodes don't oversubscribe
+ * the CPU.
+ *
  * Required env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (list renders),
  *               NEXT_PUBLIC_R2_PUBLIC_BASE_URL (public read of the full image),
  *               R2_ACCOUNT_ID (or R2_ENDPOINT), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET.
  * Idempotent: only renders whose thumbnail is actually absent are processed; safe to re-run.
  */
+import sharp from "sharp";
 import { createServiceClient } from "@/lib/supabase/service";
 import { r2List, r2Put } from "@/lib/storage/r2";
 import { makeThumb } from "@/lib/thumbnail";
@@ -20,6 +26,7 @@ import { thumbKeyFor, publicUrl, fetchWithRetry, RENDER_CACHE_SECONDS } from "@/
 
 const DRY = process.argv.includes("--dry-run");
 const PAGE = 1000;
+const CONCURRENCY = Math.max(1, Number(process.env.BACKFILL_CONCURRENCY ?? 12));
 
 type SB = ReturnType<typeof createServiceClient>;
 
@@ -52,26 +59,50 @@ async function main() {
     `[backfill-thumbs] ${renderKeys.length} renders, ${missing.length} missing a thumbnail${DRY ? " — DRY RUN" : ""}`,
   );
 
+  if (DRY || missing.length === 0) {
+    console.log("[backfill-thumbs] nothing written.");
+    return;
+  }
+
+  // Our worker pool provides the parallelism; keep each sharp encode single-threaded so N parallel
+  // encodes don't spawn N×cores libvips threads and thrash the CPU.
+  sharp.concurrency(1);
+
+  const started = Date.now();
+  let cursor = 0;
   let done = 0;
   let failed = 0;
-  for (const key of missing) {
-    try {
-      if (!DRY) {
-        // Reads are public via the CDN — no R2 GET credentials needed to fetch the full image.
-        const res = await fetchWithRetry(publicUrl(key));
-        const buf = Buffer.from(await res.arrayBuffer());
-        const thumb = await makeThumb(buf);
-        await r2Put(thumbKeyFor(key), thumb, "image/jpeg", RENDER_CACHE_SECONDS);
+
+  async function regenerate(key: string): Promise<void> {
+    // Reads are public via the CDN — no R2 GET credentials needed to fetch the full image.
+    const res = await fetchWithRetry(publicUrl(key));
+    const buf = Buffer.from(await res.arrayBuffer());
+    const thumb = await makeThumb(buf);
+    await r2Put(thumbKeyFor(key), thumb, "image/jpeg", RENDER_CACHE_SECONDS);
+  }
+
+  // Bounded worker pool: each worker pulls the next index off a shared cursor until the list is
+  // drained, so at most CONCURRENCY downloads/encodes/uploads are ever in flight.
+  async function worker(): Promise<void> {
+    for (let i = cursor++; i < missing.length; i = cursor++) {
+      try {
+        await regenerate(missing[i]);
+        done++;
+      } catch (e) {
+        failed++;
+        console.error(`[backfill-thumbs] FAILED ${missing[i]}: ${e instanceof Error ? e.message : e}`);
       }
-      done++;
-      if (done % 25 === 0) console.log(`[backfill-thumbs] ${done}/${missing.length}…`);
-    } catch (e) {
-      failed++;
-      console.error(`[backfill-thumbs] FAILED ${key}: ${e instanceof Error ? e.message : e}`);
+      const processed = done + failed;
+      if (processed % 50 === 0) console.log(`[backfill-thumbs] ${processed}/${missing.length}…`);
     }
   }
 
-  console.log(`[backfill-thumbs] done. generated=${done} failed=${failed}`);
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, missing.length) }, worker));
+
+  const secs = ((Date.now() - started) / 1000).toFixed(1);
+  console.log(
+    `[backfill-thumbs] done in ${secs}s (concurrency ${CONCURRENCY}). generated=${done} failed=${failed}`,
+  );
   if (failed > 0) process.exitCode = 1;
 }
 
