@@ -2,8 +2,9 @@
 // Two ceilings apply on every generation:
 //   1. per-user  — the user's tier cap, optionally lowered by their own daily_spend_cap_usd.
 //   2. global    — DAILY_SPEND_CAP_GLOBAL_USD across ALL users (the sleep-soundly backstop).
+// The spend figures fed in here come from the server-authoritative ledger (lib/spend.ts →
+// sumLedgerTodayUsd), never from the browser-writable render_versions/events tables.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { aggregateCost, aggregateAiCost, todayStartIso } from "@/lib/spend";
 import { asTier, effectiveUserCap, globalCapUsd, type UserTier } from "@/lib/usage/limits";
 
 export type SpendReason = "spend_cap_exceeded_per_user" | "spend_cap_exceeded_global";
@@ -29,16 +30,6 @@ export function evaluateSpend(input: {
     return { ok: false, reason: "spend_cap_exceeded_per_user", spent: input.userSpent, cap: userCap };
   }
   return { ok: true, userSpent: input.userSpent, userCap, globalSpent: input.globalSpent, globalCap };
-}
-
-/** Sum today's (UTC) spend across ALL users — fal renders + AI calls. Service client (no RLS). */
-export async function sumGlobalTodayCostUsd(service: SupabaseClient): Promise<number> {
-  const since = todayStartIso();
-  const [renders, ai] = await Promise.all([
-    service.from("render_versions").select("cost_usd").gte("created_at", since),
-    service.from("events").select("payload").eq("type", "ai_call").gte("created_at", since),
-  ]);
-  return aggregateCost(renders.data ?? []) + aggregateAiCost(ai.data ?? []);
 }
 
 /** Read a user's tier + self-set cap + approval from their profile (RLS or service client). */

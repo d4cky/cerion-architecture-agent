@@ -35,8 +35,10 @@ export async function persistRenderWithThumb(key: string, url: string): Promise<
   try {
     const thumb = await makeThumb(buf);
     await r2Put(thumbKeyFor(key), thumb, "image/jpeg", RENDER_CACHE_SECONDS);
-  } catch {
-    /* keep the full render; grids fall back to it */
+  } catch (e) {
+    // Best-effort: keep the already-paid-for full render (grids fall back to it). But log —
+    // a silent swallow here is exactly what hid `sharp` failing to load on deployment.
+    console.error("[thumbnail] generation failed, keeping full render:", key, e instanceof Error ? e.message : e);
   }
   return key;
 }

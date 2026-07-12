@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { isFalProxyTargetAllowed } from "@/lib/fal/proxyAllowlist";
+import { isFalProxyTargetAllowed, isFalModelTarget } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
-import { sumTodayCostUsd } from "@/lib/spend";
-import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
+import { recordLedgerSpend, sumLedgerTodayUsd } from "@/lib/spend";
+import { estimateCostForFalTarget } from "@/lib/engine/adapters";
+import { evaluateSpend, readUserCapInputs } from "@/lib/usage/enforce";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
@@ -61,8 +62,8 @@ async function handler(req: NextRequest) {
   //    are logged to events with the user_id so the operator can see who hit the wall.
   if (req.method === "POST") {
     const [userSpent, globalSpent, capInputs] = await Promise.all([
-      sumTodayCostUsd(supabase),
-      sumGlobalTodayCostUsd(service),
+      sumLedgerTodayUsd(service, user.id),
+      sumLedgerTodayUsd(service),
       readUserCapInputs(supabase, user.id),
     ]);
     // Invite-only: unapproved users can't spend even if they call the API directly.
@@ -117,6 +118,20 @@ async function handler(req: NextRequest) {
   });
 
   const text = await falRes.text();
+
+  // A. Authoritative spend recording. The proxy is the ONLY server chokepoint that sees every
+  //    fal call, so it — not the client's voluntary /api/versions call — is where spend is booked.
+  //    Record on a successful MODEL submit (POST to a model path, not a token/storage REST call,
+  //    not a GET status poll). This is what the daily cap reads, so a client that skips
+  //    /api/versions or tampers with render_versions can no longer generate for free.
+  if (falRes.ok && req.method === "POST" && isFalModelTarget(target)) {
+    await recordLedgerSpend(service, {
+      userId: user.id,
+      kind: "fal",
+      costUsd: estimateCostForFalTarget(target!),
+      target,
+    }).catch((e) => console.error("[fal-proxy] ledger write failed:", e instanceof Error ? e.message : e));
+  }
 
   // C. Guaranteed failure audit. Browser-side generation never calls /api/versions on
   //    failure, so a failed fal call would otherwise leave no row AND no event. The proxy

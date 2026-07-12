@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { estimateAiCostUsd } from "@/lib/pricing/aiCosts";
+import { createServiceClient } from "@/lib/supabase/service";
+import { recordLedgerSpend } from "@/lib/spend";
 
 export async function logEvent(
   sb: SupabaseClient,
@@ -15,9 +17,10 @@ export async function logEvent(
 }
 
 /**
- * Record an LLM (Gemini) call to the events audit with its estimated cost. Fire-and-forget safe:
- * swallows its own errors so cost tracking can never break the feature it instruments.
- * The estimated_cost_usd folds into the daily spend total (lib/spend.ts → sumTodayCostUsd).
+ * Record an LLM (Gemini) call to the events audit AND to the authoritative spend ledger with its
+ * estimated cost. Fire-and-forget safe: swallows its own errors so cost tracking can never break
+ * the feature it instruments. The ledger entry (service-role, tamper-proof) is what the daily cap
+ * reads (lib/spend.ts → sumLedgerTodayUsd); the event row stays for the operator dashboards.
  */
 export async function logAiCall(
   sb: SupabaseClient,
@@ -46,6 +49,17 @@ export async function logAiCall(
     });
   } catch (err) {
     console.error("[events] logAiCall failed:", err instanceof Error ? err.message : err);
+  }
+  // Book the spend to the ledger (service client — the ledger has no browser RLS policy).
+  try {
+    await recordLedgerSpend(createServiceClient(), {
+      userId: e.userId,
+      kind: "ai",
+      costUsd: estimated,
+      model: e.model,
+    });
+  } catch (err) {
+    console.error("[events] logAiCall ledger write failed:", err instanceof Error ? err.message : err);
   }
   return estimated;
 }

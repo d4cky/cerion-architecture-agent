@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { sumTodayCostUsd } from "@/lib/spend";
+import { createServiceClient } from "@/lib/supabase/service";
+import { sumLedgerTodayUsd } from "@/lib/spend";
 import { readUserCapInputs } from "@/lib/usage/enforce";
 import { effectiveUserCap } from "@/lib/usage/limits";
 
@@ -20,7 +21,9 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  const todaySpend = await sumTodayCostUsd(supabase);
+  // Read from the same authoritative ledger the fal proxy enforces against, so the badge the
+  // user sees matches exactly when generation will be blocked.
+  const todaySpend = await sumLedgerTodayUsd(createServiceClient(), user.id);
   const { tier, profileCap } = await readUserCapInputs(supabase, user.id);
   const effective = effectiveUserCap(tier, profileCap);
   const cap = Number.isFinite(effective) ? effective : null;

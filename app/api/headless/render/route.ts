@@ -6,29 +6,14 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { fal } from "@/lib/falClient";
 import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
-import { aggregateCost, aggregateAiCost, todayStartIso } from "@/lib/spend";
-import { evaluateSpend, readUserCapInputs, sumGlobalTodayCostUsd } from "@/lib/usage/enforce";
+import { recordLedgerSpend, sumLedgerTodayUsd } from "@/lib/spend";
+import { evaluateSpend, readUserCapInputs } from "@/lib/usage/enforce";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import type { AspectRatio } from "@/lib/engine/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120; // a draft render + QC can run tens of seconds server-side
-
-/** Sum today's (UTC) spend for a user — fal renders (by project) + AI calls (by user_id).
- *  Service client = no RLS, so we filter explicitly. Mirrors the RLS-scoped sumTodayCostUsd. */
-async function spentTodayUsd(sb: ReturnType<typeof createServiceClient>, userId: string): Promise<number> {
-  const since = todayStartIso();
-  const { data: projs } = await sb.from("projects").select("id").eq("user_id", userId);
-  const ids = (projs ?? []).map((p) => p.id);
-  const [renders, ai] = await Promise.all([
-    ids.length
-      ? sb.from("render_versions").select("cost_usd").in("project_id", ids).gte("created_at", since)
-      : Promise.resolve({ data: [] as { cost_usd?: number | null }[] }),
-    sb.from("events").select("payload").eq("type", "ai_call").eq("user_id", userId).gte("created_at", since),
-  ]);
-  return aggregateCost(renders.data ?? []) + aggregateAiCost(ai.data ?? []);
-}
 
 /**
  * Headless render for native CAD plugins. Authenticated by an API token (not a session). Reuses
@@ -62,8 +47,8 @@ export async function POST(req: NextRequest) {
 
   // 5) Daily spend cap — tier per-user cap + global backstop (same rule the proxy enforces).
   const [userSpent, globalSpent, capInputs] = await Promise.all([
-    spentTodayUsd(sb, userId),
-    sumGlobalTodayCostUsd(sb),
+    sumLedgerTodayUsd(sb, userId),
+    sumLedgerTodayUsd(sb),
     readUserCapInputs(sb, userId),
   ]);
   const decision = evaluateSpend({
@@ -145,6 +130,17 @@ export async function POST(req: NextRequest) {
     .select("id")
     .single();
   if (error) return NextResponse.json({ error: "save_failed" }, { status: 500 });
+
+  // Authoritative spend: the headless engine renders via the fal client directly (not the /api/fal
+  // proxy), so record its total (fal + QC) to the ledger here so the cap sees it. Same ledger the
+  // web path writes from the proxy — one source of truth for the daily cap.
+  await recordLedgerSpend(sb, {
+    userId,
+    kind: "fal",
+    costUsd: out.totalCostUsd,
+    model: out.winner.modelId,
+    target: "headless",
+  }).catch((e) => console.error("[headless] ledger write failed:", e instanceof Error ? e.message : e));
 
   await logEvent(sb, {
     userId,

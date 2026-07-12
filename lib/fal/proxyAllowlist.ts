@@ -28,3 +28,16 @@ export function isFalProxyTargetAllowed(raw: string | null): raw is string {
     return false;
   }
 }
+
+/**
+ * True only for a billable MODEL target (a generation submit) — not the fal REST paths
+ * (`/tokens/`, `/storage/upload/`) which are free plumbing. The proxy uses this to decide
+ * whether a successful POST should accrue spend in the ledger. Status polls are GET and are
+ * excluded by the caller, so a `true` here on a POST means "a real generation was submitted".
+ */
+export function isFalModelTarget(raw: string | null): boolean {
+  if (!isFalProxyTargetAllowed(raw)) return false;
+  const u = new URL(raw);
+  if (ALLOWED_REST_PATHS.some((p) => u.pathname.startsWith(p))) return false;
+  return ALLOWED_MODEL_PREFIXES.some((p) => u.pathname.includes(p));
+}

@@ -8,6 +8,7 @@ import type { QcDimensions } from "@/lib/engine/types";
 import { inputKindSchema, MAX_PROMPT_LEN, detectInjection, sanitizePromptText } from "@/lib/validation";
 import { logEvent, logAiCall } from "@/lib/events";
 import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
+import { cleanEnvValue } from "@/lib/gemini/auth";
 import { consumeRateLimit } from "@/lib/ratelimit";
 
 const QC_MODEL = "gemini-3.1-flash-lite";
@@ -51,11 +52,6 @@ const TEXT_PROMPT =
   "format: frame fills cleanly, good composition?\n" +
   'Respond ONLY with this JSON — no markdown, no other text:\n' +
   '{"adherence":0.90,"consistency":1.00,"realism":0.80,"artifact_free":0.95,"format":1.00,"reasons":["short reason 1"]}';
-
-function cleanEnvValue(value?: string) {
-  if (!value) return undefined;
-  return value.replace(/\s+#.*$/, "").replace(/\\+$/, "").trim();
-}
 
 function isServiceDisabledError(error: unknown) {
   const text = error instanceof Error ? error.message : String(error);
