@@ -7,59 +7,25 @@ import { uploadMaskToFal } from "@/lib/editor/uploadMask";
 import { defaultRecipe } from "@/lib/editor/recipe";
 import { findCachedVersion } from "@/lib/cache";
 import { normalizeQcScore } from "@/lib/ui/formatNumber";
+import {
+  classifyOrchestrationFailure,
+  classifySaveFailure,
+  classifyThrownError,
+  resetCandidatesForRun,
+  upsertProgressCandidate,
+  upsertReadyCandidate,
+  applyGradeToCandidates,
+  appendCachedCandidate,
+  type LiveCandidate,
+  type LoopError,
+  type LoopStatus,
+} from "@/lib/studio/generateLoopLogic";
 import type { RenderVersion } from "@/lib/db/types";
-import type { AspectRatio, InputType, Mode, ModelQueueStatus, Resolution, SeedreamImageSize } from "@/lib/engine/types";
+import type { AspectRatio, InputType, Mode, Resolution, SeedreamImageSize } from "@/lib/engine/types";
 
-export type LoopStatus = "idle" | "generating" | "done" | "error";
-export type LoopError =
-  | "resolution_exceeded"
-  | "daily_cap"
-  | "save_failed"
-  | "all_models_failed"
-  | "qc_unavailable"
-  | "fal_balance"
-  | "model_timeout"
-  | "unknown";
-
-function classifyOrchestrationFailure(failures?: string[]): LoopError {
-  const text = (failures ?? []).join(" ").toLowerCase();
-  // Proxy-enforced limits, surfaced from the fal adapter's error body. Check these first so a
-  // spend/resolution block reads as itself, not a generic "every model failed".
-  if (text.includes("spend_cap") || text.includes("daily_cap")) {
-    return "daily_cap";
-  }
-  if (text.includes("resolution_exceeded")) {
-    return "resolution_exceeded";
-  }
-  if (text.includes("qc_unavailable") || text.includes("service disabled") || text.includes("aiplatform.googleapis.com")) {
-    return "qc_unavailable";
-  }
-  if (text.includes("exhausted balance") || text.includes("user is locked") || text.includes("top up")) {
-    return "fal_balance";
-  }
-  if (text.includes("timed out")) {
-    return "model_timeout";
-  }
-  return "all_models_failed";
-}
-
-export interface LiveCandidate {
-  id: string;
-  runId: string;
-  generatorId?: string;
-  modelId: string;
-  imageUrl: string;
-  prompt?: string;
-  score?: number;
-  /** Fal queue status while waiting for the image. Cleared once imageUrl is set. */
-  queueStatus?: ModelQueueStatus;
-  /** Position in fal queue when status is IN_QUEUE. */
-  queuePosition?: number;
-  /** UI timing only: elapsed ms from pressing Generate until image landed. */
-  returnedAtMs?: number;
-  /** UI timing only: elapsed ms from pressing Generate until QC landed. */
-  gradedAtMs?: number;
-}
+// The loop's pure state machine (classifiers + candidate reducers) lives — tested — in
+// lib/studio/generateLoopLogic.ts; this hook is the React shell around it.
+export type { LiveCandidate, LoopError, LoopStatus };
 
 export function useGenerateLoop(projectId: string, inputKind: InputType) {
   const queryClient = useQueryClient();
@@ -108,13 +74,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
       source?: "revise" | "board" | "compare" | "final";
     }) => {
       setStatus("generating");
-      if (opts.generatorId) {
-        setCandidates((prev) =>
-          opts.appendResults ? prev : prev.filter((c) => c.generatorId !== opts.generatorId),
-        );
-      } else if (!opts.appendResults) {
-        setCandidates([]);
-      }
+      setCandidates((prev) => resetCandidatesForRun(prev, opts));
       setError(null);
 
       // Cache check: reuse an existing ready version with same parent + instruction.
@@ -136,25 +96,19 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         // Surface the cached render as a candidate so the studio card shows a result
         // on a cache hit instead of looking empty (the viewer alone would update).
         if (opts.generatorId && cached.signedUrl) {
-          const cachedUrl = cached.signedUrl;
           const cachedId = `cache-${cached.id}`;
           setCandidates((prev) =>
-            prev.some((c) => c.id === cachedId)
-              ? prev
-              : [
-                  ...prev,
-                  {
-                    id: cachedId,
-                    runId: cachedId,
-                    generatorId: opts.generatorId,
-                    modelId: cached.model_used ?? "cached",
-                    imageUrl: cachedUrl,
-                    prompt: opts.instruction,
-                    score: normalizeQcScore(cached.qc_score) ?? undefined,
-                    returnedAtMs: 0,
-                    gradedAtMs: 0,
-                  },
-                ],
+            appendCachedCandidate(prev, {
+              id: cachedId,
+              runId: cachedId,
+              generatorId: opts.generatorId,
+              modelId: cached.model_used ?? "cached",
+              imageUrl: cached.signedUrl!,
+              prompt: opts.instruction,
+              score: normalizeQcScore(cached.qc_score) ?? undefined,
+              returnedAtMs: 0,
+              gradedAtMs: 0,
+            }),
           );
         }
         setStatus("done");
@@ -227,53 +181,36 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             referenceImageUrls: opts.referenceImageUrls,
           },
           {
-            onModelProgress: (modelId, status, queuePosition) => {
-              const id = `${runId}-${modelId}`;
-              setCandidates((prev) => {
-                const placeholder: LiveCandidate = {
-                  id,
+            onModelProgress: (modelId, status, queuePosition) =>
+              setCandidates((prev) =>
+                upsertProgressCandidate(prev, {
                   runId,
                   generatorId: opts.generatorId,
                   modelId,
-                  imageUrl: "",
                   prompt: opts.instruction,
                   queueStatus: status,
                   queuePosition,
-                };
-                return prev.some((c) => c.id === id)
-                  ? prev.map((c) => (c.id === id ? { ...c, queueStatus: status, queuePosition } : c))
-                  : [...prev, placeholder];
-              });
-            },
+                }),
+              ),
             onCandidate: (r) =>
-              setCandidates((prev) => {
-                const id = `${runId}-${r.modelId}`;
-                const next: LiveCandidate = {
-                  id,
+              setCandidates((prev) =>
+                upsertReadyCandidate(prev, {
                   runId,
                   generatorId: opts.generatorId,
                   modelId: r.modelId,
-                  imageUrl: r.imageUrl,
                   prompt: opts.instruction,
-                  queueStatus: undefined,
-                  queuePosition: undefined,
+                  imageUrl: r.imageUrl,
                   returnedAtMs: Date.now() - startedAt,
-                };
-                return prev.some((c) => c.id === id)
-                  ? prev.map((c) => (c.id === id ? { ...c, ...next } : c))
-                  : [...prev, next];
-              }),
+                }),
+              ),
             onGraded: (g) =>
               setCandidates((prev) =>
-                prev.map((c) =>
-                  c.runId === runId && c.modelId === g.modelId
-                    ? {
-                        ...c,
-                        score: normalizeQcScore(g.qc.score) ?? undefined,
-                        gradedAtMs: Date.now() - startedAt,
-                      }
-                    : c,
-                ),
+                applyGradeToCandidates(prev, {
+                  runId,
+                  modelId: g.modelId,
+                  score: normalizeQcScore(g.qc.score) ?? undefined,
+                  gradedAtMs: Date.now() - startedAt,
+                }),
               ),
           },
         );
@@ -338,9 +275,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           if (!winnerOutcome.ok) {
             setStatus("error");
             const { status, body } = winnerOutcome as SaveErr;
-            if (body.error === "daily_spend_cap_exceeded" || status === 402) setError("daily_cap");
-            else if (body.error === "resolution_exceeded" || status === 403) setError("resolution_exceeded");
-            else setError("save_failed");
+            setError(classifySaveFailure(status, body));
             return null;
           }
 
@@ -395,18 +330,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
 
         if (!res.ok) {
           const body = await res.json().catch(() => ({})) as { error?: string };
-          if (body.error === "daily_spend_cap_exceeded" || res.status === 402) {
-            setStatus("error");
-            setError("daily_cap");
-            return null;
-          }
-          if (body.error === "resolution_exceeded" || res.status === 403) {
-            setStatus("error");
-            setError("resolution_exceeded");
-            return null;
-          }
           setStatus("error");
-          setError("save_failed");
+          setError(classifySaveFailure(res.status, body));
           return null;
         }
 
@@ -420,19 +345,8 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         setStatus("done");
         return { version, passedThreshold: out.passedThreshold as boolean };
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "";
-        if (msg.includes("resolution_exceeded")) {
-          setStatus("error");
-          setError("resolution_exceeded");
-          return null;
-        }
-        if (msg.includes("timed out")) {
-          setStatus("error");
-          setError("model_timeout");
-          return null;
-        }
         setStatus("error");
-        setError("unknown");
+        setError(classifyThrownError(e instanceof Error ? e.message : ""));
         return null;
       }
     },
