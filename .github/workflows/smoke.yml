@@ -2,8 +2,12 @@ name: smoke
 
 # Vercel posts a deployment_status when a deploy finishes. We hit the running app's /api/health to
 # confirm it actually WORKS — a successful `next build` only proves it compiled, not that the
-# functions run (e.g. sharp loading, R2 configured). Production-only: preview URLs are often
-# protected and would 401 a public curl.
+# functions run (sharp loading, R2 configured, DB reachable).
+#
+# We target the PUBLIC PRODUCTION ALIAS, not deployment_status.environment_url: that per-deployment
+# URL is behind Vercel Deployment Protection and 302-redirects an anonymous CI runner to SSO. The
+# alias is what real users hit and is un-gated. We poll until the alias reports the just-deployed
+# SHA (absorbing the few seconds of alias propagation) and is healthy.
 on:
   deployment_status:
 
@@ -13,21 +17,24 @@ jobs:
       github.event.deployment_status.state == 'success' &&
       github.event.deployment_status.environment == 'Production'
     runs-on: ubuntu-latest
+    env:
+      URL: https://architect-loop.vercel.app
+      DEPLOYED_SHA: ${{ github.event.deployment.sha }}
     steps:
       - name: Health-check the live deployment
-        env:
-          URL: ${{ github.event.deployment_status.environment_url }}
         run: |
           set -euo pipefail
-          echo "Smoke-testing $URL/api/health"
-          code=$(curl -sS -o health.json -w '%{http_code}' \
-            --max-time 30 --retry 4 --retry-delay 5 --retry-all-errors \
-            "$URL/api/health" || echo 000)
-          echo "HTTP $code"
+          echo "Smoke-testing $URL/api/health (expecting sha ${DEPLOYED_SHA:0:12})"
+          for attempt in $(seq 1 6); do
+            code=$(curl -sS -o health.json -w '%{http_code}' --max-time 20 "$URL/api/health" || echo 000)
+            live_sha=$(node -e "try{process.stdout.write(require('./health.json').sha||'')}catch{process.stdout.write('')}" 2>/dev/null || true)
+            echo "attempt $attempt: HTTP $code, live sha ${live_sha:0:12}"
+            if [ "$code" = "200" ] && [ "$live_sha" = "$DEPLOYED_SHA" ]; then
+              node -e "const h=require('./health.json'); if(!h.ok){console.error('::error::unhealthy checks: '+JSON.stringify(h.checks));process.exit(1)} console.log('healthy on sha', h.sha, JSON.stringify(h.checks))"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::alias did not report a healthy $DEPLOYED_SHA after retries (last HTTP $code)"
           cat health.json 2>/dev/null || true
-          echo
-          if [ "$code" != "200" ]; then
-            echo "::error::/api/health returned HTTP $code — deployment is up but not healthy"
-            exit 1
-          fi
-          node -e "const h=require('./health.json'); if(!h.ok){console.error('::error::unhealthy checks: '+JSON.stringify(h.checks));process.exit(1)} console.log('healthy on sha', h.sha, JSON.stringify(h.checks))"
+          exit 1
