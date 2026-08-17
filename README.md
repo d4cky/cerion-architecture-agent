@@ -118,7 +118,7 @@ multi-minute upscale.
 
 ### Plus
 Folder batch render, usage insights & spend limits, daily-cap + in-memory rate limiting, thumbnail
-egress optimization (grids serve thumbs; full-res only for the active viewport), and 22 migrations
+egress optimization (grids serve thumbs; full-res only for the active viewport), and 27 migrations
 (see [SPEC.md §8](SPEC.md#8-data-model--22-migrations)).
 
 ---

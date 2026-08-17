@@ -6,8 +6,8 @@ import { orchestrate } from "@/lib/engine/orchestrator";
 import { fal } from "@/lib/falClient";
 import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
-import { recordLedgerSpend, sumLedgerTodayUsd } from "@/lib/spend";
-import { evaluateSpend, readUserCapInputs } from "@/lib/usage/enforce";
+import { recordLedgerSpend } from "@/lib/spend";
+import { checkSpendCap } from "@/lib/usage/spendCheck";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import type { AspectRatio } from "@/lib/engine/types";
@@ -45,18 +45,8 @@ export async function POST(req: NextRequest) {
   if (!project || project.user_id !== userId || project.deleted_at)
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  // 5) Daily spend cap — tier per-user cap + global backstop (same rule the proxy enforces).
-  const [userSpent, globalSpent, capInputs] = await Promise.all([
-    sumLedgerTodayUsd(sb, userId),
-    sumLedgerTodayUsd(sb),
-    readUserCapInputs(sb, userId),
-  ]);
-  const decision = evaluateSpend({
-    tier: capInputs.tier,
-    profileCap: capInputs.profileCap,
-    userSpent,
-    globalSpent,
-  });
+  // 5) Daily spend cap — tier per-user cap + global backstop (same shared gate the proxy uses).
+  const { decision } = await checkSpendCap(sb, sb, userId);
   if (!decision.ok) {
     await logEvent(sb, {
       userId,

@@ -3,9 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isFalProxyTargetAllowed, isFalModelTarget } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
-import { recordLedgerSpend, sumLedgerTodayUsd } from "@/lib/spend";
+import { recordLedgerSpend } from "@/lib/spend";
 import { estimateCostForFalTarget } from "@/lib/engine/adapters";
-import { evaluateSpend, readUserCapInputs } from "@/lib/usage/enforce";
+import { checkSpendCap } from "@/lib/usage/spendCheck";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
@@ -61,21 +61,11 @@ async function handler(req: NextRequest) {
   //    tier cap (lowered by any self-set cap) and the global all-users backstop. Rejections
   //    are logged to events with the user_id so the operator can see who hit the wall.
   if (req.method === "POST") {
-    const [userSpent, globalSpent, capInputs] = await Promise.all([
-      sumLedgerTodayUsd(service, user.id),
-      sumLedgerTodayUsd(service),
-      readUserCapInputs(supabase, user.id),
-    ]);
+    const { decision, capInputs } = await checkSpendCap(service, supabase, user.id);
     // Invite-only: unapproved users can't spend even if they call the API directly.
     if (!canUseApp({ email: user.email, tier: capInputs.tier, approved: capInputs.approved })) {
       return NextResponse.json({ error: "not_approved" }, { status: 403 });
     }
-    const decision = evaluateSpend({
-      tier: capInputs.tier,
-      profileCap: capInputs.profileCap,
-      userSpent,
-      globalSpent,
-    });
     if (!decision.ok) {
       await logEvent(service, {
         userId: user.id,

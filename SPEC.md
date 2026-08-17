@@ -121,7 +121,7 @@ lib/
 components/canvas/{RenderViewport,FeedbackComposer,VersionTimeline,CandidateGrid,GenerationStudioPanel}.tsx
 components/{editor,batch,account,projects,studio,usage}/
 hooks/useGenerateLoop.ts              # drives orchestrate() + optimistic UI
-supabase/migrations/0001…0022.sql     # 22 migrations (§8)
+supabase/migrations/0001…0027.sql     # 27 migrations (§8)
 scripts/engine-smoke.ts
 ```
 
@@ -255,7 +255,7 @@ unit-testable.
 
 ---
 
-## 8. Data model — 22 migrations
+## 8. Data model — 27 migrations
 
 Core types: `input_type` enum `('photoreal_edit','lineart_render','massing_render','text_to_image')`;
 `version_status ('generating','ready','approved','failed')`; `resolution ('draft','final')`.
@@ -286,6 +286,11 @@ table; ownership re-checked in mutating routes.**
 | 0020 | training_flywheel | `training_assets` corpus + `firm_loras` (the moat) |
 | 0021 | api_tokens | scoped, revocable, hashed API tokens for the CAD bridge |
 | 0022 | massing_render | add `massing_render` to the `input_type` enum |
+| 0023 | profile_tier | `user_tier` enum (`trial`/`paid`/`admin`) driving the daily spend-cap selector |
+| 0024 | waitlist | invite-only gate — `profiles.approved`, operator auto-promotion trigger |
+| 0025 | site_controls | operator-console tables: `site_settings` (maintenance/signups/banner), `feature_flags` |
+| 0026 | profiles_privilege_guard | BEFORE trigger blocks self-escalation of `tier`/`approved` via the anon/authenticated roles |
+| 0027 | spend_ledger | service-role-only `spend_ledger` table — the cap's sole source of truth, closing the client-writable-table bypass |
 
 ### Version state machine
 
