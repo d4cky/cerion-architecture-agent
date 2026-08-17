@@ -7,6 +7,7 @@ import {
   History as HistoryIcon,
 } from "lucide-react";
 import { uploadImageToStorage } from "@/lib/storage/uploadClient";
+import { retryUrl, retryDelayMs } from "@/lib/editor/imageLoadRetry";
 import { EditorRenderer } from "@/lib/editor/render";
 import { defaultRecipe, isIdentityRecipe, parseRecipe } from "@/lib/editor/recipe";
 import {
@@ -121,29 +122,47 @@ export function ImageEditorModal({
     });
   }, [updateHistogram]);
 
-  // Load source image + boot the renderer.
+  // Load source image + boot the renderer. A CORS-shaped load failure can be a CDN edge node
+  // serving a stale cached response rather than a real, current policy problem (every other
+  // image display in the app uses a plain <img> with no CORS check, so this is the one path that
+  // surfaces it) — retry a few times with a cache-busting URL before surfacing the error.
   useEffect(() => {
     let disposed = false;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (disposed || !glCanvasRef.current) return;
-      const w = img.naturalWidth, h = img.naturalHeight;
-      dimsRef.current = { w, h };
-      setLoaded({ img, w, h });
-      try {
-        rendererRef.current = new EditorRenderer(glCanvasRef.current, img, w, h);
-        rendererRef.current.render(recipe.present);
-        setReady(true);
-        updateHistogram();
-      } catch (e) {
-        setError((e as Error).message);
-      }
+    let timer: ReturnType<typeof setTimeout>;
+    const maxAttempts = 3;
+
+    const attemptLoad = (attempt: number) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (disposed || !glCanvasRef.current) return;
+        const w = img.naturalWidth, h = img.naturalHeight;
+        dimsRef.current = { w, h };
+        setLoaded({ img, w, h });
+        try {
+          rendererRef.current = new EditorRenderer(glCanvasRef.current, img, w, h);
+          rendererRef.current.render(recipe.present);
+          setReady(true);
+          updateHistogram();
+        } catch (e) {
+          setError((e as Error).message);
+        }
+      };
+      img.onerror = () => {
+        if (disposed) return;
+        if (attempt + 1 < maxAttempts) {
+          timer = setTimeout(() => attemptLoad(attempt + 1), retryDelayMs(attempt + 1));
+          return;
+        }
+        setError("Failed to load image (CORS?)");
+      };
+      img.src = retryUrl(imageUrl, attempt);
     };
-    img.onerror = () => setError("Failed to load image (CORS?)");
-    img.src = imageUrl;
+    attemptLoad(0);
+
     return () => {
       disposed = true;
+      clearTimeout(timer);
       cancelAnimationFrame(rafRef.current);
       rendererRef.current?.dispose();
       rendererRef.current = null;
