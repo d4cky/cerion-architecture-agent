@@ -4,15 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { publicUrl } from "@/lib/storage";
 import { canUseApp, isOperator } from "@/lib/access";
-import { getSiteSettings, type BannerLevel } from "@/lib/site/settings";
+import { getSiteSettings } from "@/lib/site/settings";
 import AccountMenu from "@/components/AccountMenu";
-
-// Banner colour by severity — matches the operator console's level options.
-const BANNER_CLASS: Record<BannerLevel, string> = {
-  info: "bg-cerion-accent/10 text-cerion-accent border-cerion-accent/25",
-  warning: "bg-amber-50 text-amber-900 border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-900",
-  critical: "bg-red-50 text-red-800 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-900",
-};
+import { SiteBanner } from "@/components/SiteBanner";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -64,11 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
       <div className="h-1 w-full bg-cerion-accent" aria-hidden />
-      {site.banner_message?.trim() && (
-        <div className={`border-b px-4 py-2 text-center text-sm font-medium ${BANNER_CLASS[site.banner_level]}`}>
-          {site.banner_message}
-        </div>
-      )}
+      <SiteBanner initial={site} isStaff={isStaff} />
       <header className="sticky top-0 z-40 border-b border-neutral-200 bg-white/80 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-900/80">
         <div className="mx-auto flex h-14 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
           <Link href="/dashboard" className="flex items-center gap-2 tracking-tight text-cerion-ink dark:text-neutral-100">
