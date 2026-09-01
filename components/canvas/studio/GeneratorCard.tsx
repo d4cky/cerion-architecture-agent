@@ -51,6 +51,8 @@ export interface GeneratorCardProps {
   /** Selected models already filtered to the current mode (never empty). */
   modelIds: string[];
   supportedModels: { id: string }[];
+  /** Pinned models this workflow can't run — named so the swap isn't silent. */
+  droppedModels: string[];
   candidates: LiveCandidate[];
   status: LoopStatus;
   cardStatus?: CardStatus;
@@ -92,6 +94,7 @@ export function GeneratorCard({
   generator,
   modelIds,
   supportedModels,
+  droppedModels,
   candidates,
   status,
   cardStatus,
@@ -418,6 +421,12 @@ export function GeneratorCard({
           ) : (
             <p className="mt-1.5 text-[11px] text-neutral-400">
               Pick one model, or select several — we run them together and keep the best automatically.
+            </p>
+          )}
+          {droppedModels.length > 0 && (
+            <p className="mt-1.5 text-[11px] text-amber-700">
+              {droppedModels.map(shortModelName).join(", ")} can&apos;t run in this workflow — using{" "}
+              {modelIds.map(shortModelName).join(", ")} instead.
             </p>
           )}
         </div>

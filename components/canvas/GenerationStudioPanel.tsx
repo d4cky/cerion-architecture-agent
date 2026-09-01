@@ -12,6 +12,8 @@ import {
   isSeedream,
   statusBadge,
   validModelIds,
+  toggleModelId,
+  droppedModelIds,
   buildSubmitOptions,
   type ImageGenerator,
   type StudioGenerateOptions,
@@ -230,12 +232,9 @@ export function GenerationStudioPanel({
 
   function toggleGeneratorModel(generatorId: string, modelId: string) {
     setGenerators((prev) =>
-      prev.map((g) => {
-        if (g.id !== generatorId) return g;
-        const has = g.modelIds.includes(modelId);
-        const next = has ? g.modelIds.filter((id) => id !== modelId) : [...g.modelIds, modelId];
-        return { ...g, modelIds: next.length > 0 ? next : g.modelIds }; // keep at least one
-      }),
+      prev.map((g) =>
+        g.id === generatorId ? { ...g, modelIds: toggleModelId(g.modelIds, modelId, supportedIds) } : g,
+      ),
     );
   }
 
@@ -429,6 +428,7 @@ export function GenerationStudioPanel({
                 generator={generator}
                 modelIds={getGeneratorModelIds(generator)}
                 supportedModels={supportedModels}
+                droppedModels={droppedModelIds(generator.modelIds, supportedIds)}
                 candidates={candidates.filter((c) => c.generatorId === generator.id)}
                 status={status}
                 cardStatus={cardStatuses[generator.id]}

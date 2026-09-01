@@ -72,6 +72,31 @@ export function validModelIds(generator: ImageGenerator, supportedIds: string[],
 }
 
 /**
+ * Pinned models the current workflow cannot run. `validModelIds` drops these silently, so the UI
+ * needs them by name to explain the swap ("Ideogram can't edit an existing render").
+ */
+export function droppedModelIds(modelIds: string[], supportedIds: string[]): string[] {
+  return modelIds.filter((id) => !supportedIds.includes(id));
+}
+
+/**
+ * Toggle one model in a generator's selection.
+ *
+ * The "never empty" guard counts only models the current workflow can actually run. A stale id
+ * held for a different workflow must not stand in for a visible pick: if it did, deselecting the
+ * last visible model would leave the filtered set empty and `validModelIds` would silently
+ * substitute its fallback — surfacing a model the user never chose. Stale ids are otherwise kept
+ * so the pick returns when the workflow switches back.
+ */
+export function toggleModelId(modelIds: string[], modelId: string, supportedIds: string[]): string[] {
+  const next = modelIds.includes(modelId)
+    ? modelIds.filter((id) => id !== modelId)
+    : [...modelIds, modelId];
+  const visible = next.filter((id) => supportedIds.includes(id));
+  return visible.length > 0 ? next : modelIds;
+}
+
+/**
  * Options for one generator run — the single source shared by "Generate image" and
  * "Generate all". Comparing (2+ models) switches to quality mode, uses the seedream-derived
  * aspect ratio so all models render the same framing, and honours the best-of toggle.
