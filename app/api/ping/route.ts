@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ALLOWED_MODEL_PREFIXES } from "@/lib/fal/proxyAllowlist";
+import { ALLOWED_MODEL_IDS } from "@/lib/fal/proxyAllowlist";
 
 // Pure JSON keep-alive with no Node-only deps — run on the Edge for minimal cold start.
 export const runtime = "edge";
@@ -11,6 +11,6 @@ export async function GET() {
     ok: true,
     ts: Date.now(),
     sha: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
-    models: [...ALLOWED_MODEL_PREFIXES],
+    models: [...ALLOWED_MODEL_IDS],
   });
 }
