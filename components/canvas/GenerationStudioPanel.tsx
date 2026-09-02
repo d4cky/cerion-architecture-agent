@@ -2,7 +2,7 @@
 /* eslint-disable react-hooks/set-state-in-effect -- one-time localStorage load on mount (avoids hydration mismatch) */
 
 import { useEffect, useMemo, useState } from "react";
-import { ALL_ADAPTERS, estimateLoopCost } from "@/lib/engine/adapters";
+import { estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { toggleBriefPhrase, addBriefKeyword, composeBrief } from "@/lib/studio/briefChips";
 import { loadStyles, persistStyles, addStyle, removeStyle, styleModels, type SavedStyle } from "@/lib/studio/styleLibrary";
@@ -18,6 +18,7 @@ import {
   type StudioGenerateOptions,
 } from "@/lib/studio/generatorCard";
 import { defaultModelIdsFor, fallbackModelIdFor } from "@/lib/studio/modelPicker";
+import { specsFor } from "@/lib/engine/models/registry";
 import type { InputType, Resolution } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { runBatch, BatchOverBudget } from "@/lib/board/runner";
@@ -52,8 +53,10 @@ export function GenerationStudioPanel({
   onDeleteCandidate?: (id: string) => void;
   onSubmit: (instruction: string, opts: StudioGenerateOptions) => Promise<unknown> | unknown;
 }) {
+  // Registry-backed, so a model retired from the catalog leaves the picker automatically while
+  // its spec stays behind to label and price the renders it already produced.
   const supportedModels = useMemo(
-    () => ALL_ADAPTERS.filter((a) => a.supports(inputKind, hasSourceImage ?? false)),
+    () => specsFor(inputKind, hasSourceImage ?? false),
     [inputKind, hasSourceImage],
   );
   // Which model(s) a workflow starts with, and what to fall back to when a pinned pick can't

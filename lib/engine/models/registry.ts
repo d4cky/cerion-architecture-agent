@@ -234,9 +234,17 @@ export function specById(id: string | null | undefined): ModelSpec | undefined {
   return id ? BY_ID.get(id) : undefined;
 }
 
-/** Models the studio may offer for a workflow. */
-export function specsFor(inputType: InputType, hasSource: boolean): ModelSpec[] {
-  return MODEL_SPECS.filter((s) => s.status !== "retired" && s.supports(inputType, hasSource));
+/**
+ * Models the studio may offer for a workflow. Retired models are excluded from selection but
+ * stay in the registry, so `specById` and `labelFor` still resolve the renders they produced.
+ * `specs` is injectable so the retirement contract can be tested before a model is retired.
+ */
+export function specsFor(
+  inputType: InputType,
+  hasSource: boolean,
+  specs: ModelSpec[] = MODEL_SPECS,
+): ModelSpec[] {
+  return specs.filter((s) => s.status !== "retired" && s.supports(inputType, hasSource));
 }
 
 /**

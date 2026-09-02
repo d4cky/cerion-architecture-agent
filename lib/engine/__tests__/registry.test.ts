@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { MODEL_SPECS, specById, ALL_SUBMIT_IDS, POLL_ROOTS, labelFor } from "../models/registry";
+import { MODEL_SPECS, specById, specsFor, ALL_SUBMIT_IDS, POLL_ROOTS, labelFor, type ModelSpec } from "../models/registry";
 import { ALL_ADAPTERS } from "../adapters";
 
 describe("model registry", () => {
@@ -64,5 +64,23 @@ describe("labelFor", () => {
   it("still renders something readable for an unknown or retired id", () => {
     expect(labelFor("fal-ai/bytedance/seedream/v5/pro/edit")).toBeTruthy();
     expect(labelFor("fal-ai/bytedance/seedream/v5/pro/edit")).not.toBe("edit");
+  });
+});
+
+// ── F3: a retired model leaves the picker but keeps labelling its historical renders ──
+describe("retired models", () => {
+  const retired: ModelSpec = { ...MODEL_SPECS[0], id: "fal-ai/retired-model", aliases: [], status: "retired" };
+  const live: ModelSpec = { ...MODEL_SPECS[0], id: "fal-ai/live-model", aliases: [], status: "stable" };
+
+  it("is never offered for selection", () => {
+    expect(specsFor("photoreal_edit", true, [retired])).toEqual([]);
+  });
+
+  it("does not hide the models that are still live", () => {
+    expect(specsFor("photoreal_edit", true, [retired, live]).map((s) => s.id)).toEqual(["fal-ai/live-model"]);
+  });
+
+  it("every shipped model is currently selectable", () => {
+    expect(MODEL_SPECS.every((s) => s.status !== "retired")).toBe(true);
   });
 });
