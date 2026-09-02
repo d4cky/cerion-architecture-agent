@@ -1,40 +1,18 @@
-/** Shared fal proxy allowlist — keep in sync with app/api/fal/[[...path]]/route.ts */
+/** Shared fal proxy allowlist — the model catalog is the source of truth. */
+import { ALL_SUBMIT_IDS, POLL_ROOTS } from "@/lib/engine/models/registry";
+
 
 /**
- * Exact submit ids for every model the browser may call.
+ * Exact submit ids for every model the browser may call, and the queue-poll roots those models
+ * report under — both derived from the model registry, so the allowlist can never drift from
+ * the catalog. Add a model in `lib/engine/models/registry.ts` and it is admitted here.
  *
  * Exact, never prefix. A prefix match admits anything sharing the string: the LoRA training
- * endpoint sits under `fal-ai/flux-lora`, and every future Seedream sits under
- * `fal-ai/bytedance` — both would be waved through and then booked at a catalog model's price,
- * because `estimateCostForFalTarget` prices by family. Add a model here and in
- * `lib/engine/adapters.ts` together, or it cannot run.
+ * endpoint sits under `fal-ai/flux-lora`, and every future Seedream under `fal-ai/bytedance` —
+ * both would be waved through and then priced as a catalog model by the spend ledger.
  */
-export const ALLOWED_MODEL_IDS = [
-  "fal-ai/nano-banana-pro",
-  "fal-ai/nano-banana-pro/edit",
-  "fal-ai/bytedance/seedream/v4.5/edit",
-  "fal-ai/ideogram/v2",
-  // Spatial geometry engine (structural conditioning) + the surgical masked-fill model.
-  "fal-ai/flux-control-lora-canny",
-  "fal-ai/flux-control-lora-depth",
-  "fal-ai/flux-lora-fill",
-] as const;
-
-/**
- * Queue status/result URLs truncate the endpoint id to `<owner>/<alias>`, so a poll path can
- * never be matched against the submit ids above. Seedream submits as
- * `fal-ai/bytedance/seedream/v4.5/edit` but polls under `fal-ai/bytedance`; Ideogram submits
- * `fal-ai/ideogram/v2` but polls under `fal-ai/ideogram`. Models whose submit id is already
- * `<owner>/<alias>` poll under that same root.
- */
-export const ALLOWED_POLL_ROOTS = [
-  "fal-ai/nano-banana-pro",
-  "fal-ai/bytedance",
-  "fal-ai/ideogram",
-  "fal-ai/flux-control-lora-canny",
-  "fal-ai/flux-control-lora-depth",
-  "fal-ai/flux-lora-fill",
-] as const;
+export const ALLOWED_MODEL_IDS: readonly string[] = ALL_SUBMIT_IDS;
+export const ALLOWED_POLL_ROOTS: readonly string[] = POLL_ROOTS;
 
 // fal SDK v1.6+ routes token refresh / storage upload through rest.fal.ai — not model paths.
 export const ALLOWED_REST_PATHS = ["/tokens/", "/storage/upload/"] as const;
@@ -44,11 +22,11 @@ const POLL_PATH = /^(?<root>.+)\/requests\/[A-Za-z0-9_-]+(?:\/status)?$/;
 
 const normalize = (pathname: string) => pathname.replace(/^\/+/, "").replace(/\/+$/, "");
 
-const isSubmitPath = (path: string) => (ALLOWED_MODEL_IDS as readonly string[]).includes(path);
+const isSubmitPath = (path: string) => ALLOWED_MODEL_IDS.includes(path);
 
 function isPollPath(path: string): boolean {
   const root = POLL_PATH.exec(path)?.groups?.root;
-  return !!root && (ALLOWED_POLL_ROOTS as readonly string[]).includes(root);
+  return !!root && ALLOWED_POLL_ROOTS.includes(root);
 }
 
 export function isFalProxyTargetAllowed(raw: string | null): raw is string {
