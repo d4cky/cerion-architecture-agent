@@ -9,7 +9,6 @@ import { loadStyles, persistStyles, addStyle, removeStyle, styleModels, type Sav
 import {
   freshStyleId,
   freshGeneratorId,
-  isSeedream,
   statusBadge,
   validModelIds,
   toggleModelId,
@@ -18,6 +17,7 @@ import {
   type ImageGenerator,
   type StudioGenerateOptions,
 } from "@/lib/studio/generatorCard";
+import { defaultModelIdsFor, fallbackModelIdFor } from "@/lib/studio/modelPicker";
 import type { InputType, Resolution } from "@/lib/engine/types";
 import type { LiveCandidate, LoopStatus } from "@/hooks/useGenerateLoop";
 import { runBatch, BatchOverBudget } from "@/lib/board/runner";
@@ -56,29 +56,16 @@ export function GenerationStudioPanel({
     () => ALL_ADAPTERS.filter((a) => a.supports(inputKind, hasSourceImage ?? false)),
     [inputKind, hasSourceImage],
   );
-  const defaultModel = supportedModels.find((a) =>
-    inputKind === "text_to_image" && !hasSourceImage ? a.id.includes("ideogram") : isSeedream(a.id),
-  ) ?? supportedModels[0];
-
-  // Default model(s) per workflow mode:
-  //  • Render a sketch        → Structural Lines (canny) — the line-faithful renderer
-  //  • Render a massing model → Structural Depth (depth) — the volume-faithful renderer
-  //  • Refine / Concept       → best-of across the strong proven models (Nano + Seedream/Ideogram)
-  const modeDefaultIds = useMemo(() => {
-    const find = (needle: string) => supportedModels.find((m) => m.id.includes(needle))?.id;
-    if (inputKind === "lineart_render") {
-      const canny = find("flux-control-lora-canny");
-      if (canny) return [canny];
-    }
-    if (inputKind === "massing_render") {
-      const depth = find("flux-control-lora-depth");
-      if (depth) return [depth];
-    }
-    return supportedModels
-      .filter((m) => !m.id.includes("flux-control-lora") && !m.id.includes("flux-lora-fill"))
-      .slice(0, 2)
-      .map((m) => m.id);
-  }, [inputKind, supportedModels]);
+  // Which model(s) a workflow starts with, and what to fall back to when a pinned pick can't
+  // run here — both read from the model registry (lib/studio/modelPicker.ts).
+  const fallbackModelId = useMemo(
+    () => fallbackModelIdFor(inputKind, hasSourceImage ?? false),
+    [inputKind, hasSourceImage],
+  );
+  const modeDefaultIds = useMemo(
+    () => defaultModelIdsFor(inputKind, hasSourceImage ?? false),
+    [inputKind, hasSourceImage],
+  );
 
   const makeGenerator = (name: string, prompt = "", modelId?: string): ImageGenerator => ({
     id: freshGeneratorId(),
@@ -89,7 +76,7 @@ export function GenerationStudioPanel({
         ? [modelId]
         : modeDefaultIds.length > 0
           ? [...modeDefaultIds]
-          : [defaultModel?.id ?? ""].filter(Boolean),
+          : [fallbackModelId ?? ""].filter(Boolean),
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
     brief: [],
@@ -228,7 +215,7 @@ export function GenerationStudioPanel({
 
   const supportedIds = useMemo(() => supportedModels.map((m) => m.id), [supportedModels]);
   const getGeneratorModelIds = (generator: ImageGenerator): string[] =>
-    validModelIds(generator, supportedIds, defaultModel?.id);
+    validModelIds(generator, supportedIds, fallbackModelId);
 
   function toggleGeneratorModel(generatorId: string, modelId: string) {
     setGenerators((prev) =>
@@ -258,7 +245,7 @@ export function GenerationStudioPanel({
 
   function addGenerator(prompt = "", modelId?: string) {
     const name = nextGeneratorName(generators.map((g) => g.name));
-    const next = makeGenerator(name, prompt, modelId ?? defaultModel?.id);
+    const next = makeGenerator(name, prompt, modelId ?? fallbackModelId);
     setGenerators((prev) => [...prev, next]);
     setActiveId(next.id);
   }

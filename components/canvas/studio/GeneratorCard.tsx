@@ -5,7 +5,8 @@ import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets
 import { BRIEF_CHIP_GROUPS, composeBrief } from "@/lib/studio/briefChips";
 import { composeInstruction } from "@/lib/engine/composeInstruction";
 import { shortModelName } from "@/lib/ui/modelLabel";
-import { isNano, isSeedream, isIdeogram, statusBadge, type ImageGenerator } from "@/lib/studio/generatorCard";
+import { statusBadge, type ImageGenerator } from "@/lib/studio/generatorCard";
+import { controlsFor } from "@/lib/studio/modelPicker";
 import type { LiveCandidate, LoopStatus } from "@/lib/studio/generateLoopLogic";
 import type { CardStatus } from "@/lib/board/runner";
 import type { AspectRatio, InputType, SeedreamImageSize } from "@/lib/engine/types";
@@ -133,8 +134,15 @@ export function GeneratorCard({
   const effectiveModelId = modelIds[0];
   const comparing = modelIds.length > 1;
   const generatorCost = estimateLoopCost({ modelIds, resolution: "draft" });
-  const showNanoPicker = !comparing && (isNano(effectiveModelId) || isIdeogram(effectiveModelId));
-  const showSeedreamPicker = !comparing && isSeedream(effectiveModelId);
+  // Which secondary pickers this selection exposes comes from the model registry, not from
+  // sniffing the id — so a new model brings its own controls with it.
+  const controls = controlsFor(modelIds);
+  const showNanoPicker = controls.includes("aspectRatio");
+  const showSeedreamPicker = controls.includes("seedreamSize");
+  // The lead model's own sizing, ignoring how many models are selected: while comparing,
+  // buildSubmitOptions derives one shared framing from seedreamSize, so the preset highlight
+  // must follow the lead model even though its picker is hidden.
+  const seedreamSizing = controlsFor([effectiveModelId]).includes("seedreamSize");
   const badge = statusBadge(cardStatus, generator.status);
 
   return (
@@ -340,7 +348,7 @@ export function GeneratorCard({
           <label className="mb-1.5 block text-xs font-medium text-neutral-700">Output</label>
           <div className="flex flex-wrap gap-1.5">
             {OUTPUT_PRESETS.map((p) => {
-              const active = activeOutputPresetId(isSeedream(effectiveModelId), generator.aspectRatio, generator.seedreamSize) === p.id;
+              const active = activeOutputPresetId(seedreamSizing, generator.aspectRatio, generator.seedreamSize) === p.id;
               return (
                 <button
                   key={p.id}

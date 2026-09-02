@@ -61,10 +61,6 @@ export const SEEDREAM_TO_ASPECT: Partial<Record<SeedreamImageSize, AspectRatio>>
   auto_4K: "auto",
 };
 
-export function isNano(id: string) { return id.includes("nano-banana-pro"); }
-export function isSeedream(id: string) { return id.includes("seedream"); }
-export function isIdeogram(id: string) { return id.includes("ideogram"); }
-
 /** The generator's selected models, filtered to those valid for the current mode; never empty. */
 export function validModelIds(generator: ImageGenerator, supportedIds: string[], fallbackId?: string): string[] {
   const valid = generator.modelIds.filter((id) => supportedIds.includes(id));
