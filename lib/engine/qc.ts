@@ -42,7 +42,9 @@ const MODE_WEIGHTS: Record<InputType, QcWeights> = {
 const VETO_CONSISTENCY = 0.4; // wrong building → not useful even if pretty
 const VETO_ADHERENCE   = 0.3; // didn't attempt the change → not useful
 
-const PASS_THRESHOLD = 0.75;
+/** Weighted score at or above which a render is considered good enough to keep. */
+export const QC_PASS_THRESHOLD = 0.75;
+const PASS_THRESHOLD = QC_PASS_THRESHOLD;
 
 export function parseDimensions(raw: string): QcDimensions {
   try {
