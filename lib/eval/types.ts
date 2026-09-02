@@ -18,13 +18,19 @@ export interface GoldenCase {
 export interface CaseResult {
   caseId: string;
   workflow: InputType;
-  /** False when generation or grading failed outright. */
+  /** False only when every repeat failed. */
   ok: boolean;
+  /** Mean score across the repeats that produced one. */
   score: number;
   pass: boolean;
   /** Billed even when the case failed. */
   costUsd: number;
   latencyMs: number;
+  /** Repeats attempted, and how many produced a score. */
+  runs: number;
+  okRuns: number;
+  /** Spread across repeats. Undefined below two scored runs — nothing to spread. */
+  scoreSd?: number;
   error?: string;
 }
 
@@ -32,6 +38,13 @@ export interface WorkflowSummary {
   cases: number;
   meanScore: number;
   passRate: number;
+  /** Spread of case scores within this workflow. */
+  scoreSd: number;
+  /**
+   * Uncertainty of `meanScore`. Infinity below two cases: one case has no measurable spread,
+   * which is not the same as being perfectly precise.
+   */
+  standardError: number;
 }
 
 export interface Scorecard {
@@ -45,5 +58,7 @@ export interface Scorecard {
   passRate: number;
   totalCostUsd: number;
   meanLatencyMs: number;
+  /** Repeats per case in this run. */
+  repeats: number;
   byWorkflow: Record<string, WorkflowSummary>;
 }

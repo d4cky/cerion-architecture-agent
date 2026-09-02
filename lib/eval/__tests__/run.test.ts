@@ -63,3 +63,65 @@ describe("runEval", () => {
     expect(onCase.mock.calls[0][0]).toMatchObject({ caseId: "a" });
   });
 });
+
+// Diffusion models are stochastic: one render per case makes a small margin indistinguishable
+// from sampling noise. Repeats are how the harness measures the noise instead of ignoring it.
+describe("runEval repeats", () => {
+  const cases2: GoldenCase[] = [cases[0]];
+
+  it("runs each case the requested number of times", async () => {
+    let calls = 0;
+    await runEval(cases2, {
+      modelCostUsd: 0.03,
+      generate: async () => { calls++; return { imageUrl: "https://e/o.png", latencyMs: 10, costUsd: 0.03 }; },
+      grade: async () => ({ score: 0.8, pass: true }),
+    }, undefined, 3);
+    expect(calls).toBe(3);
+  });
+
+  it("reports the mean of the repeats and their spread", async () => {
+    const scores = [0.6, 0.8, 1.0];
+    let i = 0;
+    const [r] = await runEval(cases2, {
+      modelCostUsd: 0.03,
+      generate: async () => ({ imageUrl: "https://e/o.png", latencyMs: 10, costUsd: 0.03 }),
+      grade: async () => ({ score: scores[i++], pass: true }),
+    }, undefined, 3);
+    expect(r.score).toBeCloseTo(0.8);
+    expect(r.scoreSd).toBeCloseTo(0.163, 2);
+    expect(r.runs).toBe(3);
+    expect(r.okRuns).toBe(3);
+  });
+
+  it("keeps a case usable when only some repeats fail, and bills every attempt", async () => {
+    let i = 0;
+    const [r] = await runEval(cases2, {
+      modelCostUsd: 0.03,
+      generate: async () => {
+        if (i++ === 0) throw new Error("flaked");
+        return { imageUrl: "https://e/o.png", latencyMs: 10, costUsd: 0.03 };
+      },
+      grade: async () => ({ score: 0.9, pass: true }),
+    }, undefined, 3);
+    expect(r.ok).toBe(true);
+    expect(r.okRuns).toBe(2);
+    expect(r.score).toBeCloseTo(0.9);
+    expect(r.costUsd).toBeCloseTo(0.09); // the failed attempt is charged at the model price
+  });
+
+  it("fails the case only when every repeat fails", async () => {
+    const [r] = await runEval(cases2, {
+      modelCostUsd: 0.03,
+      generate: async () => { throw new Error("always"); },
+      grade: async () => ({ score: 1, pass: true }),
+    }, undefined, 2);
+    expect(r.ok).toBe(false);
+    expect(r.okRuns).toBe(0);
+  });
+
+  it("leaves the spread undefined when there is only one run to spread", async () => {
+    const [r] = await runEval(cases2, { ...ok, modelCostUsd: 0.03 });
+    expect(r.runs).toBe(1);
+    expect(r.scoreSd).toBeUndefined();
+  });
+});

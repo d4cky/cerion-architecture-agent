@@ -5,19 +5,28 @@
  * its place by a stated margin, on enough cases to mean something, without costing more —
  * because "newer" is not evidence, and a model swap silently re-prices every render.
  */
+import type { JudgeAgreement, JudgeStatus } from "./human";
 import type { CaseResult, Scorecard, WorkflowSummary } from "./types";
 
 const mean = (xs: number[]) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
 
 function summarise(results: CaseResult[]): WorkflowSummary {
   const scored = results.filter((r) => r.ok);
+  const scores = scored.map((r) => r.score);
+  const meanScore = mean(scores);
+  const scoreSd = scores.length === 0 ? 0 : Math.sqrt(mean(scores.map((x) => (x - meanScore) ** 2)));
   return {
     cases: results.length,
     // Successful runs only: averaging in a zero for a crashed request would understate the
     // model's quality and overstate its reliability's effect on quality. Reliability is
     // reported separately as failed/passRate.
-    meanScore: mean(scored.map((r) => r.score)),
+    meanScore,
     passRate: results.length === 0 ? 0 : results.filter((r) => r.pass).length / results.length,
+    scoreSd,
+    // Infinity below two cases: a single case has no measurable spread, which is not the same
+    // as being perfectly precise. Treating 0 spread as 0 uncertainty would let one lucky
+    // render authorise a model swap.
+    standardError: scores.length < 2 ? Number.POSITIVE_INFINITY : scoreSd / Math.sqrt(scores.length),
   };
 }
 
@@ -39,6 +48,7 @@ export function buildScorecard(modelId: string, label: string, results: CaseResu
     // Every attempt was billed, failures included.
     totalCostUsd: results.reduce((sum, r) => sum + r.costUsd, 0),
     meanLatencyMs: mean(results.map((r) => r.latencyMs)),
+    repeats: results[0]?.runs ?? 1,
     byWorkflow,
   };
 }
@@ -48,6 +58,9 @@ export interface WorkflowDelta {
   passRateDelta: number;
   candidateCases: number;
   baselineCases: number;
+  /** Combined uncertainty of the two means. A gap smaller than this is not a finding. */
+  noiseFloor: number;
+  exceedsNoise: boolean;
 }
 
 export interface Comparison {
@@ -68,11 +81,16 @@ export function compareToBaseline(candidate: Scorecard, baseline: Scorecard): Co
   for (const w of workflows) {
     const c = candidate.byWorkflow[w];
     const b = baseline.byWorkflow[w];
+    const scoreDelta = (c?.meanScore ?? 0) - (b?.meanScore ?? 0);
+    // Combined standard error of the two means.
+    const noiseFloor = Math.sqrt((c?.standardError ?? Infinity) ** 2 + (b?.standardError ?? Infinity) ** 2);
     byWorkflow[w] = {
-      scoreDelta: (c?.meanScore ?? 0) - (b?.meanScore ?? 0),
+      scoreDelta,
       passRateDelta: (c?.passRate ?? 0) - (b?.passRate ?? 0),
       candidateCases: c?.cases ?? 0,
       baselineCases: b?.cases ?? 0,
+      noiseFloor,
+      exceedsNoise: Math.abs(scoreDelta) > noiseFloor,
     };
   }
   return {
@@ -99,36 +117,54 @@ export interface PromotionRules {
 
 export type Verdict = "promote" | "labs" | "reject";
 
+/** What the harness knows about its own judge. Defaults to the safe answer: nothing. */
+const UNVALIDATED_JUDGE: Pick<JudgeAgreement, "status" | "note"> = {
+  status: "unvalidated",
+  note: "judge agreement not measured",
+};
+
 /**
- * `promote` — wins somewhere by the margin, on enough cases, and costs no more.
- * `labs`    — wins, but costs more, so the trade is a judgement call for a human.
+ * `promote` — a real win, outside the noise, on enough cases, at no extra cost, scored by a
+ *             judge that has been checked against human ratings.
+ * `labs`    — something worth trying that a person should decide on.
  * `reject`  — no qualifying win. The incumbent stays; this is the default outcome.
+ *
+ * Every downgrade is recorded in `reasons`, so a "labs" verdict says which guard stopped it.
  */
-export function promotionVerdict(c: Comparison, rules: PromotionRules): { verdict: Verdict; reasons: string[] } {
+export function promotionVerdict(
+  c: Comparison,
+  rules: PromotionRules,
+  judge: { status: JudgeStatus; note: string } = UNVALIDATED_JUDGE,
+): { verdict: Verdict; reasons: string[] } {
   const reasons: string[] = [];
 
   // A win only counts if both sides ran enough cases for the margin to mean anything.
   const hasEnoughCases = (d: WorkflowDelta) =>
     d.candidateCases >= rules.minCasesPerWorkflow && d.baselineCases >= rules.minCasesPerWorkflow;
 
-  const wins = Object.entries(c.byWorkflow).filter(([, d]) => d.scoreDelta >= rules.minScoreGain);
-  const credible = wins.filter(([, d]) => hasEnoughCases(d));
-  const thin = wins.filter(([, d]) => !hasEnoughCases(d));
+  const gains = Object.entries(c.byWorkflow).filter(([, d]) => d.scoreDelta >= rules.minScoreGain);
+  const thin = gains.filter(([, d]) => !hasEnoughCases(d));
+  const measured = gains.filter(([, d]) => hasEnoughCases(d));
+  const noisy = measured.filter(([, d]) => !d.exceedsNoise);
+  const credible = measured.filter(([, d]) => d.exceedsNoise);
 
   for (const [w, d] of credible) reasons.push(`${w}: +${d.scoreDelta.toFixed(3)} QC over ${d.candidateCases} cases`);
   for (const [w, d] of thin)
     reasons.push(`${w}: +${d.scoreDelta.toFixed(3)} QC but only ${Math.min(d.candidateCases, d.baselineCases)} cases — too few to promote on (sample below ${rules.minCasesPerWorkflow})`);
+  for (const [w, d] of noisy)
+    reasons.push(`${w}: +${d.scoreDelta.toFixed(3)} QC is inside the noise (spread implies ±${d.noiseFloor.toFixed(3)}) — not a finding`);
 
   if (credible.length === 0) {
-    if (thin.length === 0) reasons.push(`no workflow gained the required +${rules.minScoreGain} QC — incumbent stays`);
-    return { verdict: thin.length > 0 ? "labs" : "reject", reasons };
+    if (thin.length === 0 && noisy.length === 0)
+      reasons.push(`no workflow gained the required +${rules.minScoreGain} QC — incumbent stays`);
+    return { verdict: thin.length + noisy.length > 0 ? "labs" : "reject", reasons };
   }
 
   // A model that wins three workflows and quietly loses a fourth is not a drop-in upgrade:
   // promoting it as the global default trades away a workflow nobody agreed to trade.
   const regressionLimit = rules.maxScoreRegression ?? rules.minScoreGain;
   const regressions = Object.entries(c.byWorkflow).filter(
-    ([, d]) => hasEnoughCases(d) && d.scoreDelta <= -regressionLimit,
+    ([, d]) => hasEnoughCases(d) && d.scoreDelta <= -regressionLimit && d.exceedsNoise,
   );
   if (regressions.length > 0) {
     for (const [w, d] of regressions)
@@ -138,6 +174,14 @@ export function promotionVerdict(c: Comparison, rules: PromotionRules): { verdic
 
   if (c.costDelta > 0) {
     reasons.push(`costs $${c.costDelta.toFixed(4)} more per case — quality gain is real but the trade needs a human`);
+    return { verdict: "labs", reasons };
+  }
+
+  // The scores come from an LLM judge. Selecting models by them selects for what the judge
+  // likes; unless the judge has been checked against human ratings, that is a claim about
+  // Gemini, not about renders. An unverified judge cannot authorise an automatic swap.
+  if (judge.status !== "validated") {
+    reasons.push(`judge ${judge.status}: ${judge.note} — rate a subset by hand before promoting`);
     return { verdict: "labs", reasons };
   }
 

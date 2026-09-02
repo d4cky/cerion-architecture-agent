@@ -4,7 +4,7 @@ import type { CaseResult } from "../types";
 
 const r = (over: Partial<CaseResult> = {}): CaseResult => ({
   caseId: "c1", workflow: "photoreal_edit", ok: true, score: 0.8, pass: true,
-  costUsd: 0.03, latencyMs: 1000, ...over,
+  costUsd: 0.03, latencyMs: 1000, runs: 1, okRuns: 1, ...over,
 });
 
 describe("buildScorecard", () => {
@@ -67,13 +67,16 @@ describe("compareToBaseline", () => {
 
 describe("promotionVerdict", () => {
   const rules = { minScoreGain: 0.05, minCasesPerWorkflow: 2 };
+  // An automatic promotion requires a judge someone has checked; these cases are about the
+  // other guards, so they assert a validated judge explicitly.
+  const VALIDATED = { status: "validated" as const, note: "agrees with human ratings" };
   const many = (n: number, over: Partial<CaseResult>) =>
     Array.from({ length: n }, (_, i) => r({ caseId: `c${i}`, ...over }));
 
   it("promotes a model that wins by more than the margin at no extra cost", () => {
     const cand = buildScorecard("new", "New", many(3, { score: 0.85, costUsd: 0.03 }));
     const base = buildScorecard("old", "Old", many(3, { score: 0.70, costUsd: 0.03 }));
-    expect(promotionVerdict(compareToBaseline(cand, base), rules).verdict).toBe("promote");
+    expect(promotionVerdict(compareToBaseline(cand, base), rules, VALIDATED).verdict).toBe("promote");
   });
 
   it("rejects a model that is merely as good — newer is not a reason on its own", () => {
@@ -124,12 +127,79 @@ describe("promotionVerdict", () => {
       ...many(3, { workflow: "photoreal_edit", score: 0.70 }),
       ...many(3, { workflow: "lineart_render", score: 0.80 }).map((r, i) => ({ ...r, caseId: `l${i}` })),
     ]);
-    expect(promotionVerdict(compareToBaseline(cand, base), rules).verdict).toBe("promote");
+    expect(promotionVerdict(compareToBaseline(cand, base), rules, VALIDATED).verdict).toBe("promote");
   });
 
   it("always explains itself", () => {
     const cand = buildScorecard("new", "New", many(3, { score: 0.85 }));
     const base = buildScorecard("old", "Old", many(3, { score: 0.70 }));
     expect(promotionVerdict(compareToBaseline(cand, base), rules).reasons.length).toBeGreaterThan(0);
+  });
+});
+
+describe("noise floor", () => {
+  const rules = { minScoreGain: 0.05, minCasesPerWorkflow: 2 };
+  const spread = (scores: number[]) =>
+    scores.map((s, i) => r({ caseId: `c${i}`, score: s }));
+
+  it("reports the spread of case scores and the resulting standard error", () => {
+    const s = buildScorecard("m", "M", spread([0.9, 0.5, 0.9, 0.5]));
+    expect(s.byWorkflow.photoreal_edit.scoreSd).toBeCloseTo(0.2, 2);
+    expect(s.byWorkflow.photoreal_edit.standardError).toBeCloseTo(0.1, 2);
+  });
+
+  it("treats a single-case workflow as immeasurably noisy rather than perfectly precise", () => {
+    const s = buildScorecard("m", "M", spread([0.9]));
+    expect(s.byWorkflow.photoreal_edit.standardError).toBe(Infinity);
+  });
+
+  it("refuses a win that sits inside the noise, even past the margin", () => {
+    // +0.10 looks like a win, but both models swing ±0.2 between cases.
+    const cand = buildScorecard("new", "New", spread([0.9, 0.5, 0.9, 0.5]));
+    const base = buildScorecard("old", "Old", spread([0.8, 0.4, 0.8, 0.4]));
+    const cmp = compareToBaseline(cand, base);
+    expect(cmp.byWorkflow.photoreal_edit.scoreDelta).toBeCloseTo(0.1);
+    expect(cmp.byWorkflow.photoreal_edit.exceedsNoise).toBe(false);
+    const v = promotionVerdict(cmp, rules);
+    expect(v.verdict).not.toBe("promote");
+    expect(v.reasons.join(" ")).toMatch(/noise/i);
+  });
+
+  it("accepts a win that clears the noise", () => {
+    const cand = buildScorecard("new", "New", spread([0.90, 0.88, 0.92, 0.90]));
+    const base = buildScorecard("old", "Old", spread([0.70, 0.68, 0.72, 0.70]));
+    const cmp = compareToBaseline(cand, base);
+    expect(cmp.byWorkflow.photoreal_edit.exceedsNoise).toBe(true);
+    expect(promotionVerdict(cmp, rules, { status: "validated", note: "" }).verdict).toBe("promote");
+  });
+});
+
+describe("judge validation gate", () => {
+  const rules = { minScoreGain: 0.05, minCasesPerWorkflow: 2 };
+  const clearWin = () => {
+    const cand = buildScorecard("new", "New", [0.90, 0.88, 0.92, 0.90].map((s, i) => r({ caseId: `c${i}`, score: s })));
+    const base = buildScorecard("old", "Old", [0.70, 0.68, 0.72, 0.70].map((s, i) => r({ caseId: `c${i}`, score: s })));
+    return compareToBaseline(cand, base);
+  };
+
+  it("will not auto-promote on a judge nobody has checked", () => {
+    const v = promotionVerdict(clearWin(), rules, { status: "unvalidated", note: "no human ratings" });
+    expect(v.verdict).toBe("labs");
+    expect(v.reasons.join(" ")).toMatch(/judge|human/i);
+  });
+
+  it("will not auto-promote on a judge that disagrees with humans", () => {
+    const v = promotionVerdict(clearWin(), rules, { status: "weak", note: "ranks cases differently" });
+    expect(v.verdict).toBe("labs");
+  });
+
+  it("promotes when the judge has been validated", () => {
+    expect(promotionVerdict(clearWin(), rules, { status: "validated", note: "agrees" }).verdict).toBe("promote");
+  });
+
+  it("still rejects a non-win regardless of how good the judge is", () => {
+    const cand = buildScorecard("new", "New", [r({ score: 0.70 }), r({ caseId: "c2", score: 0.70 })]);
+    const base = buildScorecard("old", "Old", [r({ score: 0.70 }), r({ caseId: "c2", score: 0.70 })]);
+    expect(promotionVerdict(compareToBaseline(cand, base), rules, { status: "validated", note: "" }).verdict).toBe("reject");
   });
 });

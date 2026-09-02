@@ -2,6 +2,8 @@
  * Model eval harness — score a candidate model against the golden set.
  *
  *   npm run eval -- --model fal-ai/bytedance/seedream/v4.5/edit
+ *   npm run eval -- --model <id> --repeats 3      # measure the model's own variance
+ *   npm run eval -- --model <id> --human tests/golden/human-ratings.json
  *   npm run eval -- --model <id> --baseline evals/baseline-<id>.json
  *   npm run eval -- --model <id> --dry-run        # no fal, no Gemini, no spend
  *
@@ -17,6 +19,7 @@ import { parseGoldenSet, coverageReport, GOLDEN_MIN_PER_WORKFLOW } from "@/lib/e
 import { runEval } from "@/lib/eval/run";
 import { buildScorecard, compareToBaseline, promotionVerdict } from "@/lib/eval/scorecard";
 import { renderScorecard, renderComparison } from "@/lib/eval/report";
+import { parseHumanRatings, judgeAgreement, type JudgeAgreement } from "@/lib/eval/human";
 import { qcPromptFor, parseAndScore } from "@/lib/qc/grader";
 import { ALL_ADAPTERS } from "@/lib/engine/adapters";
 import { specById } from "@/lib/engine/models/registry";
@@ -96,14 +99,22 @@ function realGrade() {
 const pseudoScore = (seed: string) =>
   0.55 + (parseInt(createHash("sha256").update(seed).digest("hex").slice(0, 8), 16) % 400) / 1000;
 
-const dryDeps = (modelId: string) => ({
-  modelCostUsd: 0,
-  generate: async (c: GoldenCase) => ({ imageUrl: `dry://${c.id}`, latencyMs: 1200, costUsd: 0 }),
-  grade: async (c: GoldenCase) => {
-    const score = pseudoScore(`${modelId}:${c.id}`);
-    return { score, pass: score >= 0.75 };
-  },
-});
+const dryDeps = (modelId: string) => {
+  // Vary per repeat so a dry run exercises the variance path the way a real model would.
+  const attempts = new Map<string, number>();
+  return {
+    modelCostUsd: 0,
+    generate: async (c: GoldenCase) => ({ imageUrl: `dry://${c.id}`, latencyMs: 1200, costUsd: 0 }),
+    grade: async (c: GoldenCase) => {
+      const n = (attempts.get(c.id) ?? 0) + 1;
+      attempts.set(c.id, n);
+      const base = pseudoScore(`${modelId}:${c.id}`);
+      const jitter = (pseudoScore(`${modelId}:${c.id}:${n}`) - 0.75) * 0.2;
+      const score = Math.max(0, Math.min(1, base + jitter));
+      return { score, pass: score >= 0.75 };
+    },
+  };
+};
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
@@ -128,9 +139,13 @@ async function main() {
     console.log(`\n  ! under ${GOLDEN_MIN_PER_WORKFLOW} cases: ${coverage.underCovered.join(", ")}` +
                 `\n    A win in these workflows is an anecdote, not evidence.`);
 
-  const estimate = cases.length * spec!.costUsd;
+  const repeats = Math.max(1, Number(arg("repeats") ?? 1));
+  const estimate = cases.length * repeats * spec!.costUsd;
   const maxCost = Number(arg("max-cost") ?? DEFAULT_MAX_COST_USD);
-  console.log(`\nModel: ${spec!.label} (${modelId}) — $${spec!.costUsd}/render`);
+  console.log(`\nModel: ${spec!.label} (${modelId}) — $${spec!.costUsd}/render × ${repeats} repeat(s)`);
+  if (repeats === 1)
+    console.log("  ! 1 repeat per case: a small score gap will be indistinguishable from noise.\n" +
+                "    Use --repeats 3 when the result has to support a decision.");
   if (dry) {
     console.log("Mode: DRY RUN — no fal, no Gemini, no spend.\n");
   } else {
@@ -140,20 +155,44 @@ async function main() {
   }
 
   const deps = dry ? dryDeps(modelId) : { modelCostUsd: spec!.costUsd, generate: realGenerate(modelId), grade: realGrade() };
-  const results = await runEval(cases, deps, (r) =>
-    console.log(`  ${r.ok ? "ok  " : "FAIL"} ${r.caseId.padEnd(24)} ${r.ok ? r.score.toFixed(3) : r.error?.slice(0, 60)}`),
+  const results = await runEval(
+    cases,
+    deps,
+    (r) => {
+      const spread = r.scoreSd !== undefined ? ` ±${r.scoreSd.toFixed(3)}` : "";
+      const runs = r.runs > 1 ? ` (${r.okRuns}/${r.runs})` : "";
+      console.log(`  ${r.ok ? "ok  " : "FAIL"} ${r.caseId.padEnd(24)} ${r.ok ? r.score.toFixed(3) + spread + runs : r.error?.slice(0, 60)}`);
+    },
+    repeats,
   );
 
   const card = buildScorecard(modelId, spec!.label, results);
   let markdown = renderScorecard(card);
+
+  // Validate the judge before trusting anything it said. Without human ratings the scores are
+  // Gemini's opinion, which is a fine screen but cannot authorise an automatic model swap.
+  const humanPath = arg("human");
+  let judge: JudgeAgreement | undefined;
+  if (humanPath) {
+    if (!existsSync(humanPath)) die(`No human ratings at ${humanPath}`);
+    judge = judgeAgreement(results, parseHumanRatings(JSON.parse(readFileSync(humanPath, "utf8"))));
+    console.log(`\nJudge: ${judge.status} — ${judge.note}`);
+  } else {
+    console.log("\nJudge: not measured. Pass --human <ratings.json> to check QC against your own\n" +
+                "       scores; without it the harness will not recommend an automatic promotion.");
+  }
 
   const baselinePath = arg("baseline");
   if (baselinePath) {
     if (!existsSync(baselinePath)) die(`No baseline at ${baselinePath}`);
     const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Scorecard;
     const cmp = compareToBaseline(card, baseline);
-    const verdict = promotionVerdict(cmp, { minScoreGain: 0.05, minCasesPerWorkflow: GOLDEN_MIN_PER_WORKFLOW });
-    markdown += `\n\n${renderComparison(cmp, verdict)}\n`;
+    const verdict = promotionVerdict(
+      cmp,
+      { minScoreGain: 0.05, minCasesPerWorkflow: GOLDEN_MIN_PER_WORKFLOW },
+      judge ?? { status: "unvalidated", note: "no human ratings supplied" },
+    );
+    markdown += `\n\n${renderComparison(cmp, verdict, judge)}\n`;
   }
 
   const outDir = arg("out") ?? "evals";
