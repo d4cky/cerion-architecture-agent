@@ -61,14 +61,35 @@ export const SEEDREAM_TO_ASPECT: Partial<Record<SeedreamImageSize, AspectRatio>>
   auto_4K: "auto",
 };
 
-export function isNano(id: string) { return id.includes("nano-banana-pro"); }
-export function isSeedream(id: string) { return id.includes("seedream"); }
-export function isIdeogram(id: string) { return id.includes("ideogram"); }
-
 /** The generator's selected models, filtered to those valid for the current mode; never empty. */
 export function validModelIds(generator: ImageGenerator, supportedIds: string[], fallbackId?: string): string[] {
   const valid = generator.modelIds.filter((id) => supportedIds.includes(id));
   return valid.length > 0 ? valid : [fallbackId ?? ""].filter(Boolean);
+}
+
+/**
+ * Pinned models the current workflow cannot run. `validModelIds` drops these silently, so the UI
+ * needs them by name to explain the swap ("Ideogram can't edit an existing render").
+ */
+export function droppedModelIds(modelIds: string[], supportedIds: string[]): string[] {
+  return modelIds.filter((id) => !supportedIds.includes(id));
+}
+
+/**
+ * Toggle one model in a generator's selection.
+ *
+ * The "never empty" guard counts only models the current workflow can actually run. A stale id
+ * held for a different workflow must not stand in for a visible pick: if it did, deselecting the
+ * last visible model would leave the filtered set empty and `validModelIds` would silently
+ * substitute its fallback — surfacing a model the user never chose. Stale ids are otherwise kept
+ * so the pick returns when the workflow switches back.
+ */
+export function toggleModelId(modelIds: string[], modelId: string, supportedIds: string[]): string[] {
+  const next = modelIds.includes(modelId)
+    ? modelIds.filter((id) => id !== modelId)
+    : [...modelIds, modelId];
+  const visible = next.filter((id) => supportedIds.includes(id));
+  return visible.length > 0 ? next : modelIds;
 }
 
 /**

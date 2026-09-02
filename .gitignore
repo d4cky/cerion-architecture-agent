@@ -19,3 +19,6 @@ tests/e2e/.auth/
 # Business/proposal documents — kept out of the code repo
 exports/
 *.pdf
+
+# Dry-run scorecards are synthetic — never let one be mistaken for a real baseline
+evals/*-dryrun.*

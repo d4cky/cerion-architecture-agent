@@ -1,0 +1,32 @@
+[
+  {
+    "caseId": "edit-facade-brick",
+    "score": 0.85,
+    "note": "brick reads well, window heads shifted slightly"
+  },
+  {
+    "caseId": "edit-evening-light",
+    "score": 0.7,
+    "note": "warm enough but shadows inconsistent"
+  },
+  {
+    "caseId": "sketch-elevation-terrace",
+    "score": 0.55,
+    "note": "lost two openings on the right bay"
+  },
+  {
+    "caseId": "massing-tower-podium",
+    "score": 0.8,
+    "note": "volumes held, podium material wrong"
+  },
+  {
+    "caseId": "concept-library",
+    "score": 0.75,
+    "note": "plausible, generic"
+  },
+  {
+    "caseId": "mask-window-swap",
+    "score": 0.9,
+    "note": "clean edit, nothing outside the mask moved"
+  }
+]

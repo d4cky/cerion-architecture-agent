@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   validModelIds,
+  toggleModelId,
+  droppedModelIds,
   buildSubmitOptions,
   statusBadge,
   truncatePrompt,
@@ -106,5 +108,50 @@ describe("id factories", () => {
     expect(freshGeneratorId()).toMatch(/^generator-/);
     expect(freshStyleId()).toMatch(/^style-/);
     expect(freshGeneratorId()).not.toBe(freshGeneratorId());
+  });
+});
+
+// ── A3.2: the "keep at least one" guard must count only VISIBLE models ────────
+describe("toggleModelId", () => {
+  const supported = ["fal-ai/nano-banana-pro", "fal-ai/ideogram/v2"];
+  const stale = "fal-ai/bytedance/seedream/v4.5/edit"; // supported in other workflows, not this one
+
+  it("adds a model that is not selected yet", () => {
+    expect(toggleModelId(["fal-ai/nano-banana-pro"], "fal-ai/ideogram/v2", supported)).toEqual([
+      "fal-ai/nano-banana-pro",
+      "fal-ai/ideogram/v2",
+    ]);
+  });
+
+  it("removes a selected model while another supported one remains", () => {
+    expect(
+      toggleModelId(["fal-ai/nano-banana-pro", "fal-ai/ideogram/v2"], "fal-ai/ideogram/v2", supported),
+    ).toEqual(["fal-ai/nano-banana-pro"]);
+  });
+
+  it("refuses to deselect the last visible model when only a stale id would remain", () => {
+    // The old guard counted the stale id, let the visible selection empty, and validModelIds
+    // then swapped in the default — a model the user never picked.
+    expect(toggleModelId([stale, "fal-ai/ideogram/v2"], "fal-ai/ideogram/v2", supported)).toEqual([
+      stale,
+      "fal-ai/ideogram/v2",
+    ]);
+  });
+
+  it("keeps stale ids in state so the pick returns when the workflow switches back", () => {
+    expect(toggleModelId([stale, "fal-ai/ideogram/v2"], "fal-ai/nano-banana-pro", supported)).toContain(stale);
+  });
+});
+
+// ── A3.1: name the picks the current workflow cannot run ──────────────────────
+describe("droppedModelIds", () => {
+  it("names pinned models the current workflow cannot run", () => {
+    expect(droppedModelIds(["fal-ai/ideogram/v2", "fal-ai/nano-banana-pro"], ["fal-ai/nano-banana-pro"])).toEqual([
+      "fal-ai/ideogram/v2",
+    ]);
+  });
+
+  it("is empty when every pick is supported", () => {
+    expect(droppedModelIds(["fal-ai/nano-banana-pro"], ["fal-ai/nano-banana-pro"])).toEqual([]);
   });
 });
