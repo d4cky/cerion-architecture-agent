@@ -1,0 +1,152 @@
+[
+  {
+    "id": "edit-facade-brick",
+    "workflow": "photoreal_edit",
+    "instruction": "Change the facade cladding to buff brick, keep the glazing pattern.",
+    "sourceImageUrl": "https://example.com/golden/edit-facade-brick.png",
+    "mustPreserve": [
+      "window positions",
+      "roofline",
+      "camera angle"
+    ]
+  },
+  {
+    "id": "edit-evening-light",
+    "workflow": "photoreal_edit",
+    "instruction": "Relight the scene as late afternoon, low warm sun from the left.",
+    "sourceImageUrl": "https://example.com/golden/edit-evening-light.png"
+  },
+  {
+    "id": "edit-remove-cars",
+    "workflow": "photoreal_edit",
+    "instruction": "Remove the parked cars from the forecourt, extend the paving.",
+    "sourceImageUrl": "https://example.com/golden/edit-remove-cars.png"
+  },
+  {
+    "id": "edit-add-planting",
+    "workflow": "photoreal_edit",
+    "instruction": "Add mature street trees along the pavement edge.",
+    "sourceImageUrl": "https://example.com/golden/edit-add-planting.png"
+  },
+  {
+    "id": "edit-timber-soffit",
+    "workflow": "photoreal_edit",
+    "instruction": "Make the entrance soffit warm timber slats.",
+    "sourceImageUrl": "https://example.com/golden/edit-timber-soffit.png",
+    "mustPreserve": [
+      "entrance geometry",
+      "column spacing"
+    ]
+  },
+  {
+    "id": "sketch-elevation-terrace",
+    "workflow": "lineart_render",
+    "instruction": "Render this elevation photorealistically, brick and dark metal, overcast light.",
+    "sourceImageUrl": "https://example.com/golden/sketch-elevation-terrace.png",
+    "mustPreserve": [
+      "every opening",
+      "floor lines"
+    ]
+  },
+  {
+    "id": "sketch-section-atrium",
+    "workflow": "lineart_render",
+    "instruction": "Render this section as a daylit atrium with concrete and glass.",
+    "sourceImageUrl": "https://example.com/golden/sketch-section-atrium.png"
+  },
+  {
+    "id": "sketch-perspective-street",
+    "workflow": "lineart_render",
+    "instruction": "Render this street perspective in early morning light.",
+    "sourceImageUrl": "https://example.com/golden/sketch-perspective-street.png"
+  },
+  {
+    "id": "sketch-courtyard",
+    "workflow": "lineart_render",
+    "instruction": "Render this courtyard sketch with planting and stone paving.",
+    "sourceImageUrl": "https://example.com/golden/sketch-courtyard.png"
+  },
+  {
+    "id": "sketch-roof-detail",
+    "workflow": "lineart_render",
+    "instruction": "Render this roof study as a photoreal zinc standing-seam roof.",
+    "sourceImageUrl": "https://example.com/golden/sketch-roof-detail.png"
+  },
+  {
+    "id": "massing-tower-podium",
+    "workflow": "massing_render",
+    "instruction": "Render this massing as a glass tower on a stone podium.",
+    "sourceImageUrl": "https://example.com/golden/massing-tower-podium.png",
+    "mustPreserve": [
+      "volumes",
+      "proportions",
+      "camera"
+    ]
+  },
+  {
+    "id": "massing-housing-row",
+    "workflow": "massing_render",
+    "instruction": "Render this housing massing in render brick with pitched roofs.",
+    "sourceImageUrl": "https://example.com/golden/massing-housing-row.png"
+  },
+  {
+    "id": "massing-campus",
+    "workflow": "massing_render",
+    "instruction": "Render this campus massing at dusk with warm interior light.",
+    "sourceImageUrl": "https://example.com/golden/massing-campus.png"
+  },
+  {
+    "id": "massing-civic",
+    "workflow": "massing_render",
+    "instruction": "Render this civic building massing in pale precast concrete.",
+    "sourceImageUrl": "https://example.com/golden/massing-civic.png"
+  },
+  {
+    "id": "massing-mixed-use",
+    "workflow": "massing_render",
+    "instruction": "Render this mixed-use block with active ground-floor frontage.",
+    "sourceImageUrl": "https://example.com/golden/massing-mixed-use.png"
+  },
+  {
+    "id": "concept-library",
+    "workflow": "text_to_image",
+    "instruction": "A small civic library in buff brick, deep window reveals, mature trees."
+  },
+  {
+    "id": "concept-house",
+    "workflow": "text_to_image",
+    "instruction": "A rural house in dark stained timber with a standing-seam metal roof."
+  },
+  {
+    "id": "concept-pavilion",
+    "workflow": "text_to_image",
+    "instruction": "A lakeside pavilion, exposed glulam frame, glazed on three sides."
+  },
+  {
+    "id": "concept-school",
+    "workflow": "text_to_image",
+    "instruction": "A two-storey primary school, warm brick, generous glazing, play courtyard."
+  },
+  {
+    "id": "concept-workshop",
+    "workflow": "text_to_image",
+    "instruction": "An industrial workshop conversion with north-light roof glazing."
+  },
+  {
+    "id": "mask-window-swap",
+    "workflow": "photoreal_edit",
+    "instruction": "Replace the masked window with a full-height glazed door.",
+    "sourceImageUrl": "https://example.com/golden/mask-window-swap.png",
+    "maskImageUrl": "https://example.com/golden/mask-window-swap-mask.png",
+    "mustPreserve": [
+      "everything outside the mask"
+    ]
+  },
+  {
+    "id": "mask-signage",
+    "workflow": "photoreal_edit",
+    "instruction": "Remove the signage in the masked area and restore the wall.",
+    "sourceImageUrl": "https://example.com/golden/mask-signage.png",
+    "maskImageUrl": "https://example.com/golden/mask-signage-mask.png"
+  }
+]
