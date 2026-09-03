@@ -37,7 +37,7 @@ in `lib/studio/generatorCard.ts` and the `showNanoPicker`/`showSeedreamPicker` b
 
 ## 0b. Scope of this document
 
-This is a **strategy + design document covering seven workstreams**, not a single implementation
+This is a **strategy + design document covering eight workstreams**, not a single implementation
 plan. It is deliberately broader than one plan should be, so implementation plans are written
 **per phase**, not for the document as a whole:
 
@@ -49,6 +49,8 @@ plan. It is deliberately broader than one plan should be, so implementation plan
   Only the histogram/false-colour item is proposed for near-term build.
 - **Part F (version lifecycle)** is engineering, and is the highest-priority workstream after
   Phase 0 — it is the direct answer to "how do we stay on the newest models".
+- **Part H (flywheel capture)** is a small engineering fix in front of the whole of Part D. Until
+  it lands, the cohort has nothing to measure and the moat claim stays unprovable.
 
 Do not attempt to execute this document end-to-end as one unit of work.
 
@@ -568,22 +570,103 @@ sequencing is right: prove, then claim.
 - [D5 Render pricing](https://visualizee.ai/blog/d5-render-pricing) · [Visioplan — 10 tools compared](https://visioplan.io/en/blog/ai-rendering-tools-architects-comparison-2026)
 - [Spacely — is AI rendering accurate enough](https://www.spacely.ai/blog/is-ai-rendering-accurate-enough-for-architects)
 
+## 6d. Part H — The flywheel captures nothing *(production check, 2026-09-03)*
+
+### H1. What the data says
+
+Phases 0–2 shipped and merged (PR #35). With production live, the flywheel was checked directly:
+
+```
+render_versions total       : 5     (all status "ready")
+  status=approved           : 0
+  qc_score >= 0.85          : 3
+  qc>=0.85 AND not approved : 3
+training_assets             : 0
+firm_loras                  : 0
+```
+
+**No training asset has ever been captured, and no LoRA has ever trained.** Part D rests on this
+mechanism and Part G4 identified it as the one thing no commercial competitor offers — so the
+moat is currently not being filled, and its lift cannot be measured.
+
+### H2. Why, in three layers
+
+1. **Capture fires only on approval.** `captureTrainingAsset` has exactly one call site,
+   `POST /api/versions/[id]/approve`. Rendering and prompting capture nothing.
+2. **The high-QC branch is unreachable.** `shouldCaptureForTraining` returns true for
+   `status === "approved"` **or** `qcScore >= 0.85`. The second clause clearly intends capture
+   without explicit approval, but the only caller is the approve route, where the status is
+   already "approved". The three renders scoring ≥0.85 are exactly what that clause was written
+   to catch, and it never got the chance.
+3. **Nothing would train yet anyway.** `MIN_TRAINING_IMAGES = 10`; there are 5 renders total.
+
+### H3. The root cause is product, not plumbing
+
+The approve button exists and works. **Zero of five renders were approved.** Reading the
+studio's bottom bar explains why:
+
+- `canRenderFinal` does **not** require `status === "approved"` — a user can go straight from
+  render to 4K without ever approving
+- "Approve draft" is a plain bordered button sitting next to "Enhance to 4K", which carries the
+  `cerion-accent` fill and reads as the primary action
+- The helper text says *"Happy with the preview? Approve it"* but never says what approving
+  does for the user
+
+So the natural path for a satisfied user — *I like this, make it big* — skips approval entirely.
+Approval is optional, visually secondary, and unexplained. Zero uptake is the predictable result,
+not a surprise.
+
+### H4. Options
+
+**A — Treat a 4K enhance as an approval signal (recommended).** Paying to finalise a render is
+at least as strong an endorsement as clicking a button labelled "approve": the user spent money
+to keep that specific image. Capture on enhance as well as on approve. Zero added friction, no
+UI change, and the signal stays human rather than delegated to a judge. This alone would have
+captured assets from the existing traffic.
+
+**B — Say what approval is for.** One line at the point of approval: approving is what teaches
+Cerion a practice's house style. Cheap, additive, and it makes the button worth pressing rather
+than merely available.
+
+**C — Resolve the dead `qcScore >= 0.85` branch deliberately.** Either delete it, or make it
+live. **Recommendation: delete it.** Making it live would train a firm's style model on renders
+nobody endorsed, selected by Gemini — the same judge Part B establishes we cannot yet validate
+(§B4, and the `human.ts` gate added in Phase 2). Approval and payment are the only signals in
+the system that mean *a person wanted this*; trading them for an LLM's opinion makes the moat
+cheaper to fill and worth less once filled. Code that reads as if it works but cannot fire is
+worse than no code — it hides the gap.
+
+**Do NOT** widen capture to every render. Volume is not the constraint; endorsement is.
+
+### H5. The cron is unobservable
+
+`/api/cron/train-loras` is scheduled (`0 3 * * *`) and correctly 401s unauthenticated, but there
+is no way to tell whether it runs: with zero training assets a successful tick and a silently
+failing one look identical. `CRON_SECRET` must be set in Vercel or every invocation 401s. Add one
+event per tick (`advanced`, `started`, `eligibleCohorts`) so the worker's health is visible before
+it matters.
+
 ## 7. Sequencing
 
 | Phase | Work | Depends on |
 |---|---|---|
-| **0** | A0 allowlist fix + tests — **urgent, 4.5x live undercharge (F0)** | — |
-| **0** | A3.1 + A3.2 selection-state fixes (independent, small) | — |
-| **1** | A1 registry refactor (behaviour-preserving), then A2 proxy hardening, then A3.3 view-layer cleanup | 0 |
-| **1.5** | F2 exact-id labels + F3 lifecycle states (fold into the A1 refactor) | 1 |
-| **2** | B1 golden set, B2 runner, first baseline across all 6 models | 1 |
+| ~~0~~ | A0 allowlist fix + tests | **shipped, live 2026-09-02** |
+| ~~0~~ | A3.1 + A3.2 selection-state fixes | **shipped, live** |
+| ~~1~~ | A1 registry refactor, A2 proxy hardening, A3.3 view-layer cleanup | **shipped, live** |
+| ~~1.5~~ | F2 exact-id labels + F3 lifecycle states | **shipped, live** |
+| **2** | B2 runner **shipped**; B1 real golden set + first baseline **blocked on source images + spend** | 1 |
+| **H** | Capture on 4K enhance (H3-A) + explain approval (H3-B) + delete the dead branch (H3-C) + cron event (H5) — **small, unblocks all of Part D** | — |
 | **2.5** | F4 saved-style migration + F5 runbook written down | 1.5, 2 |
 | **2.6** | First real bump: eval Nano Banana 2 + Seedream 5 Lite/Pro, adopt what wins (F0 margin case) | 2, 2.5 |
 | **3** | C Labs shelf on existing `feature_flags` | 1, 2 |
 | **4** | E histogram/false-colour quick win | — (parallel) |
 | **5** | D cohort recruitment + instrumentation | parallel from Phase 1 |
 
-Phases 0–3 are sequential; 4 and 5 run alongside. **F6 discovery starts immediately** — the manual sweep needs no code and should not wait for any phase.
+**H is the highest-value remaining work**: it is small, blocked on nothing, and every part of
+D depends on it — until capture happens there is no lift to measure and no moat to claim.
+Phase 2 is blocked on source images and spend approval, so H should go first regardless.
+4 runs alongside anything. **F6 discovery starts immediately** — the manual model sweep needs
+no code and should not wait for any phase.
 
 ## 8. Cadence — the ritual that keeps us current
 
