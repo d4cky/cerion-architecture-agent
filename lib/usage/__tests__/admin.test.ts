@@ -89,7 +89,7 @@ describe("buildAdminUsage", () => {
     const byDate = Object.fromEntries(u.last30.daily.map((d) => [d.date, d]));
     expect(byDate["2026-06-22"].falCost).toBeCloseTo(0.15, 5);
     expect(byDate["2026-06-23"].total).toBeCloseTo(0.032, 5);
-    expect(u.last30.funnel).toEqual({ signups: 3, firstRender: 2, approvedRender: 1, paying: 1 });
+    expect(u.last30.funnel).toEqual({ signups: 3, firstRender: 2, approvedRender: 1, enhancedRender: 0, paying: 1 });
     expect(u.last30.topSpenders[0].userId).toBe("alice");
   });
 
@@ -114,5 +114,36 @@ describe("buildAdminUsage", () => {
     expect(u.today.total).toBeCloseTo(0.45, 5);
     expect(u.today.perUser[0]).toMatchObject({ userId: "alice", renders: 0 });
     expect(u.today.perUser[0].spend).toBeCloseTo(0.45, 5);
+  });
+});
+
+// Since PR #37 a completed 4K enhance endorses the source draft, so it is a second, stronger
+// funnel step than approval — and the one that distinguishes "liked it" from "paid to keep it".
+describe("funnel: 4K enhance", () => {
+  it("counts users who completed a 4K enhance", () => {
+    const u = buildAdminUsage({
+      ...base(),
+      renders: [{ project_id: "pa", cost_usd: 0.15, created_at: "2026-06-22T01:00:00Z", status: "approved" }],
+      events: [
+        { user_id: "alice", type: "generate_done", payload: { action: "enhance" }, created_at: "2026-06-22T02:00:00Z" },
+        { user_id: "alice", type: "generate_done", payload: { action: "enhance" }, created_at: "2026-06-22T03:00:00Z" },
+      ],
+      ledger: [],
+    });
+    expect(u.last30.funnel.enhancedRender).toBe(1); // unique users, not events
+  });
+
+  it("does not count an ordinary generation as an enhance", () => {
+    const u = buildAdminUsage({
+      ...base(),
+      renders: [],
+      events: [{ user_id: "alice", type: "generate_done", payload: {}, created_at: "2026-06-22T02:00:00Z" }],
+      ledger: [],
+    });
+    expect(u.last30.funnel.enhancedRender).toBe(0);
+  });
+
+  it("is zero when nobody has enhanced", () => {
+    expect(buildAdminUsage({ ...base(), renders: [], events: [], ledger: [] }).last30.funnel.enhancedRender).toBe(0);
   });
 });

@@ -157,10 +157,12 @@ export default function AdminUsagePage() {
 
       {data && view === "30d" && (
         <div className="space-y-8">
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {/* Five funnel steps — keep them on one row so the drop-off reads left to right. */}
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <Stat label="Signups" value={String(data.last30.funnel.signups)} />
             <Stat label="First render" value={String(data.last30.funnel.firstRender)} />
             <Stat label="Approved render" value={String(data.last30.funnel.approvedRender)} />
+            <Stat label="Enhanced to 4K" value={String(data.last30.funnel.enhancedRender)} />
             <Stat label="Paying" value={String(data.last30.funnel.paying)} />
           </section>
 
