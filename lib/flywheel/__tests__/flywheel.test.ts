@@ -9,14 +9,17 @@ import {
 import { buildZip, crc32 } from "../zip";
 
 describe("shouldCaptureForTraining", () => {
-  it("captures explicit approvals regardless of score", () => {
-    expect(shouldCaptureForTraining({ status: "approved", qcScore: 0.1 })).toBe(true);
+  it("captures explicit approvals", () => {
+    expect(shouldCaptureForTraining({ status: "approved" })).toBe(true);
   });
-  it("captures high-QC renders even without approval", () => {
-    expect(shouldCaptureForTraining({ status: "ready", qcScore: 0.9 })).toBe(true);
-  });
-  it("skips low-QC, unapproved renders", () => {
-    expect(shouldCaptureForTraining({ status: "ready", qcScore: 0.5 })).toBe(false);
+
+  // The QC score is no longer a parameter, so an unendorsed render cannot be captured by
+  // construction rather than by policy. A high score is Gemini's opinion, and the eval harness
+  // establishes we cannot yet validate that judge; approving, or paying to render at 4K, is the
+  // only signal that means a person wanted this.
+  it("captures nothing else", () => {
+    expect(shouldCaptureForTraining({ status: "ready" })).toBe(false);
+    expect(shouldCaptureForTraining({ status: null })).toBe(false);
     expect(shouldCaptureForTraining({})).toBe(false);
   });
 });

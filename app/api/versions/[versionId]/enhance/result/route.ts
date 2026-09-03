@@ -6,6 +6,7 @@ import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
+import { endorseVersion } from "@/lib/flywheel/endorse";
 
 // Poll + finalize: checks the queued upscale and, once COMPLETED, persists the 4K image
 // and inserts the final version. Returns { status: "pending" } while it's still running,
@@ -114,6 +115,13 @@ export async function POST(
     type: "generate_done",
     payload: { model: modelId, cost: poll.costUsd, sourceVersionId, action: "enhance" },
   });
+
+  // Data flywheel: paying to render at 4K endorses the SOURCE draft — the user spent money to
+  // keep that specific image, which is at least as strong a signal as clicking Approve, and in
+  // practice the only one anybody was giving. Endorse the source, never this 4K row: the 4K
+  // image comes from clarity-upscaler, so training a style LoRA on it would teach the upscaler's
+  // characteristics rather than the practice's. Best-effort; never blocks the render.
+  await endorseVersion(supabase, { versionId: sourceVersionId, userId: user.id });
 
   const signedUrl = publicUrl(path);
   if (!title && source.feedback_text) {
