@@ -554,8 +554,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               {isTrashed
                 ? "Restore this project from trash to approve drafts or generate new versions."
                 : isApproved
-                  ? "Approved — render a final high-res version when ready."
-                  : "Happy with the preview? Approve it, or switch to Create to revise."}
+                  ? "Approved — this render now counts toward your practice's style model. Render a final high-res version when ready."
+                  : "Approve the drafts you'd stand behind — they train your practice's style model. Enhancing to 4K approves too."}
             </p>
             <div className="flex flex-col gap-2 sm:flex-row">
               <button

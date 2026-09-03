@@ -18,7 +18,7 @@ export async function captureTrainingAsset(
       .eq("id", versionId)
       .maybeSingle();
     if (!v) return false;
-    if (!shouldCaptureForTraining({ status: v.status, qcScore: v.qc_score })) return false;
+    if (!shouldCaptureForTraining({ status: v.status })) return false;
 
     const { data: p } = await sb
       .from("projects")

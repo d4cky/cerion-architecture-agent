@@ -1,16 +1,23 @@
 // Pure flywheel logic — no DB/network, fully unit-testable. The cron worker supplies the rows.
 
-/** Minimum approved/high-QC examples before a style LoRA is worth training. */
+/** Minimum endorsed examples before a style LoRA is worth training. */
 export const MIN_TRAINING_IMAGES = 10;
-/** QC score at or above which a render is good enough to learn from (even if not explicitly approved). */
-export const HIGH_QC_THRESHOLD = 0.85;
 /** Default training steps for fal flux LoRA training. */
 export const DEFAULT_TRAINING_STEPS = 1000;
 
-/** A render is training-worthy when the firm approved it, or QC graded it highly. */
-export function shouldCaptureForTraining(opts: { status?: string | null; qcScore?: number | null }): boolean {
-  if (opts.status === "approved") return true;
-  return (opts.qcScore ?? 0) >= HIGH_QC_THRESHOLD;
+/**
+ * A render is training-worthy only once a person has endorsed it — by approving it, or by
+ * paying to render it at 4K (see lib/flywheel/endorse.ts), which marks it approved.
+ *
+ * This used to also accept any render QC scored above 0.85. That clause could never fire (its
+ * only caller was the approve route, where the status is already "approved"), and making it fire
+ * would have been worse than leaving it dead: a high QC score is Gemini's opinion, and the eval
+ * harness establishes that we cannot yet validate that judge. Training a practice's house-style
+ * model on renders nobody endorsed, chosen by an unvalidated judge, makes the moat cheaper to
+ * fill and worth less once filled.
+ */
+export function shouldCaptureForTraining(opts: { status?: string | null }): boolean {
+  return opts.status === "approved";
 }
 
 export interface CohortAsset {
