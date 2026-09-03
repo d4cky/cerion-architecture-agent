@@ -76,7 +76,18 @@ export interface AdminUsage {
   last30: {
     daily: DailyPoint[];
     topSpenders: TopSpender[];
-    funnel: { signups: number; firstRender: number; approvedRender: number; paying: number };
+    /**
+     * Where people stop. `enhancedRender` is the strongest step: since PR #37 a completed 4K
+     * enhance endorses the source draft, so it separates "liked it" from "paid to keep it" —
+     * and it is what feeds the training flywheel.
+     */
+    funnel: {
+      signups: number;
+      firstRender: number;
+      approvedRender: number;
+      enhancedRender: number;
+      paying: number;
+    };
   };
 }
 
@@ -234,10 +245,17 @@ export function buildAdminUsage(input: {
     renderUsers.add(uid);
     if (r.status === "approved") approvedUsers.add(uid);
   }
+  // Unique users, not events: one architect enhancing ten drafts is one user reaching the step.
+  const enhancedUsers = new Set(
+    events
+      .filter((e) => e.type === "generate_done" && e.payload?.action === "enhance" && e.user_id)
+      .map((e) => e.user_id as string),
+  );
   const funnel = {
     signups: profiles.length,
     firstRender: renderUsers.size,
     approvedRender: approvedUsers.size,
+    enhancedRender: enhancedUsers.size,
     paying: profiles.filter((p) => asTier(p.tier) === "paid").length,
   };
 

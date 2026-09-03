@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { logEvent } from "@/lib/events";
 import { selectTrainableCohorts } from "@/lib/flywheel/cohorts";
 import { assembleDatasetZip, submitLoraTraining, pollLoraTraining } from "@/lib/flywheel/training";
 
@@ -70,6 +71,14 @@ async function handle(req: NextRequest) {
       await sb.from("firm_loras").update({ status: "failed", error: (e as Error).message }).eq("id", row.id);
     }
   }
+
+  // Record every tick. With no training assets a healthy run and a silently failing one look
+  // identical from outside — this event is the only evidence the worker ran at all, and its
+  // absence over a day is the signal that CRON_SECRET is unset or the schedule is not firing.
+  await logEvent(sb, {
+    type: "cron_train_loras",
+    payload: { advanced, started, eligibleCohorts: cohorts.length },
+  });
 
   return NextResponse.json({ advanced, started, eligibleCohorts: cohorts.length });
 }
