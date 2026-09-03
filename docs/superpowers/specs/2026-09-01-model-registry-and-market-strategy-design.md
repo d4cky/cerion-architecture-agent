@@ -638,6 +638,31 @@ worse than no code — it hides the gap.
 
 **Do NOT** widen capture to every render. Volume is not the constraint; endorsement is.
 
+### H4b. Neither endorsement path is exercised *(checked while implementing H3)*
+
+Implementing H3-A prompted a second look at production, and it is worse than H1 suggested:
+
+```
+render_versions with source="final" (a completed 4K enhance) : 0
+render_versions with status="approved"                       : 0
+```
+
+**No 4K enhance has ever completed either.** So H3-A removes a real structural blocker, but it
+will not by itself produce training data — nobody is reaching *either* terminal action. Five
+renders exist in total, across two projects and four profiles.
+
+The honest reading: the flywheel is not so much broken as untested. There is almost no usage to
+capture. H3 makes capture work when endorsement happens; it does not make endorsement happen.
+
+**This reorders the strategy.** Part D assumes a cohort producing approved renders, and Part G4
+treats the flywheel as the moat. Both presuppose engagement that does not yet exist. Before
+recruiting design partners, the question to answer is why the five renders that were generated
+led to no approval, no 4K, and no second session — because a cohort of ten practices behaving the
+same way produces ten times nothing.
+
+Cheapest way to find out: watch one architect use it once. At this volume, analytics cannot tell
+you what a single session will.
+
 ### H5. The cron is unobservable
 
 `/api/cron/train-loras` is scheduled (`0 3 * * *`) and correctly 401s unauthenticated, but there
@@ -655,15 +680,19 @@ it matters.
 | ~~1~~ | A1 registry refactor, A2 proxy hardening, A3.3 view-layer cleanup | **shipped, live** |
 | ~~1.5~~ | F2 exact-id labels + F3 lifecycle states | **shipped, live** |
 | **2** | B2 runner **shipped**; B1 real golden set + first baseline **blocked on source images + spend** | 1 |
-| **H** | Capture on 4K enhance (H3-A) + explain approval (H3-B) + delete the dead branch (H3-C) + cron event (H5) — **small, unblocks all of Part D** | — |
+| ~~H~~ | H3 A+B+C — capture on 4K enhance, explain approval, delete the dead clause | **PR #37** |
+| **H5** | One event per cron tick — the worker is currently unobservable | — |
+| **H6** | Find out why 5 renders produced 0 approvals and 0 4K enhances (H4b). Watch one architect use it. **Gates Part D** | — |
 | **2.5** | F4 saved-style migration + F5 runbook written down | 1.5, 2 |
 | **2.6** | First real bump: eval Nano Banana 2 + Seedream 5 Lite/Pro, adopt what wins (F0 margin case) | 2, 2.5 |
 | **3** | C Labs shelf on existing `feature_flags` | 1, 2 |
 | **4** | E histogram/false-colour quick win | — (parallel) |
 | **5** | D cohort recruitment + instrumentation | parallel from Phase 1 |
 
-**H is the highest-value remaining work**: it is small, blocked on nothing, and every part of
-D depends on it — until capture happens there is no lift to measure and no moat to claim.
+**H6 is now the highest-value remaining work.** H3 (PR #37) removed the structural blockers, but
+production shows neither endorsement path is reached at all — so the constraint is usage, not
+plumbing. Part D cannot start until that is understood: a cohort of ten practices behaving like
+the current five produces ten times nothing.
 Phase 2 is blocked on source images and spend approval, so H should go first regardless.
 4 runs alongside anything. **F6 discovery starts immediately** — the manual model sweep needs
 no code and should not wait for any phase.
