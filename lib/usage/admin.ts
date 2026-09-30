@@ -273,7 +273,7 @@ function summarize(e: EventRow): string {
     case "generate_done":
       return `${p.model ?? "?"} · $${num(p.cost).toFixed(4)} · qc ${p.score ?? "?"}`;
     case "generate_failed":
-      return `${p.provider ?? "fal"} ${p.status ?? ""} · ${String(p.failure_reason ?? "").slice(0, 80)}`;
+      return `${p.model ?? p.provider ?? "engine"} ${p.status ?? ""} · ${String(p.failure_reason ?? "").slice(0, 80)}`;
     case "ai_call":
       return `${p.model ?? "?"} · ${num(p.input_tokens)}→${num(p.output_tokens)} tok · $${num(p.estimated_cost_usd).toFixed(5)}`;
     case "spend_rejected":

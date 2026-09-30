@@ -58,7 +58,7 @@ export async function runBatch(
   const { signal } = options;
 
   // 1. Preflight: today's usage (server-computed) vs the batch estimate. A courtesy check so the
-  //    user hears "these cards won't fit" up front — the fal proxy's reservations are the real gate.
+  //    user hears "these cards won't fit" up front — the engine gateway's reservations are the real gate.
   const spendRes = await fetch("/api/spend", { cache: "no-store" });
   if (!spendRes.ok) throw new Error("spend_check_failed");
   const { spentUsd, capUsd } = (await spendRes.json()) as { spentUsd: number; capUsd: number | null };

@@ -2,12 +2,12 @@ import { describe, it, expect } from "vitest";
 import { defaultModelIdsFor, controlsFor, fallbackModelIdFor } from "../modelPicker";
 import type { InputType } from "@/lib/engine/types";
 
-const CANNY = "fal-ai/flux-control-lora-canny";
-const DEPTH = "fal-ai/flux-control-lora-depth";
-const FILL = "fal-ai/flux-lora-fill";
-const NANO = "fal-ai/nano-banana-pro/edit";
-const SEEDREAM = "fal-ai/bytedance/seedream/v4.5/edit";
-const IDEOGRAM = "fal-ai/ideogram/v2";
+const CANNY = "structural-lines";
+const DEPTH = "structural-depth";
+const FILL = "surgical-fill";
+const NANO = "nano-banana-pro";
+const SEEDREAM = "seedream-4.5";
+const IDEOGRAM = "ideogram-v2";
 
 const ALL_KINDS: InputType[] = ["photoreal_edit", "lineart_render", "massing_render", "text_to_image"];
 
@@ -66,7 +66,7 @@ describe("controlsFor", () => {
   });
 
   it("offers nothing for an unknown id", () => {
-    expect(controlsFor(["fal-ai/not-a-model"])).toEqual([]);
+    expect(controlsFor(["not-a-model"])).toEqual([]);
   });
 });
 

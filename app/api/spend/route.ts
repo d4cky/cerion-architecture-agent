@@ -10,7 +10,7 @@ export type { UsageStatus as SpendStatus } from "@/lib/usage/status";
 export const dynamic = "force-dynamic";
 
 // The calling user's usage for today: plan, spent, cap, remaining, reset time, state. Computed by
-// the same SQL (spend_status) the fal proxy's reservations are checked against, so the meter can
+// the same SQL (spend_status) the engine gateway's reservations are checked against, so the meter can
 // never disagree with when generation is actually refused. Every usage surface reads this.
 export async function GET() {
   const supabase = await createClient();

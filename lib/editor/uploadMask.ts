@@ -1,6 +1,6 @@
 "use client";
 
-import { fal } from "@/lib/falClient";
+import { uploadImageToStorage } from "@/lib/storage/uploadClient";
 
 /** Decode a PNG data URL into a Blob (browser only). */
 function dataUrlToBlob(dataUrl: string): Blob {
@@ -13,13 +13,12 @@ function dataUrlToBlob(dataUrl: string): Blob {
 }
 
 /**
- * Upload a client-painted mask (a PNG data URL) to fal storage through the guarded proxy and
- * return a URL the fill model can fetch for `mask_url`. fal can't read a data: URL directly, and
- * the storage upload path is already on the proxy allowlist, so the FAL_KEY still never leaves
- * the server.
+ * Upload a client-painted mask (a PNG data URL) to our storage and return its CDN URL, which the
+ * masked-fill model reads as its mask. Models can't read a data: URL, and our CDN is the only
+ * host the engine gateway accepts image URLs from.
  */
-export async function uploadMaskToFal(maskDataUrl: string): Promise<string> {
+export async function uploadMask(maskDataUrl: string): Promise<string> {
   const blob = dataUrlToBlob(maskDataUrl);
   const file = new File([blob], "mask.png", { type: "image/png" });
-  return fal.storage.upload(file);
+  return (await uploadImageToStorage(file)).url;
 }

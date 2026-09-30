@@ -20,6 +20,7 @@ done
 echo "applied $(ls "$ROOT"/supabase/migrations/*.sql | wc -l) migrations"
 
 "${PSQL[@]}" -d "$DB" -f "$ROOT/supabase/tests/identity_and_usage.test.sql" 2>&1 | grep -E "^psql:.*(NOTICE|ERROR)" | sed -E 's/^psql:[^:]+:[0-9]+: //'
+"${PSQL[@]}" -d "$DB" -f "$ROOT/supabase/tests/engine_and_contact.test.sql" 2>&1 | grep -E "^psql:.*(NOTICE|ERROR)" | sed -E 's/^psql:[^:]+:[0-9]+: //'
 
 # Concurrency: 20 sessions race to reserve $0.15 against a fresh trial user's $0.50 cap.
 # Exactly 3 may win; any other number means the critical section is broken.

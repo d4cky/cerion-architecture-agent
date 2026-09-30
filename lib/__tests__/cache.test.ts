@@ -9,7 +9,7 @@ function makeVersion(overrides: Partial<RenderVersion>): RenderVersion {
     parent_id: null,
     feedback_text: null,
     image_url: "https://example.com/img.png",
-    model_used: "fal-ai/nano-banana-pro/edit",
+    model_used: "nano-banana-pro",
     qc_score: 0.85,
     status: "ready",
     resolution: "draft",

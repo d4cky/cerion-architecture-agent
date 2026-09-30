@@ -1,5 +1,5 @@
 // The single usage model every surface renders: header meter, dashboard, studio, account page,
-// board preflight — and the shape the 402 from the fal proxy carries. Pure and client-safe; the
+// board preflight — and the shape the 402 from the engine gateway carries. Pure and client-safe; the
 // server builds it from the ledger (lib/usage/ledger.ts), the browser only ever displays it.
 // See docs/ACCOUNTS_AND_USAGE.md §4.
 import { MODEL_SPECS } from "@/lib/engine/models/registry";
@@ -202,7 +202,7 @@ export function usageCopy(s: UsageStatus, now: Date = new Date()): UsageCopy {
   }
 }
 
-/** Parse the 402 body the fal proxy / headless route return when a reservation is refused. */
+/** Parse the 402 body the engine gateway / headless route return when a reservation is refused. */
 export interface SpendRefusal {
   error: "spend_cap_exceeded_per_user" | "spend_cap_exceeded_global";
   spent: number;

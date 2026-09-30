@@ -1,4 +1,4 @@
-// Access inputs for the money paths (fal proxy, headless render): tier + approval + self-set cap,
+// Access inputs for the money paths (engine gateway, headless render): tier + approval + self-set cap,
 // read from the user's profile. The spend decision itself lives in SQL (spend_reserve, 0030) with
 // a legacy fallback in lib/usage/ledger.ts — see docs/ACCOUNTS_AND_USAGE.md §4.
 import type { SupabaseClient } from "@supabase/supabase-js";

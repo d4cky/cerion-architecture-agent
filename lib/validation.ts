@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isFalAssetUrl } from "@/lib/fal/assetHost";
+import { isOwnAssetUrl } from "@/lib/storage/assetHost";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
@@ -8,6 +8,34 @@ export const ALLOWED_UPLOAD_MIME_TYPES = ["text/plain"] as const;
 export const modeSchema = z.enum(["quality", "latency", "cost"]);
 export const resolutionSchema = z.enum(["draft", "final"]);
 export const inputKindSchema = z.enum(["photoreal_edit", "lineart_render", "massing_render", "text_to_image"]);
+
+/** An image on our own CDN — the only URLs the server fetches or hands to a model. */
+export const ownAssetUrlSchema = z.string().url().max(2048).refine(isOwnAssetUrl, { message: "must be an uploaded asset URL" });
+
+export const aspectRatioSchema = z.enum(["auto", "1:1", "5:4", "4:5", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]);
+export const seedreamSizeSchema = z.enum([
+  "square_hd", "square", "portrait_4_3", "portrait_16_9", "landscape_4_3", "landscape_16_9", "auto_2K", "auto_4K",
+]);
+
+// POST /api/engine/jobs: one model call through the engine gateway. The model is a neutral key;
+// only what a model reads is accepted (mode, model lists and geometry lock are orchestration,
+// already folded into the instruction by the time a model is called).
+export const engineJobSchema = z.object({
+  model: z.string().min(1).max(64),
+  input: z.object({
+    instruction: z.string().trim().min(1).max(8000),
+    inputType: inputKindSchema,
+    resolution: resolutionSchema.default("draft"),
+    sourceImageUrl: ownAssetUrlSchema.optional(),
+    referenceImageUrls: z.array(ownAssetUrlSchema).max(8).optional(),
+    maskImageUrl: ownAssetUrlSchema.optional(),
+    aspectRatio: aspectRatioSchema.optional(),
+    seedreamSize: seedreamSizeSchema.optional(),
+    seed: z.number().int().min(0).max(4_294_967_295).optional(),
+    styleProjectId: z.string().uuid().optional(),
+  }),
+});
+export type EngineJobInput = z.infer<typeof engineJobSchema>;
 
 export const createProjectSchema = z.object({
   title: z.string().trim().min(1).max(120),
@@ -22,11 +50,11 @@ export const recordVersionSchema = z.object({
   projectId: z.string().uuid(),
   parentVersionId: z.string().uuid().optional(),
   instruction: z.string().trim().min(1).max(2000),
-  modelUsed: z.string(),
+  modelUsed: z.string().min(1).max(64),
   qcScore: z.number().min(0).max(1),
-  // Host-restricted to fal domains: the server fetches this URL to persist the image,
-  // so an unrestricted URL would be an SSRF vector.
-  falImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be an uploaded asset URL" }),
+  // Host-restricted to our CDN: the server fetches this URL to persist the image, so an
+  // unrestricted URL would be an SSRF vector. Engine outputs and editor exports both land there.
+  imageUrl: ownAssetUrlSchema,
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),
@@ -49,8 +77,8 @@ export const enhanceVersionSchema = z.object({
 
 export const enhanceResultSchema = z.object({
   projectId: z.string().uuid(),
-  requestId: z.string().min(1).max(200),
-  modelId: z.string().min(1).max(200),
+  /** The sealed job token the enhance submit returned. */
+  job: z.string().min(1).max(2048),
 });
 
 export const renameVersionSchema = z.object({
@@ -161,9 +189,9 @@ export const headlessRenderSchema = z
   .object({
     projectId: z.string().uuid(),
     instruction: z.string().trim().min(1).max(2000),
-    // Either an inline viewport capture (uploaded server-side) or an already-hosted fal URL.
+    // Either an inline viewport capture (stored server-side) or an image already on our CDN.
     sourceImageB64: z.string().min(1).max(MAX_HEADLESS_B64_LEN).optional(),
-    sourceImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be an uploaded asset URL" }).optional(),
+    sourceImageUrl: ownAssetUrlSchema.optional(),
     inputKind: inputKindSchema.default("photoreal_edit"),
     aspectRatio: z.string().max(12).optional(),
     mode: modeSchema.default("cost"),

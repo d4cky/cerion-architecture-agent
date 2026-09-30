@@ -7,7 +7,7 @@ import { join, resolve, dirname } from "node:path";
 // a client component imports) may pull it in. Server components read it through lib/landing/facts.ts.
 
 const ROOT = process.cwd();
-const FORBIDDEN_IMPORTS = ["@/lib/engine/models/registry", "@/lib/landing/facts", "@/lib/engine/adapters", "@/lib/falClient"];
+const FORBIDDEN_IMPORTS = ["@/lib/engine/models/registry", "@/lib/landing/facts", "@/lib/engine/adapters", "@/lib/engine/providers"];
 const FORBIDDEN_TEXT = [/fal-ai\//, /\bfal\.(ai|run|media)\b/i, /\bGemini\b/, /\bSupabase\b(?! session cookie)/, /Cloudflare/, /\bR2\b/];
 
 function files(dir: string, acc: string[] = []): string[] {
@@ -67,4 +67,35 @@ describe("landing bundle hygiene", () => {
       }
     });
   }
+});
+
+// The signed-in app is private, but anyone can open DevTools on it. Nothing a browser loads may
+// name the image provider or reach the server-only provider layer: models are neutral keys, every
+// call goes through /api/engine/jobs, and outputs come back on our own CDN.
+const PROVIDER_MODULES = [/@\/lib\/engine\/providers/, /@\/lib\/engine\/gateway/, /@\/lib\/engine\/serverAdapters/, /@fal-ai\//, /\.\.?\/(?:providers|gateway|serverAdapters)\b/];
+const PROVIDER_TEXT = [/fal-ai\//, /\bfal\.(ai|run|media)\b/i, /\bFAL_KEY\b/, /\/api\/fal\b/];
+
+const appClientEntries = ["app", "components", "hooks", "lib"]
+  .flatMap((d) => files(join(ROOT, d)))
+  .filter((f) => /^"use client"/.test(readFileSync(f, "utf8")));
+
+describe("app bundle hygiene", () => {
+  it("finds the app's client components", () => {
+    expect(appClientEntries.length).toBeGreaterThan(40);
+  });
+
+  it("no client-reachable module imports the provider layer or names the provider", () => {
+    const offenders: string[] = [];
+    const reached = new Set<string>();
+    for (const entry of appClientEntries) reach(entry, reached);
+    for (const mod of reached) {
+      const src = readFileSync(mod, "utf8");
+      for (const m of src.matchAll(/(?:import|export)\s+(type\s+)?[^;]*?from\s+"([^"]+)"/g)) {
+        if (!m[1] && PROVIDER_MODULES.some((re) => re.test(m[2]))) offenders.push(`${mod.slice(ROOT.length + 1)} imports ${m[2]}`);
+      }
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      for (const re of PROVIDER_TEXT) if (re.test(code)) offenders.push(`${mod.slice(ROOT.length + 1)} contains ${re}`);
+    }
+    expect(offenders).toEqual([]);
+  });
 });

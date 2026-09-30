@@ -3,8 +3,9 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { verifyApiToken, bearerFromHeader } from "@/lib/headless/auth";
 import { headlessRenderSchema } from "@/lib/validation";
 import { orchestrate, worstCaseCostUsd } from "@/lib/engine/orchestrator";
-import { fal } from "@/lib/falClient";
-import { renderPath, publicUrl } from "@/lib/storage";
+import { serverAdapters } from "@/lib/engine/serverAdapters";
+import { renderPath, publicUrl, RENDER_CACHE_SECONDS } from "@/lib/storage";
+import { r2Put } from "@/lib/storage/r2";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { readUserCapInputs } from "@/lib/usage/enforce";
 import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
@@ -18,7 +19,7 @@ export const maxDuration = 120; // a draft render + QC can run tens of seconds s
 
 /**
  * Headless render for native CAD plugins. Authenticated by an API token (not a session). Reuses
- * the same engine, spend cap and rate limiting as the web app; the FAL_KEY stays server-side.
+ * the same engine, spend cap and rate limiting as the web app; provider keys stay server-side.
  */
 export async function POST(req: NextRequest) {
   const sb = createServiceClient();
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   if (!canUseApp({ email: null, tier: access.tier, approved: access.approved }))
     return NextResponse.json({ error: "not_approved" }, { status: 403 });
 
-  // 6) Active firm/user LoRA, if trained.
+  // 6) Active firm/user house style, if trained.
   const { data: lora } = await sb
     .from("firm_loras")
     .select("lora_url")
@@ -74,13 +75,13 @@ export async function POST(req: NextRequest) {
     sourceImageUrl: b.sourceImageUrl,
     aspectRatio: b.aspectRatio as AspectRatio | undefined,
     geometryLock: true,
-    loraUrl: (lora as { lora_url?: string } | null)?.lora_url ?? undefined,
   };
+  const adapters = serverAdapters({ styleUrl: (lora as { lora_url?: string } | null)?.lora_url ?? undefined });
   const hasSource = !!(b.sourceImageUrl || b.sourceImageB64);
   const reservation = await reserveSpend(sb, {
     userId,
     kind: "fal",
-    costUsd: worstCaseCostUsd({ ...engineInput, sourceImageUrl: hasSource ? "pending-upload" : undefined }),
+    costUsd: worstCaseCostUsd({ ...engineInput, sourceImageUrl: hasSource ? "pending-upload" : undefined }, adapters),
     target: "headless",
   });
   if (!reservation.ok) {
@@ -95,29 +96,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // 8) Resolve the source: inline viewport capture (uploaded to fal) or a hosted fal URL.
+  // 8) Resolve the source: an inline viewport capture is stored on our CDN first (the models
+  //    fetch it from there), or the caller passed an image already on it.
   if (!engineInput.sourceImageUrl && b.sourceImageB64) {
     try {
       const b64 = b.sourceImageB64.replace(/^data:[^;]+;base64,/, "");
       const buf = Buffer.from(b64, "base64");
-      const file = new File([buf], "viewport.png", { type: "image/png" });
-      engineInput.sourceImageUrl = await fal.storage.upload(file);
+      const key = `${userId}/originals/${crypto.randomUUID()}-viewport.png`;
+      await r2Put(key, buf, "image/png", RENDER_CACHE_SECONDS);
+      engineInput.sourceImageUrl = publicUrl(key);
     } catch (e) {
       await releaseSpend(sb, reservation.id);
-      return NextResponse.json({ error: `upload_failed: ${(e as Error).message}` }, { status: 502 });
+      console.error("[headless] capture upload failed:", e instanceof Error ? e.message : e);
+      return NextResponse.json({ error: "upload_failed" }, { status: 502 });
     }
   }
 
   let out: Awaited<ReturnType<typeof orchestrate>>;
   try {
-    out = await orchestrate(engineInput);
+    out = await orchestrate(engineInput, {}, { adapters });
   } catch (e) {
     await releaseSpend(sb, reservation.id);
-    return NextResponse.json({ error: "render_failed", details: [(e as Error).message] }, { status: 502 });
+    console.error("[headless] render failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "render_failed" }, { status: 502 });
   }
   // Charge what the engine actually spent — failed model calls cost nothing, so a total failure
   // settles to ~0 rather than holding the whole reservation.
   await settleSpend(sb, reservation.id, { costUsd: out.totalCostUsd });
+  // Failures are `${modelKey}: ${engineCode}` — neutral by construction, safe to return.
   if (!out.winner) return NextResponse.json({ error: "render_failed", details: out.failures }, { status: 502 });
 
   // 9) Persist the winning image and record the version.
@@ -126,7 +132,8 @@ export async function POST(req: NextRequest) {
   try {
     await persistRenderWithThumb(path, out.winner.imageUrl);
   } catch (e) {
-    return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+    console.error("[headless] persist failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "persist_failed" }, { status: 502 });
   }
 
   const { error } = await sb

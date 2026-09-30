@@ -33,7 +33,7 @@ const nextConfig: NextConfig = {
   // Baseline security headers on every response. `frame-ancestors 'none'` blocks
   // clickjacking; nosniff stops MIME confusion; a tight referrer/permissions policy
   // limits what leaks to third parties. (A full CSP is intentionally omitted — the app
-  // uses an inline theme script plus Supabase/fal hosts; a strict CSP needs a nonce
+  // uses an inline theme script plus Supabase hosts; a strict CSP needs a nonce
   // pipeline and would otherwise break those. frame-ancestors is the safe subset.)
   async headers() {
     return [

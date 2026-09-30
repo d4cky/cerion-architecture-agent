@@ -170,7 +170,7 @@ export default function AdminUsagePage() {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className={TH}>Date</th><th className={TH}>Renders</th><th className={TH}>fal</th>
+                  <th className={TH}>Date</th><th className={TH}>Renders</th><th className={TH}>Image</th>
                   <th className={TH}>AI</th><th className={TH}>Total</th><th className={TH}>Users</th><th className={TH}>Rejections</th>
                 </tr>
               </thead>

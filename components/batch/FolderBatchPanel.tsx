@@ -12,7 +12,7 @@ import type { Resolution } from "@/lib/engine/types";
 import type { RenderVersion } from "@/lib/db/types";
 
 // Pinned to match the existing batch flow (lib/engine: nano-banana edit, draft→1K / final→4K).
-const REVISE_MODEL = "fal-ai/nano-banana-pro/edit";
+const REVISE_MODEL = "nano-banana-pro";
 
 const RESOLUTION_OPTIONS: { value: Resolution; label: string; px: string }[] = [
   { value: "draft", label: "Draft", px: "1K" },
@@ -141,7 +141,7 @@ export function FolderBatchPanel({
         instruction: brief.trim(),
         modelUsed: best.modelId,
         qcScore: best.qc.score,
-        falImageUrl: best.imageUrl,
+        imageUrl: best.imageUrl,
         costUsd: out.totalCostUsd,
         passedThreshold: out.passedThreshold,
         resolution,

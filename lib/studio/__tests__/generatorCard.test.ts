@@ -16,7 +16,7 @@ function gen(over: Partial<ImageGenerator> = {}): ImageGenerator {
     id: "g1",
     name: "Generator A",
     prompt: "glass tower",
-    modelIds: ["fal-ai/nano-banana-pro"],
+    modelIds: ["nano-banana-pro"],
     aspectRatio: "16:9",
     seedreamSize: "landscape_16_9",
     brief: [],
@@ -27,16 +27,16 @@ function gen(over: Partial<ImageGenerator> = {}): ImageGenerator {
 }
 
 describe("validModelIds", () => {
-  const supported = ["fal-ai/nano-banana-pro", "fal-ai/bytedance/seedream"];
+  const supported = ["nano-banana-pro", "seedream-4.5"];
 
   it("keeps only models supported by the current mode", () => {
-    const g = gen({ modelIds: ["fal-ai/nano-banana-pro", "fal-ai/removed-model"] });
-    expect(validModelIds(g, supported)).toEqual(["fal-ai/nano-banana-pro"]);
+    const g = gen({ modelIds: ["nano-banana-pro", "removed-model"] });
+    expect(validModelIds(g, supported)).toEqual(["nano-banana-pro"]);
   });
 
   it("falls back to the default when nothing selected is supported — never empty", () => {
-    const g = gen({ modelIds: ["fal-ai/removed-model"] });
-    expect(validModelIds(g, supported, "fal-ai/nano-banana-pro")).toEqual(["fal-ai/nano-banana-pro"]);
+    const g = gen({ modelIds: ["removed-model"] });
+    expect(validModelIds(g, supported, "nano-banana-pro")).toEqual(["nano-banana-pro"]);
   });
 
   it("returns [] only when there is no fallback at all", () => {
@@ -113,45 +113,45 @@ describe("id factories", () => {
 
 // ── A3.2: the "keep at least one" guard must count only VISIBLE models ────────
 describe("toggleModelId", () => {
-  const supported = ["fal-ai/nano-banana-pro", "fal-ai/ideogram/v2"];
-  const stale = "fal-ai/bytedance/seedream/v4.5/edit"; // supported in other workflows, not this one
+  const supported = ["nano-banana-pro", "ideogram-v2"];
+  const stale = "seedream-4.5"; // supported in other workflows, not this one
 
   it("adds a model that is not selected yet", () => {
-    expect(toggleModelId(["fal-ai/nano-banana-pro"], "fal-ai/ideogram/v2", supported)).toEqual([
-      "fal-ai/nano-banana-pro",
-      "fal-ai/ideogram/v2",
+    expect(toggleModelId(["nano-banana-pro"], "ideogram-v2", supported)).toEqual([
+      "nano-banana-pro",
+      "ideogram-v2",
     ]);
   });
 
   it("removes a selected model while another supported one remains", () => {
     expect(
-      toggleModelId(["fal-ai/nano-banana-pro", "fal-ai/ideogram/v2"], "fal-ai/ideogram/v2", supported),
-    ).toEqual(["fal-ai/nano-banana-pro"]);
+      toggleModelId(["nano-banana-pro", "ideogram-v2"], "ideogram-v2", supported),
+    ).toEqual(["nano-banana-pro"]);
   });
 
   it("refuses to deselect the last visible model when only a stale id would remain", () => {
     // The old guard counted the stale id, let the visible selection empty, and validModelIds
     // then swapped in the default — a model the user never picked.
-    expect(toggleModelId([stale, "fal-ai/ideogram/v2"], "fal-ai/ideogram/v2", supported)).toEqual([
+    expect(toggleModelId([stale, "ideogram-v2"], "ideogram-v2", supported)).toEqual([
       stale,
-      "fal-ai/ideogram/v2",
+      "ideogram-v2",
     ]);
   });
 
   it("keeps stale ids in state so the pick returns when the workflow switches back", () => {
-    expect(toggleModelId([stale, "fal-ai/ideogram/v2"], "fal-ai/nano-banana-pro", supported)).toContain(stale);
+    expect(toggleModelId([stale, "ideogram-v2"], "nano-banana-pro", supported)).toContain(stale);
   });
 });
 
 // ── A3.1: name the picks the current workflow cannot run ──────────────────────
 describe("droppedModelIds", () => {
   it("names pinned models the current workflow cannot run", () => {
-    expect(droppedModelIds(["fal-ai/ideogram/v2", "fal-ai/nano-banana-pro"], ["fal-ai/nano-banana-pro"])).toEqual([
-      "fal-ai/ideogram/v2",
+    expect(droppedModelIds(["ideogram-v2", "nano-banana-pro"], ["nano-banana-pro"])).toEqual([
+      "ideogram-v2",
     ]);
   });
 
   it("is empty when every pick is supported", () => {
-    expect(droppedModelIds(["fal-ai/nano-banana-pro"], ["fal-ai/nano-banana-pro"])).toEqual([]);
+    expect(droppedModelIds(["nano-banana-pro"], ["nano-banana-pro"])).toEqual([]);
   });
 });

@@ -171,7 +171,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(result);
     }
 
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: "qc_unavailable", detail: message }, { status: 503 });
+    // Upstream text stays in our logs; the browser only learns that scoring is unavailable.
+    console.error("[qc] scoring failed:", error instanceof Error ? error.message : error);
+    return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
   }
 }

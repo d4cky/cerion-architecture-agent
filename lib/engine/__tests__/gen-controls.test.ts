@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { orchestrate } from "../orchestrator";
-import { buildModelInput, ALL_ADAPTERS, resolveRuntimeModelId, withModelTimeout } from "../adapters";
-import type { ModelResult, QcVerdict } from "../types";
+import { ALL_ADAPTERS, withModelTimeout } from "../adapters";
+import { requestFor } from "../providers/catalog";
+import type { GenerationInput, ModelResult, QcVerdict } from "../types";
+
+// The provider payload and endpoint the gateway would send for a model key.
+const buildModelInput = (key: string, input: GenerationInput) => requestFor(key, input).input;
+const resolveRuntimeModelId = (key: string, input: GenerationInput) => requestFor(key, input).endpoint;
 
 const pass: QcVerdict = { score: 0.9, pass: true, reasons: [] };
 const fakeGrade = async (): Promise<QcVerdict> => pass;
@@ -215,15 +220,9 @@ describe("resolveRuntimeModelId — endpoint variants", () => {
     expect(runtimeId).toBe("fal-ai/nano-banana-pro");
   });
 
-  it("does not rewrite Seedream endpoint", () => {
-    const runtimeId = resolveRuntimeModelId(seedreamId, {
-      instruction: "create a kitchen",
-      inputType: "photoreal_edit",
-      mode: "cost",
-      resolution: "draft",
-    });
-
-    expect(runtimeId).toBe(seedreamId);
+  it("keeps Seedream on one endpoint whatever the input", () => {
+    const base = { instruction: "create a kitchen", inputType: "photoreal_edit" as const, mode: "cost" as const, resolution: "draft" as const };
+    expect(resolveRuntimeModelId(seedreamId, base)).toBe(resolveRuntimeModelId(seedreamId, { ...base, sourceImageUrl: "s" }));
   });
 });
 
@@ -232,11 +231,11 @@ describe("withModelTimeout", () => {
     vi.useFakeTimers();
     try {
       const pending = new Promise<string>(() => undefined);
-      const timed = withModelTimeout(pending, "fal-ai/nano-banana-pro", 1000);
+      const timed = withModelTimeout(pending, "nano-banana-pro", 1000);
 
       vi.advanceTimersByTime(1000);
 
-      await expect(timed).rejects.toThrow("fal-ai/nano-banana-pro: timed out after 1s");
+      await expect(timed).rejects.toThrow("nano-banana-pro: timed out after 1s");
     } finally {
       vi.useRealTimers();
     }

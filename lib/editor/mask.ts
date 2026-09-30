@@ -130,7 +130,7 @@ export function isMaskEmpty(src: ImageData): boolean {
 /**
  * Bake the mask to a PNG data URL with optional feather (gaussian-ish blur).
  * Output is white-on-transparent so it doubles as both a preview overlay and a
- * fal inpaint mask.
+ * masked-fill model mask.
  */
 export function maskToDataUrl(canvas: HTMLCanvasElement, feather = 0, maxDim = 0): string {
   const scale = maxDim > 0 ? Math.min(1, maxDim / Math.max(canvas.width, canvas.height)) : 1;

@@ -137,14 +137,23 @@ production traffic. (Keep the Supabase bucket until you've confirmed — rollbac
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL | Public |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Your Supabase anon/public key | Public |
 | `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase service_role key | **Server-only** |
-| `FAL_KEY` | Your fal.ai API key | **Server-only** |
+| `FAL_KEY` | Your fal.ai API key (read only by `lib/engine/providers/fal.ts`) | **Server-only** |
+| `ENGINE_JOB_SECRET` | Optional long random string; seals engine job tokens (derived from the service key if unset) | **Server-only** |
 | `GEMINI_API_KEY` | Your Google Gemini API key | **Server-only** |
 | `NEXT_PUBLIC_APP_URL` | `https://your-app.vercel.app` | Public |
 | `RENDERS_BUCKET` | `renders` | Server-only |
 | `RATE_LIMIT_PER_MIN` | `10` | Server-only |
 | `MAX_RESOLUTION` | `draft` | Server-only |
+| `CERION_LEGAL_ENTITY`, `CERION_LEGAL_ADDRESS`, `CERION_COMPANY_NUMBER`, `CERION_GOVERNING_LAW` | Company details shown on the legal pages | Server-only |
+| `CERION_CONTACT_EMAIL`, `CERION_PRIVACY_EMAIL`, `CERION_SECURITY_EMAIL` | Optional **role** inboxes (never a personal address) | Server-only |
+| `TURNSTILE_SECRET_KEY`, `CONTACT_WEBHOOK_URL` | Optional contact-form bot check and new-message ping | Server-only |
 
-> **Critical**: `SUPABASE_SERVICE_ROLE_KEY`, `FAL_KEY`, and `GEMINI_API_KEY` must NOT be prefixed with `NEXT_PUBLIC_`. They must never reach the browser.
+> **Critical**: `SUPABASE_SERVICE_ROLE_KEY`, `FAL_KEY`, `ENGINE_JOB_SECRET` and `GEMINI_API_KEY` must NOT be prefixed with `NEXT_PUBLIC_`. They must never reach the browser.
+
+> **Storage lifecycle**: in the R2 bucket settings, add an object lifecycle rule that deletes objects
+> under the prefix `outputs/` after **30 days**. That is where the engine drops render candidates;
+> every render a user keeps is copied to its own version key, and the Privacy Policy promises the rest
+> are purged.
 
 5. Under **Settings → Functions → Region**, pick the region closest to your users (e.g. `iad1` for US East, `cdg1` for Europe).
 6. Click **Deploy**.
@@ -178,5 +187,6 @@ After the first deploy succeeds:
 | Need real final renders | Set `MAX_RESOLUTION=final` in Vercel env |
 | Rate-limit abuse | Swap `lib/ratelimit.ts` → Upstash Redis (see CC-8) |
 | Storage full (~1 GB free) | Swap `lib/storage.ts` → S3/R2 (see CC-13) |
-| New/better fal model | Add adapter in `lib/engine/adapters.ts` only (see CC-R) |
+| New/better model | Add its spec in `lib/engine/models/registry.ts` and its route in `lib/engine/providers/catalog.ts` (see docs/ENGINE_AND_VENDORS.md) |
+| Move a model to another host | Add a `Provider` in `lib/engine/providers/` and change that model's route — nothing else moves |
 | Teams / clients | Activate `org_id` RLS (see CC-11) |

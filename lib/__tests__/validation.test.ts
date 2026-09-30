@@ -42,12 +42,13 @@ describe("createProjectSchema", () => {
 });
 
 describe("recordVersionSchema", () => {
+  process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL = "https://cdn.example.com";
   const valid = {
     projectId: "123e4567-e89b-12d3-a456-426614174000",
     instruction: "warmer lighting",
-    modelUsed: "fal-ai/nano-banana-pro/edit",
+    modelUsed: "nano-banana-pro",
     qcScore: 0.85,
-    falImageUrl: "https://fal.run/files/abc.png",
+    imageUrl: "https://cdn.example.com/u/outputs/abc.png",
     costUsd: 0.15,
     passedThreshold: true,
   };
@@ -60,8 +61,8 @@ describe("recordVersionSchema", () => {
     expect(recordVersionSchema.safeParse({ ...valid, projectId: "not-a-uuid" }).success).toBe(false);
   });
 
-  it("rejects non-url falImageUrl", () => {
-    expect(recordVersionSchema.safeParse({ ...valid, falImageUrl: "not-a-url" }).success).toBe(false);
+  it("rejects non-url imageUrl", () => {
+    expect(recordVersionSchema.safeParse({ ...valid, imageUrl: "not-a-url" }).success).toBe(false);
   });
 
   it("accepts optional parentVersionId when valid UUID", () => {

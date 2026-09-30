@@ -157,22 +157,24 @@ test("J7: /api/spend reports today's total and the cap", async () => {
   expect(body.cap).toBeGreaterThan(0);
 });
 
-test("J3: proxy refuses a non-fal forward target (403, no spend)", async () => {
-  const res = await api.post("/api/fal", {
-    headers: { "x-fal-target-url": "https://example.com/exfiltrate" },
-    data: {},
+test("J3: the engine gateway refuses provider paths and off-CDN images (400, no spend)", async () => {
+  const provider = await api.post("/api/engine/jobs", {
+    data: { model: "vendor/some-model", input: { instruction: "x", inputType: "text_to_image" } },
   });
-  expect(res.status()).toBe(403);
-  expect((await res.json()).error).toBe("forbidden_target");
+  expect(provider.status()).toBe(400);
+  expect((await provider.json()).error).toBe("unknown_model");
+
+  const offCdn = await api.post("/api/engine/jobs", {
+    data: { model: "seedream-4.5", input: { instruction: "x", inputType: "photoreal_edit", sourceImageUrl: "https://example.com/exfiltrate.png" } },
+  });
+  expect(offCdn.status()).toBe(400);
+  expect((await offCdn.json()).error).toBe("invalid_request");
 });
 
-test("J5/H5: proxy blocks a 4K request on the draft tier (403, no spend)", async () => {
-  // Allowlisted target + 4K body, but NO prompt: if the gate is active we get
-  // resolution_exceeded before any forward; if MAX_RESOLUTION=final were set,
-  // fal would reject the promptless body — either way nothing is generated.
-  const res = await api.post("/api/fal", {
-    headers: { "x-fal-target-url": "https://queue.fal.run/fal-ai/nano-banana-pro" },
-    data: { resolution: "4K" },
+test("J5/H5: the gateway blocks a 4K request on the draft tier (403, no spend)", async () => {
+  // Resolution is checked on the payload the model would receive, before any money moves.
+  const res = await api.post("/api/engine/jobs", {
+    data: { model: "nano-banana-pro", input: { instruction: "x", inputType: "text_to_image", resolution: "final" } },
   });
   expect(res.status(), "resolution gate should refuse 4K on draft tier").toBe(403);
   expect((await res.json()).error).toBe("resolution_exceeded");
@@ -184,15 +186,12 @@ test("J2: rate limit returns 429 above the per-minute cap (best effort)", async 
   // never trip it — treat "not tripped" as inconclusive, not failing.
   let tripped = false;
   for (let i = 0; i < 15; i++) {
-    const res = await api.post("/api/fal", {
-      headers: { "x-fal-target-url": "https://example.com/rate-probe" },
-      data: {},
-    });
+    const res = await api.post("/api/engine/jobs", { data: { model: "rate-probe" } });
     if (res.status() === 429) {
       tripped = true;
       break;
     }
-    expect(res.status()).toBe(403); // pre-trip: allowlist rejection, harmless
+    expect(res.status()).toBe(400); // pre-trip: invalid job, harmless
   }
   test.skip(!tripped, "429 not observed in 15 tries — per-instance limiter spread across serverless instances; verified by unit tests instead");
   expect(tripped).toBe(true);

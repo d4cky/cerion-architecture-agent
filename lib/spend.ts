@@ -18,7 +18,7 @@ export function todayStartIso(): string {
 
 // ── Server-authoritative spend ledger ────────────────────────────────────────────────
 // The spend_ledger table is service-role-only (0027) and is the single source of truth for
-// the daily cap. It is written ONLY at trusted server chokepoints (the fal proxy on a
+// the daily cap. It is written ONLY at trusted server chokepoints (the engine gateway on a
 // successful model submit, and logAiCall for Gemini calls), so a client can neither inflate
 // nor reset it. render_versions.cost_usd / events remain for display + operator dashboards.
 

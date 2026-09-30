@@ -219,14 +219,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setRenderingFinal(true);
     setRenderFinalError(null);
     try {
-      // 1. Submit the upscale to fal's queue (returns fast, doesn't hold a function open).
+      // 1. Queue the 4K enhance (returns fast, doesn't hold a function open).
       const submitRes = await fetch(`/api/versions/${sourceId}/enhance`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId }),
       });
       if (!submitRes.ok) throw new Error(await errorReason(submitRes));
-      const { requestId, modelId } = (await submitRes.json()) as { requestId: string; modelId: string };
+      const { job } = (await submitRes.json()) as { job: string };
 
       // 2. Poll the result route until the render lands. Each poll is a short request, so
       //    nothing blocks on a long-running serverless function regardless of plan limits.
@@ -236,7 +236,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         const pollRes = await fetch(`/api/versions/${sourceId}/enhance/result`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId, requestId, modelId }),
+          body: JSON.stringify({ projectId, job }),
         });
         if (!pollRes.ok) throw new Error(await errorReason(pollRes));
         const data = (await pollRes.json()) as { state: "pending" | "done" | "error"; error?: string } & Partial<RenderVersion>;

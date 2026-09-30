@@ -1,13 +1,14 @@
 /**
  * Dev-only smoke test — Phase 3 acceptance.
- * Runs the engine against fal DIRECTLY (node uses FAL_KEY; the proxy is browser-only).
- * Verifies model slugs + orchestrate logic before any UI exists.
+ * Runs the engine with the SERVER adapters (provider keys from .env; the browser goes through
+ * the engine gateway instead). Verifies the provider catalog + orchestrate logic end to end.
  *
- *   cp .env.example .env && fill FAL_KEY
- *   npx tsx scripts/engine-smoke.ts "https://your/sample-render.png"
+ *   cp .env.example .env && fill the provider key
+ *   npm run smoke -- "https://your/sample-render.png"
  */
 import "dotenv/config";
 import { orchestrate } from "@/lib/engine/orchestrator";
+import { serverAdapters } from "@/lib/engine/serverAdapters";
 
 async function main() {
   const sourceImageUrl = process.argv[2];
@@ -23,6 +24,7 @@ async function main() {
       onCandidate: (r) => console.log(`  candidate: ${r.modelId} (${r.latencyMs}ms)`),
       onGraded: (g) => console.log(`  graded:    ${g.modelId} score=${g.qc.score}`),
     },
+    { adapters: serverAdapters() },
   );
 
   if (!out.winner) {

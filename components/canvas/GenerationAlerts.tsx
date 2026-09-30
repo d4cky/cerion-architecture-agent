@@ -35,9 +35,13 @@ export function GenerationAlerts({
       title: "Generation didn't complete",
       body: "The render service returned an error. This is usually temporary — please try again in a moment.",
     },
-    fal_balance: {
+    engine_unavailable: {
       title: "Rendering is temporarily unavailable",
-      body: "The rendering service is paused for maintenance. Please try again later — this isn't caused by your prompt.",
+      body: "The render engine is busy or paused for maintenance. Please try again shortly — this isn't caused by your prompt.",
+    },
+    content_blocked: {
+      title: "That request was blocked",
+      body: "The model's safety filter declined this prompt or image. Rephrase the instruction and try again.",
     },
     model_timeout: {
       title: "That render took too long",

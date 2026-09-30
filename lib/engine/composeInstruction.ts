@@ -13,7 +13,7 @@ export const MASSING_PREAMBLE =
  * The exact instruction sent to the model. For image edits a geometry directive is prepended
  * so the building stays intact (lock on) or can be reinterpreted (lock off). Text-to-image has
  * nothing to preserve, so it passes through untouched. Shared so the UI can preview it — kept
- * free of any model/fal imports so it's safe to use in client components.
+ * free of any model/provider imports so it's safe to use in client components.
  */
 export function composeInstruction(
   inputType: GenerationInput["inputType"],

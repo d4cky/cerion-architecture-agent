@@ -37,7 +37,7 @@ export async function GET() {
     projects: (projectsRes.data ?? []) as { id: string; user_id: string }[],
     renders: (rendersRes.data ?? []) as RenderRow[],
     events: (eventsRes.data ?? []) as EventRow[],
-    // Released reservations never ran (fal refused the submit) — they aren't spend.
+    // Released reservations never ran (the provider refused the submit) — they aren't spend.
     ledger: ((ledgerRes.data ?? []) as (LedgerRow & { released_at?: string | null })[]).filter((r) => !r.released_at),
     globalCap:
       dbGlobalCap === undefined

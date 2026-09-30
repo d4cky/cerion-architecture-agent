@@ -1,5 +1,5 @@
 import "server-only";
-import { fal } from "@/lib/falClient";
+import { falSdk as fal } from "@/lib/engine/providers/fal";
 import { publicUrl } from "@/lib/storage";
 import { buildZip, type ZipEntry } from "./zip";
 import { DEFAULT_TRAINING_STEPS } from "./cohorts";

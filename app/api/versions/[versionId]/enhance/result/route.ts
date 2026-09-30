@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { enhanceResultSchema } from "@/lib/validation";
-import { pollUpscale } from "@/lib/engine/adapters";
+import { ENHANCE_STEP } from "@/lib/engine/models/registry";
+import { openJob } from "@/lib/engine/gateway/token";
+import { checkJob } from "@/lib/engine/gateway/jobs";
 import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { logEvent } from "@/lib/events";
@@ -27,7 +29,9 @@ export async function POST(
 
   const parsed = enhanceResultSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-  const { projectId, requestId, modelId } = parsed.data;
+  const { projectId, job } = parsed.data;
+  const claims = openJob(job, user.id);
+  if (!claims || claims.k !== ENHANCE_STEP.id) return NextResponse.json({ error: "unknown_job" }, { status: 404 });
 
   const { data: project } = await supabase
     .from("projects")
@@ -62,22 +66,24 @@ export async function POST(
 
   let poll;
   try {
-    poll = await pollUpscale(modelId, requestId);
+    poll = await checkJob(claims);
   } catch (e) {
-    return NextResponse.json(
-      { state: "error", error: e instanceof Error ? e.message : String(e) },
-      { status: 502 },
-    );
+    console.error("[enhance/result] poll failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ state: "error", error: "engine_unavailable" }, { status: 502 });
   }
-  if (poll.status === "pending") return NextResponse.json({ state: "pending" });
-  if (poll.status === "error") return NextResponse.json({ state: "error", error: poll.error }, { status: 502 });
+  if (poll.state === "queued" || poll.state === "running") return NextResponse.json({ state: "pending" });
+  if (poll.state === "failed") {
+    console.error("[enhance/result] failed:", poll.detail);
+    return NextResponse.json({ state: "error", error: poll.code }, { status: 502 });
+  }
 
   const finalVersionId = crypto.randomUUID();
   const path = renderPath(user.id, projectId, finalVersionId);
   try {
-    await persistRenderWithThumb(path, poll.imageUrl);
+    await persistRenderWithThumb(path, poll.outputUrl);
   } catch (e) {
-    return NextResponse.json({ state: "error", error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+    console.error("[enhance/result] persist failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ state: "error", error: "persist_failed" }, { status: 502 });
   }
 
   const title = source.title ? `${source.title} - 4K` : null;
@@ -89,11 +95,11 @@ export async function POST(
       parent_id: sourceVersionId,
       feedback_text: source.feedback_text,
       image_url: path,
-      model_used: modelId,
+      model_used: ENHANCE_STEP.id,
       qc_score: source.qc_score,
       status: "ready",
       resolution: "final",
-      cost_usd: poll.costUsd,
+      cost_usd: ENHANCE_STEP.costUsd,
       aspect_ratio: source.aspect_ratio,
       seedream_size: source.seedream_size,
       batch_id: null,
@@ -113,13 +119,13 @@ export async function POST(
     projectId,
     versionId: finalVersionId,
     type: "generate_done",
-    payload: { model: modelId, cost: poll.costUsd, sourceVersionId, action: "enhance" },
+    payload: { model: ENHANCE_STEP.id, cost: ENHANCE_STEP.costUsd, sourceVersionId, action: "enhance" },
   });
 
   // Data flywheel: paying to render at 4K endorses the SOURCE draft — the user spent money to
   // keep that specific image, which is at least as strong a signal as clicking Approve, and in
   // practice the only one anybody was giving. Endorse the source, never this 4K row: the 4K
-  // image comes from clarity-upscaler, so training a style LoRA on it would teach the upscaler's
+  // image comes from the upscaler, so training a style LoRA on it would teach the upscaler's
   // characteristics rather than the practice's. Best-effort; never blocks the render.
   await endorseVersion(supabase, { versionId: sourceVersionId, userId: user.id });
 

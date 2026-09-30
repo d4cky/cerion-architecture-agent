@@ -23,7 +23,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ versionId: st
   if (!version.feedback_text) return NextResponse.json({ title: null });
 
   if (resolveGeminiAuth().mode === "unavailable") {
-    return NextResponse.json({ error: "title_unavailable", detail: "GEMINI_API_KEY not set" }, { status: 503 });
+    return NextResponse.json({ error: "title_unavailable" }, { status: 503 });
   }
 
   try {
@@ -35,12 +35,11 @@ export async function POST(_req: Request, ctx: { params: Promise<{ versionId: st
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const schemaMissing = /column.*title.*does not exist/i.test(message);
+    if (!schemaMissing) console.error("[title] generation failed:", message);
     return NextResponse.json(
       {
         error: schemaMissing ? "schema_outdated" : "title_generation_failed",
-        detail: schemaMissing
-          ? "Run supabase/migrations/0006_version_title.sql on your Supabase project"
-          : message,
+        ...(schemaMissing ? { detail: "Run supabase/migrations/0006_version_title.sql on your Supabase project" } : {}),
       },
       { status: schemaMissing ? 503 : 502 },
     );

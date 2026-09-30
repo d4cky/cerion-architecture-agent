@@ -4,13 +4,13 @@ import { BASE_URL, STORAGE_STATE, hasStorageState, SKIP_NO_SESSION, makePng } fr
 // D1 live confirmation — the ONE paid generation in this suite (~$0.03 Seedream
 // cost-mode path + ~$0.002 QC). Gated: runs only with QA_LIVE_GEN=1 AND a saved
 // session. Replays the browser orchestrate() flow over HTTP: signed upload →
-// project → proxy submit → queue poll → QC → /api/versions persist → cleanup.
-// Also asserts C2 (storage path persisted, never fal.media) and J6 (cost_usd).
+// project → engine job → job poll → QC → /api/versions persist → cleanup.
+// Also asserts C2 (only our CDN is ever returned or persisted) and J6 (cost_usd).
 
 const LIVE = process.env.QA_LIVE_GEN === "1";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const RENDERS_BUCKET = process.env.RENDERS_BUCKET ?? "renders";
-const SEEDREAM = "fal-ai/bytedance/seedream/v4.5/edit"; // cheapest eligible = cost-mode pick
+const SEEDREAM = "seedream-4.5"; // cheapest eligible = cost-mode pick
 const INSTRUCTION = "Add warm evening lighting to the building exterior.";
 
 test.skip(!LIVE, "QA_LIVE_GEN!=1 — paid generation disabled by default");
@@ -32,12 +32,12 @@ test.afterAll(async () => {
   await api.dispose();
 });
 
-async function proxyPost(target: string, data: unknown) {
+async function startJob(data: unknown) {
   // One retry after 65s in case the J2 rate-limit probe ran in the same minute.
-  let res = await api.post("/api/fal", { headers: { "x-fal-target-url": target }, data });
+  let res = await api.post("/api/engine/jobs", { data });
   if (res.status() === 429) {
     await new Promise((r) => setTimeout(r, 65_000));
-    res = await api.post("/api/fal", { headers: { "x-fal-target-url": target }, data });
+    res = await api.post("/api/engine/jobs", { data });
   }
   return res;
 }
@@ -64,38 +64,32 @@ test("D1/C2/J6: one live Seedream cost-mode generation persists correctly", asyn
   const v0 = versions[0];
   expect(v0.signedUrl).toBeTruthy();
 
-  // Submit to the fal queue through the proxy (exactly what fal.subscribe does).
-  const submit = await proxyPost(`https://queue.fal.run/${SEEDREAM}`, {
-    prompt: INSTRUCTION,
-    image_urls: [v0.signedUrl],
-    num_images: 1,
+  // Start the job on the engine gateway (exactly what the browser adapter does).
+  const submit = await startJob({
+    model: SEEDREAM,
+    input: { instruction: INSTRUCTION, inputType: "photoreal_edit", resolution: "draft", sourceImageUrl: v0.signedUrl },
   });
-  expect(submit.status(), await submit.text()).toBe(200);
-  const { status_url, response_url } = await submit.json();
-  expect(status_url).toContain("fal.run");
+  expect(submit.status(), await submit.text()).toBe(202);
+  const { job } = await submit.json();
+  expect(typeof job).toBe("string");
 
-  // Poll the queue (GETs are not rate-limited) until COMPLETED, ≤ 3 min.
-  let done = false;
-  for (let i = 0; i < 60 && !done; i++) {
+  // Poll the job (polls are not rate-limited) until it lands, ≤ 3 min.
+  let imageUrl = "";
+  for (let i = 0; i < 60 && !imageUrl; i++) {
     await new Promise((r) => setTimeout(r, 3_000));
-    const st = await api.get("/api/fal", { headers: { "x-fal-target-url": status_url } });
-    const body = await st.json().catch(() => ({}));
-    if (body.status === "COMPLETED") done = true;
-    if (body.status === "FAILED") throw new Error(`fal generation FAILED: ${JSON.stringify(body)}`);
+    const body = await (await api.get(`/api/engine/jobs/${job}`)).json().catch(() => ({}));
+    if (body.status === "done") imageUrl = body.imageUrl;
+    if (body.status === "failed") throw new Error(`generation failed: ${JSON.stringify(body)}`);
   }
-  expect(done, "generation did not complete within 3 minutes").toBe(true);
-
-  const result = await (
-    await api.get("/api/fal", { headers: { "x-fal-target-url": response_url } })
-  ).json();
-  const falImageUrl: string = result.images?.[0]?.url;
-  expect(falImageUrl, JSON.stringify(result).slice(0, 300)).toBeTruthy();
+  expect(imageUrl, "generation did not complete within 3 minutes").toBeTruthy();
+  // C2 — the browser only ever sees our own CDN.
+  expect(new URL(imageUrl).host).toBe(new URL(v0.signedUrl).host);
 
   // QC grade (best effort — a QC outage must not fail the generation, mirroring D8).
   let qcScore = 0;
   let passedThreshold = false;
   const qc = await api.post("/api/qc", {
-    data: { imageUrl: falImageUrl, sourceImageUrl: v0.signedUrl, instruction: INSTRUCTION },
+    data: { imageUrl, sourceImageUrl: v0.signedUrl, instruction: INSTRUCTION },
   });
   if (qc.ok()) {
     const verdict = await qc.json();
@@ -111,7 +105,7 @@ test("D1/C2/J6: one live Seedream cost-mode generation persists correctly", asyn
       instruction: INSTRUCTION,
       modelUsed: SEEDREAM,
       qcScore,
-      falImageUrl,
+      imageUrl,
       costUsd: 0.03,
       passedThreshold,
       resolution: "draft",
@@ -122,8 +116,7 @@ test("D1/C2/J6: one live Seedream cost-mode generation persists correctly", asyn
   expect(save.status(), await save.text()).toBe(200);
   const version = await save.json();
 
-  // C2 — stored value is a storage path, never the ephemeral fal URL.
-  expect(version.image_url).not.toContain("fal.media");
+  // C2 — stored value is a storage path, never a URL.
   expect(version.image_url).not.toMatch(/^https?:/);
   expect(version.image_url).toContain(project.id);
   expect(version.signedUrl).toBeTruthy();

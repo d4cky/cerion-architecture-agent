@@ -15,7 +15,7 @@ interface LimitResponse {
 /**
  * Personal daily limit. It can only LOWER the plan's ceiling — the server refuses anything higher
  * (it used to accept $1000 and report it saved while generation stopped at $0.50). $0 pauses all
- * spending; "Use plan limit" clears the personal limit. The fal proxy enforces the same number.
+ * spending; "Use plan limit" clears the personal limit. The engine gateway enforces the same number.
  */
 export default function SpendLimitSettings({ initial }: { initial: UsageStatus }) {
   const queryClient = useQueryClient();

@@ -16,7 +16,7 @@ export async function makeThumb(buf: Buffer): Promise<Buffer> {
     .toBuffer();
 }
 
-/** Persist a full image from an (ephemeral fal) URL to R2. Returns the stored key. */
+/** Persist a full image from a (short-lived engine output) URL to R2. Returns the stored key. */
 export async function persistFromUrl(key: string, url: string): Promise<string> {
   const res = await fetchWithRetry(url);
   const buf = Buffer.from(await res.arrayBuffer());
@@ -24,7 +24,7 @@ export async function persistFromUrl(key: string, url: string): Promise<string> 
 }
 
 /**
- * Persist a render from an (ephemeral fal) URL: store the full image AND a companion thumbnail.
+ * Persist a render from a (short-lived engine output) URL: store the full image AND a companion thumbnail.
  * The thumbnail is best-effort — a failure there must never lose the already-paid-for render, and
  * grids fall back to the full image when a thumb is missing.
  */

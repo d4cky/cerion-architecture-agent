@@ -16,7 +16,7 @@ import type { RenderItem } from "@/app/api/renders/route";
 import type { BatchHistoryEntry } from "@/app/api/batches/route";
 
 // The revise model used across the batch — pinned so the cost preflight matches what runs.
-const REVISE_MODEL = "fal-ai/nano-banana-pro/edit";
+const REVISE_MODEL = "nano-banana-pro";
 
 // Mirrors the engine: nanoResolutionParam maps draft -> 1K, final -> 4K (lib/engine/adapters.ts).
 const RESOLUTION_OPTIONS: { value: Resolution; label: string; px: string; hint: string }[] = [
@@ -157,7 +157,7 @@ export default function BatchPage() {
               instruction: brief.trim(),
               modelUsed: best.modelId,
               qcScore: best.qc.score,
-              falImageUrl: best.imageUrl,
+              imageUrl: best.imageUrl,
               costUsd: out.totalCostUsd,
               passedThreshold: out.passedThreshold,
               resolution,

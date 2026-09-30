@@ -119,11 +119,11 @@ describe("POST /api/qc", () => {
     expect(state.generateCalls).toBe(callsAfterFirst); // served from cache
   });
 
-  it("returns 503 with detail when the model throws", async () => {
+  it("returns 503 without the upstream's error text when the model throws", async () => {
     process.env.GEMINI_API_KEY = "k";
     state.generate = async () => { throw new Error("model boom"); };
     const res = await POST(req({ imageB64: B64, instruction: "unique-throw" }));
     expect(res.status).toBe(503);
-    expect((await res.json()).detail).toContain("model boom");
+    expect(await res.json()).toEqual({ error: "qc_unavailable" });
   });
 });

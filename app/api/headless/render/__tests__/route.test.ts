@@ -79,14 +79,11 @@ vi.mock("@/lib/engine/orchestrator", () => ({
   },
   worstCaseCostUsd: () => 0.3,
 }));
-vi.mock("@/lib/falClient", () => ({
-  fal: {
-    storage: {
-      upload: async () => {
-        if (state.uploadFails) throw new Error("storage down");
-        return "https://v3.fal.media/files/x.png";
-      },
-    },
+vi.mock("@/lib/engine/serverAdapters", () => ({ serverAdapters: () => [] }));
+vi.mock("@/lib/storage/r2", () => ({
+  r2Put: async (key: string) => {
+    if (state.uploadFails) throw new Error("storage down");
+    return key;
   },
 }));
 vi.mock("@/lib/thumbnail", () => ({
@@ -105,7 +102,7 @@ const validBody = {
   sourceImageB64: "aGVsbG8=",
 };
 const winner = {
-  winner: { imageUrl: "https://v3.fal.media/files/out.png", modelId: "fal-ai/nano-banana-pro", qc: { score: 8 } },
+  winner: { imageUrl: "https://upstream.example.net/files/out.png", modelId: "nano-banana-pro", qc: { score: 8 } },
   totalCostUsd: 0.12,
   passedThreshold: true,
   failures: [],
@@ -196,10 +193,11 @@ describe("POST /api/headless/render outcomes", () => {
     expect(state.ledger[0].released).toBe(true);
   });
 
-  it("releases the reservation when the viewport upload fails", async () => {
+  it("releases the reservation when the viewport upload fails, without echoing the cause", async () => {
     state.uploadFails = true;
     const res = await POST(req(validBody));
     expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "upload_failed" });
     expect(state.ledger[0].released).toBe(true);
   });
 
