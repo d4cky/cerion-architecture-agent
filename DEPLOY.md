@@ -7,9 +7,18 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 ## 1. Supabase setup
 
 1. Create a project at [supabase.com](https://supabase.com) (free tier).
-2. Go to **SQL Editor** and run both migration files in order:
-   - `supabase/migrations/0001_init.sql`
-   - `supabase/migrations/0002_rls.sql`
+2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
+   All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
+
+   > **Production status (30 Sept 2026):** everything through 0030 plus 0032, 0033 and 0034 is
+   > applied. **0031_engine_neutral_keys is held on purpose**: it rewrites stored model ids to
+   > neutral keys and stops browsers reading `events`, which the code on `main` still expects. Run
+   > it the moment the engine-gateway branch is deployed, then run it once more to catch rows
+   > written in between (it's idempotent).
+   >
+   > **Before the first training export:** accounts created before the Improve Cerion notice
+   > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
+   > changes), or exclude them in Hub → Training data, before exporting.
 3. Go to **Storage → Buckets → New bucket**. Name it exactly `renders`, set it to **Private**.
 4. Go to **Authentication → URL Configuration** (this controls the magic-link PKCE flow):
    - **Site URL**: `https://architect-loop.vercel.app` — the **product** origin only.
@@ -75,6 +84,11 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    > The **Rate limit for sending emails** field only takes effect with custom SMTP
    > configured — leaving the built-in sender in place keeps the hard 2/hour cap no matter
    > what you type here.
+
+7. **Authentication → Attack Protection** → enable **leaked password protection** (rejects
+   passwords found in known breaches; paid plans). It's the one open item on the database
+   security advisor; the rest it lists are intentional (service-role-only tables, and the RLS
+   helper functions policies need).
 
 ---
 

@@ -1,4 +1,4 @@
--- Assertions for 0031_engine_neutral_keys + 0032_contact_messages. Run by scripts/test-migrations.sh.
+-- Assertions for 0031–0034 (engine keys, contact inbox, Improve Cerion, hardening). Run by scripts/test-migrations.sh.
 \set ON_ERROR_STOP 1
 
 CREATE OR REPLACE FUNCTION pg_temp.check(label text, ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -147,3 +147,19 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  browsers cannot read the training corpus';
 END $$;
 RESET ROLE;
+
+-- ── 0034: security advisor fixes ─────────────────────────────────────────────────────────────
+SELECT pg_temp.check('browsers cannot call the rate limiter or prune it',
+  NOT has_function_privilege('anon', 'consume_rate_limit(text,int,bigint)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'consume_rate_limit(text,int,bigint)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'prune_rate_limits(bigint)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'prune_rate_limits(bigint)', 'EXECUTE'));
+SELECT pg_temp.check('the server can still call the rate limiter',
+  has_function_privilege('service_role', 'consume_rate_limit(text,int,bigint)', 'EXECUTE'));
+SELECT pg_temp.check('trigger and helper functions pin their search_path',
+  (SELECT bool_and(proconfig IS NOT NULL AND 'search_path=public' = ANY(proconfig))
+     FROM pg_proc WHERE proname IN ('profiles_guard', 'spend_day_start') AND pronamespace = 'public'::regnamespace));
+SELECT pg_temp.check('the superseded operator-defaults function is gone',
+  NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'profiles_operator_defaults'));
+SELECT pg_temp.check('RLS helpers stay callable for policies',
+  has_function_privilege('authenticated', 'is_project_owner(uuid)', 'EXECUTE'));
