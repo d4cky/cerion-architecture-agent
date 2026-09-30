@@ -46,7 +46,8 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { HeroLook } from "./story";
 import { TILE_M, type PavilionMaps, type SurfaceMaps } from "./textures";
-import { buildFurnishings, mergeBucket, type Buckets } from "./furniture";
+import { buildFurnishings, mergeBucket, type Buckets, type PlantCrown } from "./furniture";
+import { shrub, tree, type Species, type TreeParts } from "./trees";
 
 export interface CameraSpec {
   position: [number, number, number];
@@ -178,6 +179,11 @@ const P = {
   rug: new Color("#8a7d6b"),
   oak: new Color("#a3744a"),
   books: new Color("#ffffff"),
+  leather: new Color("#7a4526"),
+  ceramic: new Color("#ece7de"),
+  brass: new Color("#c09a5f"),
+  textile: new Color("#ffffff"),
+  paleBark: new Color("#b9b2a6"),
   fire: new Color("#ff8a3d"),
   grass: new Color("#2a3124"),
   hill: new Color("#1d2030"),
@@ -366,6 +372,10 @@ export function buildPavilion(
     rug: std(1),
     oak: withSurface(std(1), maps.timber, surface),
     books: new MeshStandardMaterial({ color: P.clay.clone(), roughness: 0.8, vertexColors: true, clippingPlanes: clip, clipShadows: true }),
+    leather: std(0.55),
+    ceramic: std(0.35),
+    brass: std(0.32, 1),
+    textile: new MeshStandardMaterial({ color: P.clay.clone(), roughness: 0.95, vertexColors: true, clippingPlanes: clip, clipShadows: true }),
   };
   const FINISH: Record<keyof typeof M, Color> = {
     concrete: P.concrete,
@@ -380,6 +390,10 @@ export function buildPavilion(
     rug: P.rug,
     oak: P.oak,
     books: P.books,
+    leather: P.leather,
+    ceramic: P.ceramic,
+    brass: P.brass,
+    textile: P.textile,
   };
   // Self-lit rooms. In the finished render they are HDR (brighter than white) so the bloom picks
   // them up; vertex colours shade each from a dimmer floor to a bright ceiling (see `lit`).
@@ -404,6 +418,7 @@ export function buildPavilion(
       roughness: 0.9,
     }),
     trunk: new MeshStandardMaterial({ color: P.trunk.clone(), roughness: 1 }),
+    birch: new MeshStandardMaterial({ color: P.paleBark.clone(), roughness: 0.9 }),
   };
   world.ground.map = maps.grass.map;
 
@@ -471,8 +486,13 @@ export function buildPavilion(
         o.into.add(mesh);
         return;
       }
-      add(g, mat, { interior: o.interior, edges: (o.edges ?? false) && (extra.edges ?? true), cast: extra.cast });
+      // Sketch lines come from each piece's outline boxes (below), not its soft detailed surfaces.
+      add(g, mat, { interior: o.interior, edges: false, cast: extra.cast });
     };
+    if (o.edges) {
+      const outline = mergeBucket(b.outline);
+      if (outline) edgeSources.push(outline);
+    }
     put(b.fabric, M.fabric);
     put(b.accent, M.accent);
     put(b.rug, M.rug, { edges: false, cast: false });
@@ -480,6 +500,10 @@ export function buildPavilion(
     put(b.metal, M.mullion, { edges: false });
     put(b.stone, M.concrete, { uv: TILE_M.concrete });
     put(b.books, M.books, { edges: false });
+    put(b.leather, M.leather);
+    put(b.ceramic, M.ceramic);
+    put(b.brass, M.brass, { edges: false });
+    put(b.textile, M.textile, { edges: false });
     put(b.glow, o.glow ?? lamps, { edges: false, cast: false });
     put(b.fire, fire, { edges: false, cast: false });
   };
@@ -533,48 +557,77 @@ export function buildPavilion(
   add(box([ux0 + 0.3, ux1 - 0.3, uy1 - 0.2, uy1 - 0.1, lantern, uz1 - 0.2]), ceiling, { cast: false, edges: false, interior: true });
   add(boxUV(box(UPPER_ROOF), TILE_M.concrete), M.concrete);
 
+  // ── The details that make it read as built rather than modelled ────────────────────────────────
+  // A dark steel fascia wraps both roof slabs, dropping just below their soffits.
+  const fascia = ([x0, x1, y0, y1, z0, z1]: B, t: number, drop: number): B[] => [
+    [x0 - t, x1 + t, y0 - drop, y1 + 0.02, z1, z1 + t],
+    [x0 - t, x1 + t, y0 - drop, y1 + 0.02, z0 - t, z0],
+    [x0 - t, x0, y0 - drop, y1 + 0.02, z0, z1],
+    [x1, x1 + t, y0 - drop, y1 + 0.02, z0, z1],
+  ];
+  add(merged([...fascia(ROOF, 0.045, 0.07), ...fascia(UPPER_ROOF, 0.04, 0.05)]), M.mullion);
+  // Two slender columns carry the far corners of the west cantilever; a downpipe runs down the core.
+  const round = (x: number, z: number, y0: number, y1: number, r: number) => new CylinderGeometry(r, r, y1 - y0, 24).translate(x, (y0 + y1) / 2, z);
+  add(mergeGeometries([round(-23.55, 7.8, 0.5, 4.1, 0.07), round(-23.55, -9.6, 0.5, 4.1, 0.07)]) as BufferGeometry, M.mullion);
+  add(round(20.42, 4.86, 0.5, 4.1, 0.05), M.mullion, { edges: false });
+  // Pulls on the sliding doors, and two steps down from the deck to the garden path.
+  const pulls: B[] = [-15.6, -3.0, 7.7].map((x): B => [x - 0.015, x + 0.015, 1.25, 2.25, GLASS[5] + 0.02, GLASS[5] + 0.06]);
+  add(merged(pulls), M.mullion, { edges: false });
+  add(boxUV(merged([[-27.9, -27, 0, 0.17, 0.9, 2.9], [-27.45, -27, 0.17, 0.34, 0.9, 2.9]]), TILE_M.deck), M.deck);
+  // Downlights in the soffit over the deck (finished world only, like the garden lighting).
+  const downlights: BufferGeometry[] = [];
+  for (let x = -22.3; x < 13; x += 3.4) downlights.push(new CylinderGeometry(0.075, 0.075, 0.012, 16).translate(x, GLASS[3] - 0.012, 6.9));
+  for (let z = -8; z < 5; z += 3.2) downlights.push(new CylinderGeometry(0.075, 0.075, 0.012, 16).translate(-22.2, GLASS[3] - 0.012, z));
+  site.add(new Mesh(mergeGeometries(downlights) as BufferGeometry, garden));
+
   // Trees and shrubs: part of the world, not the model — they appear with the finished render.
-  // Each crown is a cloud of foliage cards (alpha cut-out leaf clumps) scattered through an
-  // ellipsoid, which gives the ragged, see-through silhouettes real trees have against a dusk sky.
-  const treeDefs: [x: number, z: number, scale: number][] = [
-    [-38, -34, 0.8], [-27, -44, 0.95], [-14, -40, 0.75], [2, -50, 0.9], [18, -42, 0.8], [33, -52, 0.95], [-48, -14, 0.7], [46, -26, 0.75], [60, -40, 0.85],
-    [-60, -30, 1], [74, -58, 1.05], [-8, -62, 1.1],
-    // A courtyard tree at the east end of the deck, and one by the garden path.
-    [23.8, -8.8, 0.55], [-40, -4, 0.7],
+  // Each is grown in ./trees.ts (trunk, scaffold limbs, branches, leaf masses at the tips); every
+  // leaf mass is a cloud of foliage cards (alpha cut-out leaf clumps), which gives the ragged,
+  // see-through silhouettes real crowns have against a dusk sky. Per-card colour variation keeps
+  // the canopy from reading as one flat green.
+  const treeDefs: [species: Species, x: number, z: number, scale: number][] = [
+    ["broadleaf", -38, -34, 0.8], ["broadleaf", -27, -44, 0.95], ["columnar", -19, -38, 0.8], ["columnar", -16.5, -39, 0.72],
+    ["broadleaf", -12, -41, 0.75], ["broadleaf", 2, -50, 0.9], ["columnar", 9, -44, 0.85], ["broadleaf", 18, -42, 0.8],
+    ["broadleaf", 33, -52, 0.95], ["broadleaf", -48, -14, 0.7], ["broadleaf", 46, -26, 0.75], ["columnar", 52, -33, 0.9],
+    ["broadleaf", 60, -40, 0.85], ["broadleaf", -60, -30, 1], ["broadleaf", 74, -58, 1.05], ["broadleaf", -8, -62, 1.1],
+    // A birch clump at the east end of the deck, and one by the garden path.
+    ["birch", 23.8, -8.8, 0.62], ["birch", -40, -4, 0.8],
   ];
   const shrubDefs: [x: number, z: number, scale: number][] = [
     [-25, -12.5, 1], [-20.5, -13.2, 0.8], [-9, -13, 0.9], [7, -12.8, 0.85], [22, -12.4, 1], [27.5, -6, 0.9], [28, 2, 0.8], [-29, 3.5, 0.9], [-30, -5, 1.1],
   ];
-  const crowns: { x: number; y: number; z: number; rx: number; ry: number; rz: number; cards: number; card: number }[] = [];
-  const trunks: BufferGeometry[] = [];
-  treeDefs.forEach(([x, z, s]) => {
-    const t = new CylinderGeometry(0.2 * s, 0.34 * s, 7.5 * s, 7);
-    t.translate(x, 3.75 * s, z);
-    trunks.push(t);
-    crowns.push({ x, y: 9.2 * s, z, rx: 4.2 * s, ry: 3.6 * s, rz: 4.2 * s, cards: 150, card: 2.6 * s });
-  });
-  shrubDefs.forEach(([x, z, s]) => crowns.push({ x, y: 0.9 * s, z, rx: 1.6 * s, ry: 0.9 * s, rz: 1.3 * s, cards: 26, card: 1.3 * s }));
-  crowns.push(...furn.plants);
+  const grove: TreeParts = { bark: [], pale: [], crowns: [] };
+  treeDefs.forEach(([sp, x, z, s], i) => tree(sp, x, z, s, 101 + i * 37, grove));
+  shrubDefs.forEach(([x, z, s], i) => shrub(x, z, s, 7 + i * 13, grove));
+  const crowns: PlantCrown[] = [...grove.crowns, ...furn.plants];
   const cardCount = crowns.reduce((n, c) => n + c.cards, 0);
   const foliage = new InstancedMesh(new PlaneGeometry(1, 1), world.foliage, cardCount);
   const dummy = new Object3D();
+  const leaf = new Color();
   let ci = 0;
   crowns.forEach((c, k) => {
+    const [tr, tg, tb] = c.tint ?? [1, 1, 1];
     for (let i = 0; i < c.cards; i++) {
       const a = hash01(k * 977 + i * 3) * Math.PI * 2;
       const b = Math.acos(2 * hash01(k * 977 + i * 3 + 1) - 1);
-      const r = Math.cbrt(hash01(k * 977 + i * 3 + 2)) * 0.9;
+      // Biased toward the surface of the mass, where leaves catch the light.
+      const r = 0.35 + Math.sqrt(hash01(k * 977 + i * 3 + 2)) * 0.6;
       dummy.position.set(c.x + Math.sin(b) * Math.cos(a) * c.rx * r, c.y + Math.cos(b) * c.ry * r, c.z + Math.sin(b) * Math.sin(a) * c.rz * r);
       dummy.rotation.set(hash01(i * 7.1 + k) * Math.PI, hash01(i * 5.3 + k) * Math.PI, hash01(i * 3.7 + k) * Math.PI);
       dummy.scale.setScalar(c.card * (0.7 + hash01(i * 1.9 + k) * 0.6));
       dummy.updateMatrix();
-      foliage.setMatrixAt(ci++, dummy.matrix);
+      foliage.setMatrixAt(ci, dummy.matrix);
+      // Leaves on top of a mass are lighter (sky-lit), underneath darker; plus a little hue drift.
+      const v = 0.78 + 0.34 * (Math.cos(b) * 0.5 + 0.5) + (hash01(i * 2.3 + k * 1.7) - 0.5) * 0.18;
+      const h = (hash01(i * 4.1 + k) - 0.5) * 0.08;
+      foliage.setColorAt(ci++, leaf.setRGB(tr * v * (1 + h), tg * v, tb * v * (1 - h)));
     }
   });
   const trees = new Group();
-  const trunkMesh = new Mesh(mergeGeometries(trunks) as BufferGeometry, world.trunk);
-  trunkMesh.castShadow = true;
-  trees.add(trunkMesh, foliage);
+  const trunkMesh = new Mesh(mergeGeometries(grove.bark) as BufferGeometry, world.trunk);
+  const birchMesh = new Mesh(mergeGeometries(grove.pale) as BufferGeometry, world.birch);
+  trunkMesh.castShadow = birchMesh.castShadow = true;
+  trees.add(trunkMesh, birchMesh, foliage);
   scene.add(trees);
 
   const water = new Reflector(new PlaneGeometry(px1 - px0, pz1 - pz0), {
@@ -600,9 +653,10 @@ export function buildPavilion(
     scene.add(l);
     return l;
   });
-  const interior = [-12, 4].map((x) => {
-    const l = new PointLight(P.deckLight, 0, 18, 2);
-    l.position.set(x, 3.3, -1);
+  // Warm light inside: two over the ground floor, one in the bedroom lantern.
+  const interior = ([[-12, 3.3, -1, 18], [4, 3.3, -1, 18], [-6, 7.1, 14, 9]] as const).map(([x, y, z, range]) => {
+    const l = new PointLight(P.deckLight, 0, range, 2);
+    l.position.set(x, y, z);
     scene.add(l);
     return l;
   });
@@ -656,12 +710,13 @@ export function buildPavilion(
     M.glass.metalness = w ? 0.1 : 0.4 * m;
     M.glass.opacity = 1 - (w ? 0.72 : 0.35 * m);
     const glow = w ? 1 : 0;
-    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 2.2 : 1);
-    ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(1.4), glow);
+    // Bright enough to glow through the glass from afar, not so bright the furniture drowns in it.
+    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 1.8 : 1);
+    ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(0.95), glow);
     lamps.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(9), glow);
-    fire.color.copy(P.roomOff).lerp(tmp.copy(P.fire).multiplyScalar(7), glow);
+    fire.color.copy(P.roomOff).lerp(tmp.copy(P.fire).multiplyScalar(4), glow);
     garden.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(2.2), glow);
-    for (const l of interior) l.intensity = w ? 90 : 0;
+    interior.forEach((l, i) => (l.intensity = w ? (i === 2 ? 30 : 75) : 0));
     scene.traverse((o) => {
       if ((o as Mesh).userData?.interior) o.visible = solid > 0.02 && m > 0.05;
     });

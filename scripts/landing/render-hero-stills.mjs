@@ -4,6 +4,7 @@
 //
 //   CHROMIUM_PATH=/path/to/chrome node scripts/landing/render-hero-stills.mjs [--ss=2]
 //   … --preview=0,0.3,0.7 --out=/tmp/frames   (raw PNG frames at arbitrary progress, for tuning)
+//   … --closeups --out=/tmp/frames             (the finished render from close cameras, for detail work)
 //
 // Output (public/landing/hero): <stage>.webp/.avif at 1600×1000, <stage>-portrait.* at 1080×2160, and
 // og.jpg (1200×630, the finished render) for link previews.
@@ -44,10 +45,27 @@ page.on("console", (m) => m.type() === "error" && console.error("[page]", m.text
 await page.goto(`file://${path.join(tmp, "index.html")}`);
 await page.waitForFunction(() => typeof window.renderHeroFrame === "function", null, { timeout: 60_000 });
 
-const frame = async (p, world, w, h, sweep = null, cameraP = p, shift = true) =>
-  Buffer.from((await page.evaluate((a) => window.renderHeroFrame(...a), [p, world, w, h, sweep, cameraP, shift])).split(",")[1], "base64");
+const frame = async (p, world, w, h, sweep = null, cameraP = p, shift = true, camera = undefined) =>
+  Buffer.from((await page.evaluate((a) => window.renderHeroFrame(...a), [p, world, w, h, sweep, cameraP, shift, camera])).split(",")[1], "base64");
 
-if (preview) {
+// Close cameras on the furnished rooms, the deck and the trees (metres, the pavilion's frame).
+const CLOSEUPS = {
+  living: { position: [-10.5, 2.1, 13], target: [-15.5, 1.1, -1.5], fov: 42 },
+  dining: { position: [-1.5, 2.4, 12.5], target: [-2.5, 1.1, -2.5], fov: 48 },
+  kitchen: { position: [6.5, 2.3, 9.5], target: [5, 1.2, -4], fov: 46 },
+  deckWest: { position: [-15.5, 2.6, 17], target: [-22.5, 0.9, 5.5], fov: 44 },
+  deckEast: { position: [13, 3.2, 17.5], target: [20, 0.9, 3], fov: 48 },
+  bedroom: { position: [-5.5, 7.2, 25], target: [-6, 5.4, 13.5], fov: 42 },
+  trees: { position: [-4, 7, 46], target: [4, 7, -40], fov: 55 },
+};
+
+if (process.argv.includes("--closeups")) {
+  for (const [name, camera] of Object.entries(CLOSEUPS)) {
+    const png = await frame(1, 1, 1600, 1000, null, 1, false, camera);
+    await sharp(png).jpeg({ quality: 88 }).toFile(path.join(out, `closeup-${name}.jpg`));
+    console.log("closeup", name);
+  }
+} else if (preview) {
   // Tuning mode: the live scene's frame at each progress value (sweep included), 1440×900.
   const { sweepAt, worldAt } = await import(path.join(tmp, "story.mjs")).catch(async () => {
     await build({ entryPoints: [path.join(root, "lib/landing/hero/story.ts")], bundle: true, format: "esm", outfile: path.join(tmp, "story.mjs"), logLevel: "warning" });

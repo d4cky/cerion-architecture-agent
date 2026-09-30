@@ -16,7 +16,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { buildPavilion, type Pavilion } from "./pavilion";
+import { buildPavilion, type CameraSpec, type Pavilion } from "./pavilion";
 import { paintPavilionMaps } from "./textures";
 import { heroCamera, heroLookAt, heroOrbitAt, sweepAt, worldAt, type HeroLook } from "./story";
 
@@ -278,13 +278,16 @@ export function createHeroScene(
 /** Offline stills (scripts/landing/render-hero-stills.mjs): one renderer, many frames. */
 export async function createStillRenderer(
   canvas: HTMLCanvasElement,
-): Promise<(p: number, world: 0 | 1, width: number, height: number, sweep?: number | null, cameraP?: number, shift?: boolean) => void> {
+): Promise<
+  (p: number, world: 0 | 1, width: number, height: number, sweep?: number | null, cameraP?: number, shift?: boolean, camera?: CameraSpec) => void
+> {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setClearColor(0x0b0d10, 1);
   const frames = await createFrameRenderer(renderer, { shadowSize: 4096, reflectionSize: 2048, aoSamples: 16 });
-  return (p, world, width, height, sweep = null, cameraP = p, shift = true) => {
+  return (p, world, width, height, sweep = null, cameraP = p, shift = true, camera) => {
     frames.setSize(width, height, 1);
-    const cam = heroCamera(heroOrbitAt(cameraP), width / height);
+    // `camera` overrides the story's camera — the stills tool's close-up mode, for detail work.
+    const cam = camera ?? heroCamera(heroOrbitAt(cameraP), width / height);
     // Stills are rendered centred; the page applies the lens shift as a CSS translate (Hero.tsx).
     frames.pavilion.setCamera(shift ? cam : { ...cam, shiftY: 0 }, width / height);
     frames.render(heroLookAt(p, 1), sweep === null ? world : 1, sweep);
