@@ -10,7 +10,8 @@ import { VIEWPORT, WINDOW, type ShowcaseState } from "@/lib/landing/showcase";
 import { RenderImage } from "./RenderImage";
 
 /**
- * The Cerion project page, rebuilt at a fixed 1280×800 in the product's own classes, rendering a
+ * The Cerion project page — just the app, no browser around it — rebuilt at a fixed 1280×764 in
+ * the product's own classes, rendering a
  * ShowcaseState. Layout numbers match TARGETS/VIEWPORT in lib/landing/showcase.ts (the cursor aims
  * at them).
  *
@@ -48,26 +49,13 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
 
   return (
     <div
-      className="relative select-none overflow-hidden rounded-[14px] bg-neutral-50 font-sans text-neutral-900 antialiased shadow-[0_40px_120px_-20px_rgba(0,0,0,0.65)] ring-1 ring-white/10"
+      className="relative select-none overflow-hidden bg-neutral-50 font-sans text-neutral-900 antialiased"
       style={{ width: WINDOW.width, height: WINDOW.height }}
       aria-hidden
     >
-      {/* Browser chrome: it's a website — the studio runs in a tab. */}
-      <div className="absolute inset-x-0 top-0 flex h-9 items-center gap-3 border-b border-neutral-200 bg-[#ececec] px-3.5">
-        <div className="flex gap-1.5">
-          <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
-          <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
-          <span className="h-3 w-3 rounded-full bg-[#28c840]" />
-        </div>
-        <div className="mx-auto flex h-6 w-[440px] items-center justify-center gap-1.5 rounded-md bg-white/80 text-[11px] text-neutral-500">
-          <span className="text-neutral-400">🔒</span> architect-loop.vercel.app/projects/ea84c054
-        </div>
-        <div className="w-12" />
-      </div>
-
       {/* App header */}
-      <div className="absolute inset-x-0 top-9 h-[3px] bg-cerion-accent" />
-      <div className="absolute inset-x-0 flex h-12 items-center justify-between border-b border-neutral-200 bg-white/90 px-4" style={{ top: 39 }}>
+      <div className="absolute inset-x-0 top-0 h-[3px] bg-cerion-accent" />
+      <div className="absolute inset-x-0 flex h-12 items-center justify-between border-b border-neutral-200 bg-white/90 px-4" style={{ top: 3 }}>
         <div className="flex items-center gap-2 text-cerion-ink">
           <CerionMark size={26} tone="light" />
           <span className="font-display text-lg leading-none">Cerion</span>
@@ -86,7 +74,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       </div>
 
       {/* Project nav */}
-      <div className="absolute inset-x-0 flex h-12 items-center gap-3 border-b border-neutral-200/80 bg-white/90 px-4" style={{ top: 87 }}>
+      <div className="absolute inset-x-0 flex h-12 items-center gap-3 border-b border-neutral-200/80 bg-white/90 px-4" style={{ top: 51 }}>
         <span className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700">← Dashboard</span>
         <div>
           <p className="text-sm font-semibold text-neutral-950">{SESSION.project.title}</p>
@@ -95,7 +83,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       </div>
 
       {/* Preview card */}
-      <Layer className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: 16, top: 151, width: 832, height: 534 }}>
+      <Layer className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: 16, top: 115, width: 832, height: 534 }}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-400">Preview</p>
@@ -147,7 +135,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       </Layer>
 
       {/* Approve / enhance */}
-      <Layer className="flex flex-col gap-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: 16, top: 697, width: 832, height: 88 }}>
+      <Layer className="flex flex-col gap-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: 16, top: 661, width: 832, height: 88 }}>
         <p className="text-xs font-medium text-neutral-500">Approve the drafts you&apos;d stand behind — they train your practice&apos;s style model.</p>
         <div className="flex gap-2">
           <span className="flex h-9 flex-1 items-center justify-center rounded-xl border border-neutral-300 bg-white text-sm font-medium">Approve draft</span>
@@ -156,7 +144,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       </Layer>
 
       {/* Sidebar: Create / History */}
-      <div className="absolute flex rounded-xl border border-neutral-200 bg-neutral-100 p-1" style={{ left: ASIDE.x, top: 151, width: ASIDE.w, height: 40 }}>
+      <div className="absolute flex rounded-xl border border-neutral-200 bg-neutral-100 p-1" style={{ left: ASIDE.x, top: 115, width: ASIDE.w, height: 40 }}>
         {(["create", "history"] as const).map((t) => (
           <span
             key={t}
@@ -173,7 +161,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       </div>
 
       {s.tab === "create" ? (
-        <Layer className="overflow-hidden rounded-2xl border-2 border-neutral-900 bg-white shadow-sm" style={{ left: ASIDE.x, top: 203, width: ASIDE.w, height: 440 }}>
+        <Layer className="overflow-hidden rounded-2xl border-2 border-neutral-900 bg-white shadow-sm" style={{ left: ASIDE.x, top: 167, width: ASIDE.w, height: 440 }}>
           <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-4 py-2.5">
             <div>
               <p className="text-sm font-semibold text-neutral-900">Image 1</p>
@@ -234,7 +222,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
           </div>
         </Layer>
       ) : (
-        <Layer className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: ASIDE.x, top: 203, width: ASIDE.w, height: 440 }}>
+        <Layer className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: ASIDE.x, top: 167, width: ASIDE.w, height: 440 }}>
           <div className="mb-3 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-neutral-500">Version control</p>
@@ -270,7 +258,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
             const winner = i === 0;
             const baseX = 120 + i * 420;
             const x = winner ? baseX + (VIEWPORT.x - baseX) * s.promote : baseX;
-            const y = winner ? 250 + (VIEWPORT.y - 250) * s.promote : 250 + s.promote * 40;
+            const y = winner ? 214 + (VIEWPORT.y - 214) * s.promote : 214 + s.promote * 40;
             const w = winner ? 380 + (VIEWPORT.w - 380) * s.promote : 380;
             return (
               <div
@@ -302,7 +290,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
 
       {/* Usage meter popover — the same panel the app header opens. */}
       {s.usageOpen && (
-        <Layer className="w-[300px] animate-fade-scale-in overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-2xl" style={{ right: 16, top: 84 }}>
+        <Layer className="w-[300px] animate-fade-scale-in overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-2xl" style={{ right: 16, top: 48 }}>
           <div className="border-b border-neutral-100 px-4 py-3">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Today</span>

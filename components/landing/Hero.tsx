@@ -124,7 +124,7 @@ export function Hero({ signupLabel }: { signupLabel: string }) {
         {scrubbed && (
           <div
             aria-hidden={outro < 0.5}
-            className="pointer-events-none absolute inset-x-0 top-[16svh] px-5 text-center"
+            className="pointer-events-none absolute inset-x-0 top-[16svh] px-5 text-center [text-shadow:0_2px_28px_rgba(0,0,0,0.75)]"
             style={{ opacity: outro, transform: `translateY(${(1 - outro) * 16}px)` }}
           >
             <p className="text-balance text-3xl font-semibold tracking-[-0.02em] text-cerion-paper sm:text-5xl">That&apos;s one render.</p>

@@ -6,8 +6,9 @@ import { CerionMark } from "@/components/brand/CerionMark";
 
 const LINKS = [
   { href: "#product", label: "Product" },
+  { href: "#features", label: "Features" },
+  { href: "#tech", label: "How it works" },
   { href: "#try", label: "Try it" },
-  { href: "#workflows", label: "Workflows" },
   { href: "#pricing", label: "Pricing" },
 ];
 
@@ -27,7 +28,7 @@ export function useSignedInHint(): boolean {
 }
 
 /**
- * Minimal chrome: the mark, four anchors, and the way in. Signed-in visitors are normally sent
+ * Minimal chrome: the mark, the section anchors, and the way in. Signed-in visitors are normally sent
  * straight to the studio by the middleware; if they came to the site on purpose (/?view=site) the
  * nav offers "Open studio" instead of asking them to log in again.
  */

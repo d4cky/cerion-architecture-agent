@@ -126,6 +126,8 @@ export function SiteFooter() {
         </div>
         <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
           <a href="#product" className="hover:text-white/80">Product</a>
+          <a href="#features" className="hover:text-white/80">Features</a>
+          <a href="#tech" className="hover:text-white/80">How it works</a>
           <a href="#pricing" className="hover:text-white/80">Pricing</a>
           <Link href="/login" className="hover:text-white/80">Log in</Link>
           <Link href="/signup" className="hover:text-white/80">Sign up</Link>

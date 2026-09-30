@@ -1,8 +1,8 @@
 // The product demo as data: scroll progress p ∈ [0, 1] through the demo section → the complete state
 // of the studio replica — which chapter is showing, what's typed in the prompt, which real render is
 // resolving in the viewport, where the cursor is and whether it's clicking, and what the usage meter
-// reads. Pure (no DOM) so the choreography is tested and every layout — desktop, the zoomed mobile
-// version, reduced motion — shows the same story.
+// reads. Pure (no DOM) so the choreography is tested and every screen size and reduced motion show
+// the same story.
 import { DUSK_CANDIDATES, SESSION, V1, V2, V4 } from "@/lib/landing/session";
 
 const SESSION_TITLE = SESSION.project.title;
@@ -96,17 +96,17 @@ export function chapterAt(p: number): { chapter: Chapter; index: number; local: 
 }
 
 // ── The replica's layout: where things are in the 1280×800 app window (cursor targets). ─────────
-export const WINDOW = { width: 1280, height: 800 } as const;
+export const WINDOW = { width: 1280, height: 764 } as const;
 // Kept in step with components/landing/studio/StudioReplica.tsx, which lays out to these numbers.
-export const VIEWPORT = { x: 32, y: 219, w: 800, h: 450 } as const;
+export const VIEWPORT = { x: 32, y: 183, w: 800, h: 450 } as const;
 export const TARGETS = {
-  workflowBrief: { x: 1150, y: 334 },
-  prompt: { x: 1064, y: 433 },
-  generate: { x: 1064, y: 555 },
-  historyTab: { x: 1164, y: 171 },
+  workflowBrief: { x: 1150, y: 298 },
+  prompt: { x: 1064, y: 397 },
+  generate: { x: 1064, y: 519 },
+  historyTab: { x: 1164, y: 135 },
   compareSlider: { x: VIEWPORT.x + VIEWPORT.w / 2, y: VIEWPORT.y + VIEWPORT.h / 2 },
-  usage: { x: 1150, y: 63 },
-  rest: { x: 1210, y: 760 },
+  usage: { x: 1150, y: 27 },
+  rest: { x: 1210, y: 724 },
 } as const;
 
 export interface ShowcaseState {
@@ -282,30 +282,4 @@ export function showcaseAt(p: number): ShowcaseState {
     usageOpen: x >= 0.9,
     cursor: cursorAt(x),
   };
-}
-
-/**
- * Small screens can't show a 1280-px window legibly, so they follow the action instead: the region
- * of the app the current step happens in, which the flat renderer zooms to. Window coordinates.
- */
-export function focusAt(s: ShowcaseState): { x: number; y: number; w: number; h: number } {
-  const whole = { x: 0, y: 0, w: WINDOW.width, h: WINDOW.height };
-  const aside = { x: 848, y: 140, w: 432, h: 520 };
-  const viewport = { x: 16, y: 140, w: 848, h: 560 };
-  switch (s.chapter) {
-    case "brief":
-      return aside;
-    case "generate":
-      return s.running || s.nextId || s.baseId ? viewport : aside;
-    case "revise":
-      return s.caret ? aside : viewport;
-    case "compare":
-      return { x: 90, y: 200, w: 860, h: 420 };
-    case "versions":
-      return viewport;
-    case "budget":
-      return s.usageOpen ? { x: 860, y: 30, w: 420, h: 380 } : whole;
-    default:
-      return whole;
-  }
 }

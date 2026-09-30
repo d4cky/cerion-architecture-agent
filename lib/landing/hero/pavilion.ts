@@ -16,15 +16,17 @@ import {
   EdgesGeometry,
   Float32BufferAttribute,
   Fog,
+  DoubleSide,
   Group,
   HemisphereLight,
-  IcosahedronGeometry,
+  InstancedMesh,
   LineBasicMaterial,
   MeshLambertMaterial,
   LineSegments,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   PCFSoftShadowMap,
   PerspectiveCamera,
   Plane,
@@ -39,10 +41,11 @@ import {
   WebGLRenderer,
   type Texture,
 } from "three";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { HeroLook } from "./story";
+import { TILE_M, type PavilionMaps, type SurfaceMaps } from "./textures";
 
 export interface CameraSpec {
   position: [number, number, number];
@@ -66,19 +69,67 @@ function hash01(n: number) {
   return s - Math.floor(s);
 }
 
-/** Smooth, lumpy canopy (welded so normals are smooth, not faceted). */
-function canopy(r: number, seed: number): BufferGeometry {
-  const raw = new IcosahedronGeometry(r, 3);
-  raw.deleteAttribute("uv");
-  raw.deleteAttribute("normal");
-  const g = mergeVertices(raw);
+/**
+ * World-space UVs by box projection: each face takes the two axes it spans, in units of `tile`
+ * metres, so a texture keeps its real-world scale on every face of every size of box.
+ */
+function boxUV(g: BufferGeometry, tile: number): BufferGeometry {
   const p = g.getAttribute("position");
-  const v = new Vector3();
+  const n = g.getAttribute("normal");
+  const uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i);
-    const n = 1 + Math.sin(v.x * 1.1 + seed) * Math.sin(v.y * 1.3 + seed * 0.7) * Math.sin(v.z * 0.9 + seed * 1.3) * 0.18;
-    v.multiplyScalar(n);
-    p.setXYZ(i, v.x, v.y * 1.25, v.z);
+    const ax = Math.abs(n.getX(i));
+    const ay = Math.abs(n.getY(i));
+    const az = Math.abs(n.getZ(i));
+    const [u, v] = ay >= ax && ay >= az ? [p.getX(i), p.getZ(i)] : ax >= az ? [p.getZ(i), p.getY(i)] : [p.getX(i), p.getY(i)];
+    uv[i * 2] = u / tile;
+    uv[i * 2 + 1] = v / tile;
+  }
+  g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+/**
+ * Give a material its surface maps, faded in by a shared uniform instead of switched on: the
+ * clay model has no texture, the finished model has full texture, and nothing recompiles between.
+ */
+function withSurface(m: MeshStandardMaterial, maps: SurfaceMaps, mix: { value: number }): MeshStandardMaterial {
+  m.map = maps.map;
+  m.roughnessMap = maps.roughnessMap;
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uSurface = mix;
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", "uniform float uSurface;\nvoid main() {")
+      .replace(
+        "#include <map_fragment>",
+        "#ifdef USE_MAP\n  diffuseColor *= mix( vec4( 1.0 ), texture2D( map, vMapUv ), uSurface );\n#endif",
+      );
+  };
+  m.customProgramCacheKey = () => "cerion-surface";
+  return m;
+}
+
+/** A distant ridgeline: a strip of terrain along x whose height follows a fractal profile. */
+function ridgeGeometry(z: number, height: number, seed: number): BufferGeometry {
+  const g = new PlaneGeometry(4200, 500, 280, 12).rotateX(-Math.PI / 2);
+  const p = g.getAttribute("position");
+  const profile = (x: number) => {
+    let h = 0;
+    let amp = 1;
+    let freq = 1 / 900;
+    for (let o = 0; o < 5; o++) {
+      h += amp * (0.5 + 0.5 * Math.sin(x * freq * Math.PI * 2 + seed * (o + 1) * 1.7 + Math.sin(x * freq * 3.1 + o) * 0.8));
+      amp *= 0.48;
+      freq *= 2.1;
+    }
+    return h / 1.9;
+  };
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const back = (250 - (p.getZ(i) + 250)) / 500; // 0 at the front edge, 1 at the back
+    const crest = Math.sin(Math.min(1, back * 1.6) * Math.PI * 0.5);
+    p.setY(i, -2 + profile(x) * height * crest);
+    p.setZ(i, p.getZ(i) + z);
   }
   g.computeVertexNormals();
   return g;
@@ -147,6 +198,17 @@ const SKY_FRAG = /* glsl */ `
 uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uBelow; uniform vec3 uStage; uniform vec3 uGlow; uniform vec3 uSun;
 uniform float uWorld;
 varying vec3 vDir;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+  return s;
+}
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
@@ -156,6 +218,16 @@ void main() {
     : mix(uHorizon, uBelow, smoothstep(0.0, -0.05, h));
   float s = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSun.x, 0.0, uSun.z))), 0.0);
   c += uGlow * pow(s, 6.0) * (1.0 - smoothstep(0.0, 0.3, abs(h))) * 0.55;
+  // A thin layer of stratus, projected onto a plane overhead: lit pink-orange low down and toward
+  // the set sun, blue-grey higher up — the detail that makes a dusk sky read as photographed.
+  if (h > 0.0) {
+    vec2 q = d.xz / (h + 0.04) * 0.35;
+    float n = fbm(q * vec2(0.7, 2.2) + vec2(4.0, 9.0));
+    float cover = smoothstep(0.5, 0.78, n) * smoothstep(0.0, 0.05, h) * (1.0 - smoothstep(0.18, 0.55, h));
+    vec3 lit = mix(uGlow * 1.25, uMid * 1.4, smoothstep(0.02, 0.22, h));
+    lit = mix(lit, uGlow * 1.6, pow(s, 4.0) * 0.6);
+    c = mix(c, lit, cover * 0.8);
+  }
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   // The stage colour skips tone mapping so the backdrop matches the fogged floor exactly.
@@ -214,6 +286,8 @@ void main() {
 
 export interface Pavilion {
   scene: Scene;
+  /** The solid building and ground only, for the ambient-occlusion pass (see heroScene.ts). */
+  aoScene: Scene;
   camera: PerspectiveCamera;
   /** `world` 0 = the model on the dark stage (sketch / massing / materials), 1 = the finished render. */
   apply(look: HeroLook, world: 0 | 1): void;
@@ -221,7 +295,11 @@ export interface Pavilion {
   dispose(): void;
 }
 
-export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: number; reflectionSize?: number } = {}): Pavilion {
+export function buildPavilion(
+  renderer: WebGLRenderer,
+  textures: PavilionMaps,
+  opts: { shadowSize?: number; reflectionSize?: number } = {},
+): Pavilion {
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -266,14 +344,17 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
   // ── Materials: each blends from clay to its real finish ─────────────────────────────────────────
   const std = (roughness = 0.85, metalness = 0) =>
     new MeshStandardMaterial({ color: P.clay.clone(), roughness, metalness, clippingPlanes: clip, clipShadows: true });
+  // 0 → smooth clay, 1 → full surface texture (driven with the materials stage in `apply`).
+  const surface = { value: 0 };
+  const { foliage: foliageMap, ...maps } = textures;
   const M = {
-    concrete: std(0.72),
-    deck: std(0.92),
-    core: std(0.95),
-    cladding: std(0.78),
+    concrete: withSurface(std(1), maps.concrete, surface),
+    deck: withSurface(std(1), maps.deck, surface),
+    core: withSurface(std(1), maps.stone, surface),
+    cladding: withSurface(std(1), maps.timber, surface),
     glass: new MeshStandardMaterial({ color: P.clay.clone(), roughness: 0.9, metalness: 0, transparent: true, opacity: 1, clippingPlanes: clip }),
     mullion: std(0.4, 0.6),
-    floor: std(0.6),
+    floor: withSurface(std(0.9), maps.deck, surface),
     furniture: std(0.9),
   };
   const FINISH: Record<keyof typeof M, Color> = {
@@ -286,17 +367,28 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
     floor: P.floor,
     furniture: P.furniture,
   };
-  // Unlit and not tone-mapped: at dusk the lit rooms stay the warmest, brightest thing in frame.
-  // Vertex colours shade each room from a dim floor to a bright ceiling (see `lit` below).
-  const rooms = new MeshBasicMaterial({ color: P.roomOff.clone(), toneMapped: false, clippingPlanes: clip, vertexColors: true });
-  const ceiling = new MeshBasicMaterial({ color: P.roomOff.clone(), toneMapped: false, clippingPlanes: clip });
+  // Self-lit rooms. In the finished render they are HDR (brighter than white) so the bloom picks
+  // them up; vertex colours shade each from a dimmer floor to a bright ceiling (see `lit`).
+  const rooms = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip, vertexColors: true, map: maps.timber.map });
+  const ceiling = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
+  const lamps = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
+  // The lawn plane is 6 km across; repeat the 8 m tile over it (mipmaps average it out far away).
+  maps.grass.map.repeat.set(6000 / TILE_M.grass, 6000 / TILE_M.grass);
   const world = {
-    // Lambert: no specular, so the stage floor stays matte black at grazing angles.
+    // Lambert: no specular, so the stage floor stays matte black at grazing angles. The lawn
+    // texture is swapped in with the finished world (a one-off program, compiled in warm-up).
     ground: new MeshLambertMaterial({ color: P.stageFloor.clone() }),
     hill: new MeshStandardMaterial({ color: P.hill.clone(), roughness: 1 }),
-    canopy: new MeshStandardMaterial({ color: P.canopy.clone(), roughness: 0.95 }),
+    foliage: new MeshStandardMaterial({
+      color: P.canopy.clone(),
+      map: foliageMap,
+      alphaTest: 0.45,
+      side: DoubleSide,
+      roughness: 0.9,
+    }),
     trunk: new MeshStandardMaterial({ color: P.trunk.clone(), roughness: 1 }),
   };
+  world.ground.map = maps.grass.map;
 
   // ── Build ──────────────────────────────────────────────────────────────────────────────────────
   const edgeSources: BufferGeometry[] = [];
@@ -316,22 +408,18 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
   scene.add(ground);
 
   const hills = new Group();
-  // Two ranges at different depths, so the haze separates them (aerial perspective).
-  [[-500, -560, 380, 20], [380, -640, 420, 26], [-300, -1000, 900, 58], [700, -1100, 800, 66]].forEach(([x, z, r, h], i) => {
-    const m = new Mesh(new SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), world.hill);
-    m.scale.set(r, h, r * 0.6);
-    m.position.set(x, -2, z);
-    m.rotation.y = i * 0.7;
-    hills.add(m);
-  });
+  // Two ridgelines at different depths — fractal profiles, so the skyline is irregular like real
+  // terrain, and the haze separates the ranges (aerial perspective).
+  const ridge = (z: number, h: number, seed: number) => new Mesh(ridgeGeometry(z, h, seed), world.hill);
+  hills.add(ridge(-620, 30, 3), ridge(-1080, 75, 8));
   scene.add(hills);
 
-  add(box(DECK), M.deck, { cast: false });
+  add(boxUV(box(DECK), TILE_M.deck), M.deck, { cast: false });
   const [px0, px1, pz0, pz1] = POOL;
   // Site elements (pool copings, a garden wall) belong to the finished world, not the drawing.
   const site = new Group();
-  const coping = new Mesh(merged([[px0 - 0.6, px0, 0, 0.5, pz0, pz1], [px1, px1 + 0.6, 0, 0.5, pz0, pz1]]), M.deck);
-  const wall = new Mesh(box([-44, -27, 0, 1.3, -4, -3.4]), M.core);
+  const coping = new Mesh(boxUV(merged([[px0 - 0.6, px0, 0, 0.5, pz0, pz1], [px1, px1 + 0.6, 0, 0.5, pz0, pz1]]), TILE_M.deck), M.deck);
+  const wall = new Mesh(boxUV(box([-44, -27, 0, 1.3, -4, -3.4]), TILE_M.stone), M.core);
   coping.receiveShadow = wall.receiveShadow = wall.castShadow = true;
   site.add(coping, wall);
   scene.add(site);
@@ -341,13 +429,13 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
     const x = 5.5 + Math.sin(i * 0.9) * 1.2;
     stones.push([x - 1.1, x + 1.1, POOL_Y, 0.42, z - 0.8, z + 0.8]);
   }
-  add(merged(stones), M.deck);
+  add(boxUV(merged(stones), TILE_M.deck), M.deck);
 
-  add(box([GLASS[0], GLASS[1], 0.5, 0.62, GLASS[4], GLASS[5]]), M.floor, { edges: false, interior: true });
+  add(boxUV(box([GLASS[0], GLASS[1], 0.5, 0.62, GLASS[4], GLASS[5]]), TILE_M.deck), M.floor, { edges: false, interior: true });
   const roomPanels: B[] = [];
   for (let x = GLASS[0] + 0.3; x < GLASS[1] - 1; x += 4.2) roomPanels.push([x, x + 3.9, 0.62, 3.9, GLASS[4] + 0.4, GLASS[4] + 0.6]);
   roomPanels.push([GLASS[0] + 0.4, GLASS[0] + 0.6, 0.62, 3.9, GLASS[4] + 0.5, GLASS[5] - 0.5]);
-  add(lit(merged(roomPanels), 0.62, 3.9), rooms, { cast: false, edges: false, interior: true });
+  add(boxUV(lit(merged(roomPanels), 0.62, 3.9), TILE_M.timber), rooms, { cast: false, edges: false, interior: true });
   add(box([GLASS[0] + 0.2, GLASS[1] - 0.2, 3.95, 4.05, GLASS[4] + 0.2, GLASS[5] - 0.2]), ceiling, { cast: false, edges: false, interior: true });
   add(
     merged([[-16, -11.5, 0.62, 1.35, -3.2, -1.2], [-6, -1.5, 0.62, 1.4, -2, 1], [3, 7.5, 0.62, 1.05, -4.5, -2.5], [9, 12.5, 0.62, 2.4, 0.5, 1.4]]),
@@ -364,20 +452,29 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
   for (let z = GLASS[4]; z <= GLASS[5] + 0.01; z += 2) mullions.push([GLASS[0] - 0.08, GLASS[0] + 0.05, 0.5, 4.1, z - 0.05, z + 0.05]);
   add(merged(mullions), M.mullion);
 
-  add(box(ROOF), M.concrete);
-  add(box(CORE), M.core);
+  add(boxUV(box(ROOF), TILE_M.concrete), M.concrete);
+  add(boxUV(box(CORE), TILE_M.stone), M.core);
+
+  // Pendant lamps over the long table and the kitchen island, and a warm light inside that
+  // actually lights the floor and furniture (0 on the stage; see `spill` for why it's always there).
+  const pendants = [-13.8, -12.2, -4.6, -2.9, 4.4, 6.1].map((x) => {
+    const g = new SphereGeometry(0.22, 16, 10);
+    g.translate(x, 2.75, x < 0 ? -2.2 : -3.5);
+    return g;
+  });
+  add(mergeGeometries(pendants) as BufferGeometry, lamps, { cast: false, edges: false, interior: true });
 
   // Upper volume: solid timber-clad body + glazed "lantern" at the pool end, battens over both.
   const [ux0, ux1, uy0, uy1, uz0, uz1] = UPPER;
   const lantern = uz1 - 4.2;
-  add(box([ux0 + 0.12, ux1 - 0.12, uy0, uy1, uz0, lantern]), M.cladding);
-  add(box([ux0 + 0.12, ux1 - 0.12, uy0, uy0 + 0.25, lantern, uz1]), M.concrete);
+  add(boxUV(box([ux0 + 0.12, ux1 - 0.12, uy0, uy1, uz0, lantern]), TILE_M.timber), M.cladding);
+  add(boxUV(box([ux0 + 0.12, ux1 - 0.12, uy0, uy0 + 0.25, lantern, uz1]), TILE_M.concrete), M.concrete);
   const battens: B[] = [];
   for (let z = uz0 + 0.2; z < uz1 - 0.1; z += 0.42) {
     battens.push([ux0 - 0.05, ux0 + 0.12, uy0 + 0.05, uy1 - 0.05, z, z + 0.16]);
     battens.push([ux1 - 0.12, ux1 + 0.05, uy0 + 0.05, uy1 - 0.05, z, z + 0.16]);
   }
-  add(merged(battens), M.cladding);
+  add(boxUV(merged(battens), TILE_M.timber), M.cladding);
   const lanternGlass = add(
     merged([
       [ux0 + 0.3, ux1 - 0.3, uy0 + 0.25, uy1, uz1 - 0.1, uz1],
@@ -390,29 +487,47 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
   lanternGlass.renderOrder = 2;
   add(lit(box([ux0 + 0.3, ux1 - 0.3, uy0 + 0.25, uy1 - 0.05, lantern, lantern + 0.15]), uy0 + 0.25, uy1), rooms, { cast: false, edges: false, interior: true });
   add(box([ux0 + 0.3, ux1 - 0.3, uy1 - 0.2, uy1 - 0.1, lantern, uz1 - 0.2]), ceiling, { cast: false, edges: false, interior: true });
-  add(box(UPPER_ROOF), M.concrete);
+  add(boxUV(box(UPPER_ROOF), TILE_M.concrete), M.concrete);
 
-  // Trees: part of the world, not the model — they appear with the finished render.
-  const treeDefs: [number, number, number][] = [
+  // Trees and shrubs: part of the world, not the model — they appear with the finished render.
+  // Each crown is a cloud of foliage cards (alpha cut-out leaf clumps) scattered through an
+  // ellipsoid, which gives the ragged, see-through silhouettes real trees have against a dusk sky.
+  const treeDefs: [x: number, z: number, scale: number][] = [
     [-38, -34, 0.8], [-27, -44, 0.95], [-14, -40, 0.75], [2, -50, 0.9], [18, -42, 0.8], [33, -52, 0.95], [-48, -14, 0.7], [46, -26, 0.75], [60, -40, 0.85],
+    [-60, -30, 1], [74, -58, 1.05], [-8, -62, 1.1],
   ];
+  const shrubDefs: [x: number, z: number, scale: number][] = [
+    [-25, -12.5, 1], [-20.5, -13.2, 0.8], [-9, -13, 0.9], [7, -12.8, 0.85], [22, -12.4, 1], [27.5, -6, 0.9], [28, 2, 0.8], [-29, 3.5, 0.9], [-30, -5, 1.1],
+  ];
+  const crowns: { x: number; y: number; z: number; rx: number; ry: number; rz: number; cards: number; card: number }[] = [];
   const trunks: BufferGeometry[] = [];
-  const canopies: BufferGeometry[] = [];
-  treeDefs.forEach(([x, z, s], i) => {
-    const t = new CylinderGeometry(0.22 * s, 0.34 * s, 7 * s, 8);
-    t.translate(x, 3.5 * s, z);
+  treeDefs.forEach(([x, z, s]) => {
+    const t = new CylinderGeometry(0.2 * s, 0.34 * s, 7.5 * s, 7);
+    t.translate(x, 3.75 * s, z);
     trunks.push(t);
-    for (let k = 0; k < 3; k++) {
-      const c = canopy((2.8 + hash01(i * 7 + k) * 1.3) * s, i * 3 + k);
-      c.translate(x + (hash01(i * 11 + k) - 0.5) * 3 * s, (7.5 + k * 1.6) * s, z + (hash01(i * 13 + k) - 0.5) * 3 * s);
-      canopies.push(c);
+    crowns.push({ x, y: 9.2 * s, z, rx: 4.2 * s, ry: 3.6 * s, rz: 4.2 * s, cards: 150, card: 2.6 * s });
+  });
+  shrubDefs.forEach(([x, z, s]) => crowns.push({ x, y: 0.9 * s, z, rx: 1.6 * s, ry: 0.9 * s, rz: 1.3 * s, cards: 26, card: 1.3 * s }));
+  const cardCount = crowns.reduce((n, c) => n + c.cards, 0);
+  const foliage = new InstancedMesh(new PlaneGeometry(1, 1), world.foliage, cardCount);
+  const dummy = new Object3D();
+  let ci = 0;
+  crowns.forEach((c, k) => {
+    for (let i = 0; i < c.cards; i++) {
+      const a = hash01(k * 977 + i * 3) * Math.PI * 2;
+      const b = Math.acos(2 * hash01(k * 977 + i * 3 + 1) - 1);
+      const r = Math.cbrt(hash01(k * 977 + i * 3 + 2)) * 0.9;
+      dummy.position.set(c.x + Math.sin(b) * Math.cos(a) * c.rx * r, c.y + Math.cos(b) * c.ry * r, c.z + Math.sin(b) * Math.sin(a) * c.rz * r);
+      dummy.rotation.set(hash01(i * 7.1 + k) * Math.PI, hash01(i * 5.3 + k) * Math.PI, hash01(i * 3.7 + k) * Math.PI);
+      dummy.scale.setScalar(c.card * (0.7 + hash01(i * 1.9 + k) * 0.6));
+      dummy.updateMatrix();
+      foliage.setMatrixAt(ci++, dummy.matrix);
     }
   });
   const trees = new Group();
   const trunkMesh = new Mesh(mergeGeometries(trunks) as BufferGeometry, world.trunk);
-  const canopyMesh = new Mesh(mergeGeometries(canopies) as BufferGeometry, world.canopy);
-  trunkMesh.castShadow = canopyMesh.castShadow = true;
-  trees.add(trunkMesh, canopyMesh);
+  trunkMesh.castShadow = true;
+  trees.add(trunkMesh, foliage);
   scene.add(trees);
 
   const water = new Reflector(new PlaneGeometry(px1 - px0, pz1 - pz0), {
@@ -437,6 +552,27 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
     l.position.set(x, 2.2, GLASS[5] + 1.6);
     scene.add(l);
     return l;
+  });
+  const interior = [-12, 4].map((x) => {
+    const l = new PointLight(P.deckLight, 0, 18, 2);
+    l.position.set(x, 3.3, -1);
+    scene.add(l);
+    return l;
+  });
+
+  // Ambient occlusion sees only the solid building and the ground: foliage cards would occlude as
+  // squares (the AO pass ignores alpha cut-outs) and the sky has no depth worth shading.
+  const aoScene = new Scene();
+  scene.traverse((o) => {
+    const mesh = o as Mesh;
+    if (!mesh.isMesh || o === sky || o === water || (o as InstancedMesh).isInstancedMesh || o.parent === trees || o.parent === hills) return;
+    // Glass is skipped too, so the rooms behind it are what gets shaded.
+    if ((mesh.material as MeshStandardMaterial).transparent) return;
+    const copy = new Mesh(mesh.geometry, mesh.material);
+    copy.matrixAutoUpdate = false;
+    o.updateMatrixWorld();
+    copy.matrix.copy(o.matrixWorld);
+    aoScene.add(copy);
   });
 
   // ── Linework: every edge of the model in one geometry, ordered so a growing draw range sketches
@@ -466,12 +602,17 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
     const solid = w ? 1 : look.solid;
 
     for (const k of Object.keys(M) as (keyof typeof M)[]) M[k].color.copy(P.clay).lerp(FINISH[k], m);
+    surface.value = m;
+    // Clay models are matte; finishes get their own roughness from the maps.
+    for (const k of ["concrete", "deck", "core", "cladding", "floor"] as const) M[k].roughness = 1;
     M.glass.roughness = 0.9 - 0.86 * m;
     M.glass.metalness = w ? 0.1 : 0.4 * m;
     M.glass.opacity = 1 - (w ? 0.72 : 0.35 * m);
     const glow = w ? 1 : 0;
-    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 1.1 : 1);
-    ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(0.55), glow);
+    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 2.2 : 1);
+    ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(1.4), glow);
+    lamps.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(9), glow);
+    for (const l of interior) l.intensity = w ? 90 : 0;
     scene.traverse((o) => {
       if ((o as Mesh).userData?.interior) o.visible = solid > 0.02 && m > 0.05;
     });
@@ -486,6 +627,10 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
     hills.visible = trees.visible = water.visible = site.visible = !!w;
     skyMat.uniforms.uWorld.value = w;
     world.ground.color.copy(w ? P.grass : P.stageFloor);
+    if (!!world.ground.map !== !!w) {
+      world.ground.map = w ? maps.grass.map : null;
+      world.ground.needsUpdate = true;
+    }
     fog.color.copy(w ? P.fog : P.stage);
     // Fog scales with the camera distance, so the building reads the same on a phone (where the
     // camera stands further back) as on a wide screen.
@@ -515,6 +660,7 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
 
   return {
     scene,
+    aoScene,
     camera,
     apply,
     setCamera(c, aspect) {
@@ -537,6 +683,11 @@ export function buildPavilion(renderer: WebGLRenderer, opts: { shadowSize?: numb
         const mat = mesh.material as { dispose?: () => void } | undefined;
         mat?.dispose?.();
       });
+      for (const m of Object.values(maps)) {
+        m.map.dispose();
+        m.roughnessMap.dispose();
+      }
+      world.foliage.map?.dispose();
       studioEnv.dispose();
       duskEnv.dispose();
       pmrem.dispose();

@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CHAPTERS, WINDOW, chapterAt, focusAt, showcaseAt, type ShowcaseState } from "@/lib/landing/showcase";
+import { CHAPTERS, WINDOW, chapterAt, showcaseAt, type ShowcaseState } from "@/lib/landing/showcase";
 import { StudioReplica } from "@/components/landing/studio/StudioReplica";
 import { prefersReducedMotion, useSectionProgress } from "./useSectionProgress";
 
 /**
  * The product, step by step: a tall section with a sticky stage. Scrolling scrubs a replayed Cerion
  * session (lib/landing/showcase.ts) — each step is one short action in the real app UI, flat on the
- * page like a screen recording. Wide screens show the whole window beside the captions; small ones
- * zoom to wherever the current action happens.
+ * page like a screen recording. The UI is pinned in one place and never pans or zooms; only what
+ * happens inside it changes. Wide screens put the captions beside it, small ones below it.
  */
 
 /** Reduced motion: no scrubbed animation — each chapter shows its finished state. */
@@ -42,43 +42,30 @@ export function Showcase() {
 
 function Stage({ state }: { state: ShowcaseState }) {
   const frameRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  // Layout follows the viewport (Tailwind's lg), not the frame, whose size depends on the layout.
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    const onChange = () => setWide(mq.matches);
-    onChange();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  const [scale, setScale] = useState(0);
   useEffect(() => {
     const f = frameRef.current;
     if (!f) return;
-    const ro = new ResizeObserver(() => setBox({ w: f.clientWidth, h: f.clientHeight }));
+    const fit = () => setScale(Math.min(f.clientWidth / WINDOW.width, f.clientHeight / WINDOW.height));
+    const ro = new ResizeObserver(fit);
     ro.observe(f);
-    setBox({ w: f.clientWidth, h: f.clientHeight });
+    fit();
     return () => ro.disconnect();
-  }, [wide]);
-
-  const focus = wide ? { x: 0, y: 0, w: WINDOW.width, h: WINDOW.height } : focusAt(state);
-  const scale = box.w && box.h ? Math.min(box.w / focus.w, box.h / focus.h) : 0;
-  const tx = (box.w - focus.w * scale) / 2 - focus.x * scale;
-  const ty = (box.h - focus.h * scale) / 2 - focus.y * scale;
+  }, []);
 
   return (
     <div
       ref={frameRef}
-      className={`absolute overflow-hidden ${
-        wide ? "inset-y-[10vh] left-[max(34vw,30rem)] right-[3vw]" : "inset-x-3 top-[9svh] h-[52svh] rounded-2xl ring-1 ring-white/10"
-      }`}
+      className="absolute inset-x-3 top-[12svh] aspect-[1280/764] sm:inset-x-6 lg:inset-x-auto lg:bottom-[9vh] lg:left-[max(34vw,30rem)] lg:right-[3vw] lg:top-[9vh] lg:aspect-auto"
     >
       {scale > 0 && (
         <div
-          className="absolute left-0 top-0 origin-top-left transition-transform duration-700 ease-out-expo motion-reduce:transition-none"
-          style={{ transform: `translate(${tx}px, ${ty}px) scale(${scale})`, width: WINDOW.width, height: WINDOW.height }}
+          className="absolute left-1/2 top-1/2 overflow-hidden rounded-xl shadow-[0_30px_100px_-20px_rgba(0,0,0,0.7)] ring-1 ring-white/10"
+          style={{ width: WINDOW.width * scale, height: WINDOW.height * scale, transform: "translate(-50%, -50%)" }}
         >
-          <StudioReplica s={state} />
+          <div className="origin-top-left" style={{ transform: `scale(${scale})`, width: WINDOW.width, height: WINDOW.height }}>
+            <StudioReplica s={state} />
+          </div>
         </div>
       )}
     </div>
@@ -96,7 +83,8 @@ function Captions({ state }: { state: ShowcaseState }) {
           <div
             key={c.id}
             // Out fast, in after a beat, so two captions never sit on top of each other.
-            className={`absolute bottom-[5svh] left-5 right-5 transition-[opacity,transform] ease-out-expo sm:left-[6vw] sm:right-auto sm:max-w-[23rem] lg:bottom-auto lg:top-[34vh] ${
+            // Phones and tablets: just below the pinned UI (its height follows the width, 764/1280).
+            className={`absolute left-5 right-5 top-[calc(12svh+(100vw-1.5rem)*0.597+2rem)] transition-[opacity,transform] ease-out-expo sm:left-6 sm:right-6 sm:top-[calc(12svh+(100vw-3rem)*0.597+2.5rem)] sm:max-w-xl lg:left-[6vw] lg:right-auto lg:top-[34vh] lg:max-w-[23rem] ${
               active
                 ? "translate-y-0 opacity-100 delay-200 duration-500"
                 : `${i < state.index ? "-translate-y-4" : "translate-y-4"} opacity-0 duration-200`

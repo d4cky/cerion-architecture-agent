@@ -13,11 +13,11 @@ declare global {
 
 const canvas = document.createElement("canvas");
 document.body.appendChild(canvas);
-const render = createStillRenderer(canvas);
-
-window.heroStills = HERO_STILLS;
-window.stillCameraP = STILL_CAMERA_P;
-window.renderHeroFrame = (p, world, width, height, sweep, cameraP, shift) => {
-  render(p, world, width, height, sweep, cameraP ?? p, shift ?? true);
-  return canvas.toDataURL("image/png");
-};
+void createStillRenderer(canvas).then((render) => {
+  window.heroStills = HERO_STILLS;
+  window.stillCameraP = STILL_CAMERA_P;
+  window.renderHeroFrame = (p, world, width, height, sweep, cameraP, shift) => {
+    render(p, world, width, height, sweep, cameraP ?? p, shift ?? true);
+    return canvas.toDataURL("image/png");
+  };
+});

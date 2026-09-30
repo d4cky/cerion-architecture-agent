@@ -4,6 +4,9 @@ import { SiteNav } from "@/components/landing/SiteNav";
 import { Hero } from "@/components/landing/Hero";
 import { Showcase } from "@/components/landing/Showcase";
 import { TryStudio } from "@/components/landing/TryStudio";
+import { StatsBand } from "@/components/landing/StatsBand";
+import { Features } from "@/components/landing/Features";
+import { UnderTheHood } from "@/components/landing/UnderTheHood";
 import { FinalCta, Pricing, SiteFooter, Workflows } from "@/components/landing/Sections";
 import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
 import { getPublicSiteData } from "@/lib/landing/publicData";
@@ -37,6 +40,9 @@ export default async function LandingPage() {
       <main>
         <Hero signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
         <Showcase />
+        <StatsBand />
+        <Features />
+        <UnderTheHood />
         <TryStudio />
         <Workflows />
         <Pricing data={data} />
