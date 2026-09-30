@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RenderImage } from "@/components/landing/studio/RenderImage";
 import { MASK_EDIT, V1 } from "@/lib/landing/session";
 import { prefersReducedMotion } from "@/components/landing/useSectionProgress";
+import { revealAt } from "@/lib/landing/reveal";
 
 /**
  * Paint over part of the image; only that part changes. The brush draws into a small mask canvas
@@ -83,7 +84,7 @@ export function MaskBrush() {
     const start = performance.now();
     setReveal(0);
     const tick = (t: number) => {
-      const r = Math.min(1, (t - start) / 650);
+      const r = revealAt(t, start, 650);
       setReveal(r);
       if (r < 1) requestAnimationFrame(tick);
     };
