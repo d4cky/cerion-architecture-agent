@@ -191,3 +191,12 @@ textarea:focus-visible,
   .cerion-mark-assemble > * { animation: none; }
   .js .pixel-reveal-cover { opacity: 0; }
 }
+
+/* Landing loader: only with JS (something must remove it), and never longer than 4 s regardless. */
+.landing-loader { display: none; }
+.js .landing-loader { display: block; animation: landing-loader-failsafe 0s linear 4s forwards; }
+@keyframes landing-loader-failsafe { to { visibility: hidden; opacity: 0; } }
+
+/* The stage page: native smooth anchor scrolling, but never for reduced motion. */
+html:has(.stage-page) { scroll-behavior: smooth; background: #0b0d10; }
+@media (prefers-reduced-motion: reduce) { html:has(.stage-page) { scroll-behavior: auto; } }

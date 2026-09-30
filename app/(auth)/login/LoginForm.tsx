@@ -32,7 +32,8 @@ export function LoginForm({
   startInReset: boolean;
 }) {
   const router = useRouter();
-  const supabase = useRef(createClient()).current;
+  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
+  const [supabase] = useState(() => createClient());
 
   const [step, setStep] = useState<Step>(startInReset ? "reset" : "credentials");
   const [email, setEmail] = useState(initialEmail);

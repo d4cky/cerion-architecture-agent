@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -9,7 +9,8 @@ import { FormNotice, PasswordField, SubmitButton } from "@/components/auth/field
 
 export function UpdatePasswordForm() {
   const router = useRouter();
-  const supabase = useRef(createClient()).current;
+  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
+  const [supabase] = useState(() => createClient());
   const [session, setSession] = useState<"checking" | "ok" | "missing">("checking");
   const [email, setEmail] = useState<string | undefined>();
   const [password, setPassword] = useState("");

@@ -39,7 +39,9 @@ export function PixelReveal({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [phase, setPhase] = useState<"idle" | "running" | "done">("idle");
   const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -49,6 +51,7 @@ export function PixelReveal({
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduce) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reduced motion: skip straight to the sharp image
       setPhase("done");
       onDoneRef.current?.();
       return;

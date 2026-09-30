@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -35,7 +35,8 @@ const STRENGTH: Record<PasswordStrength, { label: string; lit: number; cls: stri
  */
 export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: boolean; next: string; initialEmail: string }) {
   const router = useRouter();
-  const supabase = useRef(createClient()).current;
+  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
+  const [supabase] = useState(() => createClient());
 
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState(initialEmail);

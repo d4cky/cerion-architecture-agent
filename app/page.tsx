@@ -1,12 +1,48 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import type { Metadata } from "next";
+import { LandingLoader } from "@/components/landing/LandingLoader";
+import { SiteNav } from "@/components/landing/SiteNav";
+import { Hero } from "@/components/landing/Hero";
+import { Showcase } from "@/components/landing/Showcase";
+import { TryStudio } from "@/components/landing/TryStudio";
+import { FinalCta, Pricing, SiteFooter, Workflows } from "@/components/landing/Sections";
+import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
+import { getPublicSiteData } from "@/lib/landing/publicData";
+import { heroStillPath } from "@/lib/landing/hero/story";
 
-// Root URL — send signed-in users to the dashboard, everyone else to login.
-export default async function HomePage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export const metadata: Metadata = {
+  title: "Cerion — revise architecture at the speed of a sentence",
+  description:
+    "Turn a sketch, a massing model or a brief into a finished architectural render, revise it in words, compare models side by side, and keep every version.",
+  openGraph: {
+    title: "Cerion",
+    description: "Revise architecture at the speed of a sentence.",
+    images: [{ url: "/landing/hero/og.jpg", width: 1200, height: 630 }],
+  },
+};
 
-  redirect(user ? "/dashboard" : "/login");
+// Public facts (plan limits, sign-up state) are read without cookies and cached; signed-in
+// visitors never reach this page (the middleware sends them to the studio) unless ?view=site.
+export const revalidate = 300;
+
+export default async function LandingPage() {
+  const data = await getPublicSiteData();
+  return (
+    <div className="stage-page stage-surface min-h-screen bg-cerion-stage text-cerion-paper">
+      <script dangerouslySetInnerHTML={{ __html: STAGE_THEME_SCRIPT }} />
+      <StageTheme />
+      <link rel="preload" as="image" href={`${heroStillPath("sketch")}.avif`} type="image/avif" fetchPriority="high" media="(min-aspect-ratio: 1/1)" />
+      <link rel="preload" as="image" href={`${heroStillPath("sketch", true)}.avif`} type="image/avif" fetchPriority="high" media="(max-aspect-ratio: 1/1)" />
+      <LandingLoader />
+      <SiteNav signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
+      <main>
+        <Hero signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
+        <Showcase />
+        <TryStudio />
+        <Workflows />
+        <Pricing data={data} />
+        <FinalCta data={data} />
+      </main>
+      <SiteFooter />
+    </div>
+  );
 }
