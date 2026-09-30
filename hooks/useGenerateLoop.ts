@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateUsage } from "@/hooks/useUsageStatus";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { uploadMaskToFal } from "@/lib/editor/uploadMask";
 import { defaultRecipe } from "@/lib/editor/recipe";
@@ -348,6 +349,11 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         setStatus("error");
         setError(classifyThrownError(e instanceof Error ? e.message : ""));
         return null;
+      } finally {
+        // Every exit past the cache check may have booked (or released) spend on the server —
+        // success, refusal, partial compare run or failure. Re-read the authoritative figure now
+        // instead of waiting for the meter's next poll.
+        void invalidateUsage(queryClient);
       }
     },
     [projectId, inputKind, queryClient],

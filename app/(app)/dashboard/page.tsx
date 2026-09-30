@@ -13,6 +13,8 @@ import { filterAndSortProjects, type ProjectSort } from "@/lib/projects/filterSo
 import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
+import { useUsageStatus } from "@/hooks/useUsageStatus";
+import { formatUsd } from "@/lib/usage/status";
 import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, Users, type LucideIcon } from "lucide-react";
 
 interface ProjectRow {
@@ -33,12 +35,6 @@ async function fetchProjects(trash: boolean): Promise<ProjectRow[]> {
   if (!res.ok) throw new Error("failed to load projects");
   const data = (await res.json()) as { projects: ProjectRow[] };
   return data.projects;
-}
-
-async function fetchSpend(): Promise<{ todaySpend: number; cap: number }> {
-  const res = await fetch("/api/spend");
-  if (!res.ok) throw new Error("failed to load spend");
-  return (await res.json()) as { todaySpend: number; cap: number };
 }
 
 async function fetchRecentRenders(): Promise<RenderItem[]> {
@@ -95,7 +91,7 @@ export default function DashboardPage() {
     queryKey: ["projects", tab],
     queryFn: () => fetchProjects(tab === "trash"),
   });
-  const { data: spend } = useQuery({ queryKey: ["spend"], queryFn: fetchSpend });
+  const { data: spend } = useUsageStatus();
   const { data: recentRenders } = useQuery({ queryKey: ["renders"], queryFn: fetchRecentRenders });
 
   const visibleProjects = useMemo(
@@ -167,10 +163,16 @@ export default function DashboardPage() {
             <StatTile label="Projects" value={projectCount} />
             <StatTile label="Total renders" value={totalRenders} />
             <StatTile
-              label="Spend today"
-              value={spend ? `$${spend.todaySpend.toFixed(2)}` : "—"}
-              hint={spend ? (spend.cap != null ? `cap $${spend.cap.toFixed(2)}` : "unlimited") : undefined}
-              tone={spend && spend.cap != null && spend.todaySpend >= spend.cap * 0.8 ? "danger" : undefined}
+              label="Left today"
+              value={spend ? (spend.remainingUsd === null ? "Unlimited" : formatUsd(spend.remainingUsd)) : "—"}
+              hint={
+                spend
+                  ? spend.capUsd === null
+                    ? `${formatUsd(spend.spentUsd)} spent`
+                    : `${formatUsd(spend.spentUsd)} of ${formatUsd(spend.capUsd)} · ≈ ${spend.rendersLeft} renders`
+                  : undefined
+              }
+              tone={spend && spend.state !== "ok" && spend.state !== "uncapped" ? "danger" : undefined}
             />
             <Link href="/insights" className="keep-dark group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>

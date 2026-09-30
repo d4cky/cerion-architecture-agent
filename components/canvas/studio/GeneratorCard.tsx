@@ -59,6 +59,8 @@ export interface GeneratorCardProps {
   cardStatus?: CardStatus;
   inputKind: InputType;
   isBusy: boolean;
+  /** Today's budget can't admit a run (server-computed usage). Only the Generate action is disabled. */
+  runBlocked?: boolean;
   canDelete: boolean;
   showGeometryLock: boolean;
   geometryLock: boolean;
@@ -101,6 +103,7 @@ export function GeneratorCard({
   cardStatus,
   inputKind,
   isBusy,
+  runBlocked = false,
   canDelete,
   showGeometryLock,
   geometryLock,
@@ -504,10 +507,11 @@ export function GeneratorCard({
           <button
             type="button"
             onClick={onRun}
-            disabled={isBusy || !generator.prompt.trim()}
+            disabled={isBusy || runBlocked || !generator.prompt.trim()}
+            title={runBlocked ? "Today's budget is used up — see the usage meter" : undefined}
             className="min-h-[44px] flex-1 rounded-xl bg-neutral-900 text-sm font-semibold text-white transition-transform hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-35"
           >
-            {generator.status === "running" ? "Generating…" : "Generate image"}
+            {generator.status === "running" ? "Generating…" : runBlocked ? "Budget used up today" : "Generate image"}
           </button>
           <button
             type="button"

@@ -7,6 +7,9 @@ import { canUseApp, isOperator } from "@/lib/access";
 import { getSiteSettings } from "@/lib/site/settings";
 import AccountMenu from "@/components/AccountMenu";
 import { SiteBanner } from "@/components/SiteBanner";
+import { UsageMeter } from "@/components/usage/UsageMeter";
+import { asTier } from "@/lib/usage/limits";
+import { defaultPlanLabel } from "@/lib/usage/status";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -16,8 +19,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (!user) redirect("/login");
 
-  // Ensure a profile row exists (RLS lets a user upsert only their own).
-  await supabase.from("profiles").upsert({ id: user.id, email: user.email });
+  // The sign-up trigger (0029) creates the profile with the account. This insert-if-missing is
+  // only a fallback for projects where that migration isn't applied yet — it never overwrites.
+  await supabase.from("profiles").upsert({ id: user.id, email: user.email }, { onConflict: "id", ignoreDuplicates: true });
 
   // Claim any collaboration invites addressed to this (verified) email — links pending
   // membership rows to the now-known user_id. Service client: bypasses RLS, scoped to
@@ -31,10 +35,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
   const { data: profile } = await supabase
     .from("profiles")
-    .select("plan, avatar_url, tier, approved")
+    .select("avatar_url, tier, approved")
     .eq("id", user.id)
     .maybeSingle();
-  const p = profile as { plan?: string; tier?: string | null; approved?: boolean | null } | null;
+  const p = profile as { tier?: string | null; approved?: boolean | null } | null;
 
   // Invite-only gate: unapproved users see the waitlist page (operator email always allowed).
   if (!canUseApp({ email: user.email, tier: p?.tier, approved: p?.approved })) {
@@ -49,7 +53,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect("/maintenance");
   }
 
-  const plan = p?.plan ?? "studio";
+  // The plan shown to the user is derived from tier (the field that actually sets their limits);
+  // profiles.plan is deprecated. The usage meter shows the operator-editable label from tier_limits.
+  const planLabel = defaultPlanLabel(asTier(p?.tier));
 
   // Public CDN URL for the nav avatar; null → initials fallback in the menu.
   const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
@@ -66,7 +72,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <img src="/brand/cerion-logo-dark.png" alt="Cerion" className="hidden h-7 w-7 dark:block" />
             <span className="font-display text-lg leading-none">Cerion</span>
           </Link>
-          <AccountMenu email={user.email ?? "Account"} plan={plan} avatarUrl={avatarUrl} />
+          <div className="flex items-center gap-2">
+            <UsageMeter />
+            <AccountMenu email={user.email ?? "Account"} planLabel={planLabel} avatarUrl={avatarUrl} />
+          </div>
         </div>
       </header>
       {children}

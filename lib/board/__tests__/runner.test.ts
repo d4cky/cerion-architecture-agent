@@ -13,10 +13,10 @@ vi.mock("@/lib/engine/adapters", () => ({
 // Import AFTER stubs are in place.
 const { runBatch, BatchOverBudget } = await import("../runner");
 
-function spendOk(todaySpend = 0, cap = 2) {
+function spendOk(spentUsd = 0, capUsd: number | null = 2) {
   mockFetch.mockResolvedValueOnce({
     ok: true,
-    json: async () => ({ todaySpend, cap }),
+    json: async () => ({ spentUsd, capUsd }),
   });
 }
 
@@ -72,6 +72,14 @@ describe("runBatch", () => {
     }
     expect(err.overBudgetCardIds).toContain("b");
     expect(err.overBudgetCardIds).not.toContain("a");
+  });
+
+  it("never reports an uncapped (admin) batch as over budget", async () => {
+    // Regression: cap was null for admins and `x > null` is `x > 0`, so every admin batch threw.
+    spendOk(50, null);
+    const ran: string[] = [];
+    await runBatch([makeSpec("a", 3), makeSpec("b", 3)], async (s) => { ran.push(s.id); }, () => {});
+    expect(ran.sort()).toEqual(["a", "b"]);
   });
 
   it("isolates a failing card — other cards still complete", async () => {
