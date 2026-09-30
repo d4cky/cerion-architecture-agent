@@ -18,7 +18,7 @@ export function todayStartIso(): string {
 
 // ── Server-authoritative spend ledger ────────────────────────────────────────────────
 // The spend_ledger table is service-role-only (0027) and is the single source of truth for
-// the daily cap. It is written ONLY at trusted server chokepoints (the fal proxy on a
+// the daily cap. It is written ONLY at trusted server chokepoints (the engine gateway on a
 // successful model submit, and logAiCall for Gemini calls), so a client can neither inflate
 // nor reset it. render_versions.cost_usd / events remain for display + operator dashboards.
 
@@ -45,6 +45,10 @@ export async function recordLedgerSpend(
  * Sum today's (UTC) spend from the ledger. Pass `userId` for a per-user total (the tier cap);
  * omit it for the global all-users total (the backstop). Requires a service-role client because
  * the ledger has no RLS policy for the browser roles.
+ *
+ * Pre-0030 only: it doesn't know about released reservations. Enforcement and display go through
+ * lib/usage/ledger.ts (spend_status / spend_reserve), which falls back to this when the SQL
+ * functions aren't deployed.
  */
 export async function sumLedgerTodayUsd(service: SupabaseClient, userId?: string): Promise<number> {
   const since = todayStartIso();

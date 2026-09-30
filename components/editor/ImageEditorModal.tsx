@@ -343,7 +343,7 @@ export function ImageEditorModal({
           instruction: "Image editor adjustments",
           modelUsed: "editor",
           qcScore: 1,
-          falImageUrl: signedUrl,
+          imageUrl: signedUrl,
           costUsd: 0,
           passedThreshold: true,
           source: "revise",

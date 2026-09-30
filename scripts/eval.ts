@@ -1,13 +1,13 @@
 /**
  * Model eval harness — score a candidate model against the golden set.
  *
- *   npm run eval -- --model fal-ai/bytedance/seedream/v4.5/edit
+ *   npm run eval -- --model seedream-4.5
  *   npm run eval -- --model <id> --repeats 3      # measure the model's own variance
  *   npm run eval -- --model <id> --human tests/golden/human-ratings.json
  *   npm run eval -- --model <id> --baseline evals/baseline-<id>.json
- *   npm run eval -- --model <id> --dry-run        # no fal, no Gemini, no spend
+ *   npm run eval -- --model <id> --dry-run        # no model calls, no Gemini, no spend
  *
- * Runs against fal DIRECTLY (node uses FAL_KEY; the proxy is browser-only), so eval spend is
+ * Runs with the server adapters (provider keys from .env; the gateway is for browsers), so eval spend is
  * deliberately NOT recorded in the user spend ledger — it is operator cost, not user cost.
  * The scorecard reports it instead.
  */
@@ -21,7 +21,7 @@ import { buildScorecard, compareToBaseline, promotionVerdict } from "@/lib/eval/
 import { renderScorecard, renderComparison } from "@/lib/eval/report";
 import { parseHumanRatings, judgeAgreement, type JudgeAgreement } from "@/lib/eval/human";
 import { qcPromptFor, parseAndScore } from "@/lib/qc/grader";
-import { ALL_ADAPTERS } from "@/lib/engine/adapters";
+import { serverAdapters } from "@/lib/engine/serverAdapters";
 import { specById } from "@/lib/engine/models/registry";
 import { composeInstruction } from "@/lib/engine/composeInstruction";
 import { cleanEnvValue } from "@/lib/gemini/auth";
@@ -46,7 +46,7 @@ const die = (msg: string): never => { console.error(`\n${msg}\n`); process.exit(
  * a pipeline the app never runs.
  */
 function realGenerate(modelId: string) {
-  const adapter = ALL_ADAPTERS.find((a) => a.id === modelId) ?? die(`no adapter for ${modelId}`);
+  const adapter = serverAdapters().find((a) => a.id === modelId) ?? die(`no adapter for ${modelId}`);
   return async (c: GoldenCase) => {
     const r = await adapter.generate({
       instruction: composeInstruction(c.workflow, c.instruction, true),
@@ -119,7 +119,7 @@ const dryDeps = (modelId: string) => {
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 async function main() {
-  const modelId = arg("model") ?? die("Usage: npm run eval -- --model <fal model id> [--dry-run] [--baseline <file>]");
+  const modelId = arg("model") ?? die("Usage: npm run eval -- --model <model key> [--dry-run] [--baseline <file>]");
   const spec = specById(modelId);
   if (!spec) die(`"${modelId}" is not in the model registry (lib/engine/models/registry.ts).`);
 
@@ -147,7 +147,7 @@ async function main() {
     console.log("  ! 1 repeat per case: a small score gap will be indistinguishable from noise.\n" +
                 "    Use --repeats 3 when the result has to support a decision.");
   if (dry) {
-    console.log("Mode: DRY RUN — no fal, no Gemini, no spend.\n");
+    console.log("Mode: DRY RUN — no model calls, no Gemini, no spend.\n");
   } else {
     if (estimate > maxCost)
       die(`Estimated cost $${estimate.toFixed(2)} exceeds --max-cost $${maxCost.toFixed(2)}. Raise it deliberately.`);

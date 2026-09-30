@@ -1,4 +1,5 @@
 import { ALL_ADAPTERS, type ModelAdapter } from "./adapters";
+import { MASKED_FILL_MODEL, specById } from "./models/registry";
 import { gradeOutput } from "./qc";
 import { composeInstruction } from "./composeInstruction";
 import type {
@@ -16,7 +17,7 @@ import type {
 const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 0);
 const QC_COST_USD = 0.002;
 
-// composeInstruction lives in its own fal-free module so client components can preview
+// composeInstruction lives in its own dependency-free module so client components can preview
 // the exact text. Re-exported here to keep existing import sites (and tests) working.
 export { composeInstruction };
 
@@ -32,7 +33,7 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
   // the masked-fill model regardless of mode — it's the only adapter that honours the mask, and
   // it's intentionally excluded from generic selection (supports() === false).
   if (input.maskImageUrl) {
-    const fill = all.find((a) => a.id.includes("flux-lora-fill"));
+    const fill = all.find((a) => a.id === MASKED_FILL_MODEL);
     if (fill) return [fill];
   }
   // Explicit model list overrides mode — use exactly those IDs (intersected with known adapters).
@@ -43,16 +44,16 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
   const eligible = all.filter((a) => a.supports(input.inputType, hasSource));
   const preferred = [...eligible].sort((a, b) => {
     const rank = (id: string) => {
-      if (input.inputType === "text_to_image" && !hasSource) return id.includes("ideogram") ? 0 : 1;
-      if (input.inputType === "lineart_render") return id.includes("seedream") ? 0 : 1;
-      return id.includes("nano-banana-pro") ? 0 : id.includes("seedream") ? 1 : 2;
+      if (input.inputType === "text_to_image" && !hasSource) return id === "ideogram-v2" ? 0 : 1;
+      if (input.inputType === "lineart_render") return id === "seedream-4.5" ? 0 : 1;
+      return id === "nano-banana-pro" ? 0 : id === "seedream-4.5" ? 1 : 2;
     };
     return rank(a.id) - rank(b.id);
   });
-  // Structural control models (flux-control-lora-*) are OPT-IN only — reachable via an explicit
-  // `models` pick (handled above), never via mode-based auto-selection, since they underperform
-  // as a blanket default.
-  const auto = preferred.filter((a) => !a.id.includes("flux-control-lora"));
+  // Structural models are OPT-IN only — reachable via an explicit `models` pick (handled above)
+  // or as a workflow's default lead, never via mode-based auto-selection, since they underperform
+  // as a blanket default (registry: fanOut false).
+  const auto = preferred.filter((a) => specById(a.id)?.fanOut !== false);
   if (input.mode === "cost")
     return [...auto]
       .sort((a, b) => a.estimateCostUsd(input.resolution) - b.estimateCostUsd(input.resolution))
@@ -67,6 +68,19 @@ function refine(input: GenerationInput, reasons: string[]): GenerationInput {
     ...input,
     instruction: `${input.instruction}\nFix these issues from the previous attempt: ${reasons.join("; ")}.`,
   };
+}
+
+/**
+ * The most one orchestrate() call can spend: every model it will select, graded, on every allowed
+ * attempt. Server routes that run the engine themselves (headless) reserve this up front and
+ * settle to `totalCostUsd` afterwards, so the cap can't be crossed mid-render.
+ */
+export function worstCaseCostUsd(input: GenerationInput, adapters: ModelAdapter[] = ALL_ADAPTERS): number {
+  const perAttempt = selectAdapters(input, adapters).reduce(
+    (sum, a) => sum + a.estimateCostUsd(input.resolution) + QC_COST_USD,
+    0,
+  );
+  return perAttempt * (Math.max(0, MAX_RETRIES) + 1);
 }
 
 export async function orchestrate(

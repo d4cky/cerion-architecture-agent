@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { invalidateUsage } from "@/hooks/useUsageStatus";
 import { orchestrate } from "@/lib/engine/orchestrator";
-import { uploadMaskToFal } from "@/lib/editor/uploadMask";
+import { uploadMask } from "@/lib/editor/uploadMask";
 import { defaultRecipe } from "@/lib/editor/recipe";
 import { findCachedVersion } from "@/lib/cache";
 import { normalizeQcScore } from "@/lib/ui/formatNumber";
@@ -33,7 +34,6 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
   const [candidates, setCandidates] = useState<LiveCandidate[]>([]);
   const [error, setError] = useState<LoopError | null>(null);
   // Data flywheel: the project's trained style LoRA, fetched once and reused across renders.
-  const loraRef = useRef<{ loaded: boolean; url: string | undefined }>({ loaded: false, url: undefined });
 
   const generate = useCallback(
     async (opts: {
@@ -144,32 +144,19 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
           }
         }
 
-        // Surgical delta loop: upload the painted mask so fal can fetch it (data: URLs aren't
-        // fetchable). A failed upload would silently fall back to a full re-render, which is
-        // worse than surfacing the error — so let it throw into the catch below.
+        // Surgical delta loop: upload the painted mask so the model can fetch it (data: URLs
+        // aren't fetchable). A failed upload would silently fall back to a full re-render, which
+        // is worse than surfacing the error — so let it throw into the catch below.
         let maskImageUrl: string | undefined;
-        if (opts.maskDataUrl) maskImageUrl = await uploadMaskToFal(opts.maskDataUrl);
-
-        // Data flywheel: apply the project's trained style LoRA (flux adapters only). Fetched
-        // once per project, cached, and fail-open — a missing/failed lookup just skips it.
-        if (!loraRef.current.loaded) {
-          try {
-            const lr = await fetch(`/api/projects/${projectId}/lora`);
-            loraRef.current = {
-              loaded: true,
-              url: lr.ok ? ((await lr.json()) as { loraUrl?: string }).loraUrl ?? undefined : undefined,
-            };
-          } catch {
-            loraRef.current = { loaded: true, url: undefined };
-          }
-        }
+        if (opts.maskDataUrl) maskImageUrl = await uploadMask(opts.maskDataUrl);
 
         const out = await orchestrate(
           {
             instruction: renderInstruction,
             inputType: inputKind,
             maskImageUrl,
-            loraUrl: loraRef.current.url,
+            // Data flywheel: the engine applies this project's trained house style, if any.
+            styleProjectId: projectId,
             // Default to 'cost' (single cheapest model). Quality fan-out is an explicit opt-in.
             mode: opts.mode ?? "cost",
             resolution: opts.resolution ?? "draft",
@@ -246,7 +233,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
                   instruction: opts.instruction,
                   modelUsed: candidate.modelId,
                   qcScore: candidate.qc.score,
-                  falImageUrl: candidate.imageUrl,
+                  imageUrl: candidate.imageUrl,
                   costUsd: candidate.costUsd,
                   passedThreshold: isWinner ? (out.passedThreshold as boolean) : false,
                   resolution: opts.resolution ?? "draft",
@@ -303,7 +290,7 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
             instruction: opts.instruction,
             modelUsed: out.winner.modelId,
             qcScore: out.winner.qc.score,
-            falImageUrl: out.winner.imageUrl,
+            imageUrl: out.winner.imageUrl,
             costUsd: out.totalCostUsd,
             passedThreshold: out.passedThreshold,
             resolution: opts.resolution ?? "draft",
@@ -348,6 +335,11 @@ export function useGenerateLoop(projectId: string, inputKind: InputType) {
         setStatus("error");
         setError(classifyThrownError(e instanceof Error ? e.message : ""));
         return null;
+      } finally {
+        // Every exit past the cache check may have booked (or released) spend on the server —
+        // success, refusal, partial compare run or failure. Re-read the authoritative figure now
+        // instead of waiting for the meter's next poll.
+        void invalidateUsage(queryClient);
       }
     },
     [projectId, inputKind, queryClient],

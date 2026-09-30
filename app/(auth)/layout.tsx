@@ -1,14 +1,11 @@
-import { ForceLightTheme } from "./ForceLightTheme";
+import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
 
-// Strip the dark class before paint on a hard load so auth screens never flash dark, even if
-// the visitor's saved preference is dark. ForceLightTheme handles client-side nav + restore.
-const STRIP_DARK = `document.documentElement.classList.remove('dark')`;
-
+// Auth screens are drawn on the dark stage palette shared with the landing page; see StageTheme.
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: STRIP_DARK }} />
-      <ForceLightTheme />
+      <script dangerouslySetInnerHTML={{ __html: STAGE_THEME_SCRIPT }} />
+      <StageTheme />
       {children}
     </>
   );

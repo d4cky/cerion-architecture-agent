@@ -5,12 +5,15 @@ import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
 import DataControls from "@/components/account/DataControls";
 import ChangePassword from "@/components/account/ChangePassword";
+import ImproveCerionSetting from "@/components/account/ImproveCerionSetting";
 import MfaSettings from "@/components/account/MfaSettings";
 import UsageHeatmap from "@/components/account/UsageHeatmap";
 import SpendLimitSettings from "@/components/account/SpendLimitSettings";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
 import { availableYears, buildYearGrid } from "@/lib/usage/contribution";
-import { resolveDailyCap, isCustomCap } from "@/lib/usage/limits";
+import type { UserTier } from "@/lib/usage/limits";
+import { getUsageStatus } from "@/lib/usage/ledger";
+import { createServiceClient } from "@/lib/supabase/service";
 import AvatarUpload from "@/components/account/AvatarUpload";
 import { publicUrl } from "@/lib/storage";
 import { shortModelName } from "@/lib/ui/modelLabel";
@@ -31,11 +34,10 @@ function UsageStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const PLANS: Record<string, { label: string; blurb: string }> = {
-  free: { label: "Free", blurb: "Basic access for trying things out." },
-  studio: { label: "Studio", blurb: "Full studio workflow, batch render, boards & sharing." },
-  pro: { label: "Pro", blurb: "Higher limits and priority rendering." },
-  team: { label: "Team", blurb: "Shared workspace and collaboration." },
+const PLAN_BLURB: Record<UserTier, string> = {
+  trial: "Every workflow at draft resolution, to see what Cerion does with your projects.",
+  paid: "The full studio for real project work.",
+  admin: "Internal account.",
 };
 
 export default async function AccountPage() {
@@ -45,11 +47,9 @@ export default async function AccountPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("plan, daily_spend_cap_usd, avatar_url")
+    .select("avatar_url")
     .eq("id", user.id)
     .maybeSingle();
-  const planKey = (profile as { plan?: string } | null)?.plan ?? "studio";
-  const plan = PLANS[planKey] ?? PLANS.studio;
 
   // Public CDN URL for avatar display. Null → initials fallback.
   const avatarPath = (profile as { avatar_url?: string | null } | null)?.avatar_url ?? null;
@@ -67,9 +67,8 @@ export default async function AccountPage() {
   const grids = availableYears(signup).map((year) => buildYearGrid(rows, year, { signup }));
   const usd = (n: number) => `$${n.toFixed(2)}`;
 
-  const storedCap = (profile as { daily_spend_cap_usd?: number | null } | null)?.daily_spend_cap_usd ?? null;
-  const defaultCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
-  const dailyCap = resolveDailyCap(storedCap, defaultCap);
+  // Today's plan, limits and spend — the same server computation as the header meter.
+  const status = await getUsageStatus(createServiceClient(), user.id);
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
@@ -100,16 +99,19 @@ export default async function AccountPage() {
         </dl>
       </section>
 
-      {/* Subscription */}
+      {/* Subscription — derived from tier, the field that actually sets the limits */}
       <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Subscription</h2>
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="flex items-center gap-2">
-              <span className="text-base font-semibold text-neutral-900 dark:text-neutral-100">{plan.label} plan</span>
+              <span className="text-base font-semibold text-neutral-900 dark:text-neutral-100">{status.planLabel} plan</span>
               <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white dark:bg-neutral-100 dark:text-neutral-900">Current</span>
             </p>
-            <p className="mt-1 text-sm text-neutral-500">{plan.blurb}</p>
+            <p className="mt-1 text-sm text-neutral-500">
+              {PLAN_BLURB[status.tier]}{" "}
+              {status.tierCapUsd === null ? "No daily limit." : `Up to ${usd(status.tierCapUsd)} of rendering per day, reset at midnight UTC.`}
+            </p>
           </div>
           <button type="button" disabled title="Billing coming soon" className="shrink-0 cursor-not-allowed rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-400 dark:border-neutral-700">
             Manage plan
@@ -118,10 +120,12 @@ export default async function AccountPage() {
       </section>
 
       {/* Usage */}
-      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+      <section id="usage" className="mt-5 scroll-mt-20 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Usage</h2>
-          <span className="text-[11px] text-neutral-400">Daily cap {usd(dailyCap)}</span>
+          <span className="text-[11px] text-neutral-400">
+            {status.capUsd === null ? "No daily limit" : `Today ${usd(status.spentUsd)} of ${usd(status.capUsd)}`}
+          </span>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -133,7 +137,7 @@ export default async function AccountPage() {
 
         {/* Spending limit control */}
         <div className="mt-5">
-          <SpendLimitSettings initialCap={dailyCap} defaultCap={defaultCap} initialCustom={isCustomCap(storedCap)} />
+          <SpendLimitSettings initial={status} />
         </div>
 
         {/* GitHub-style usage contribution board */}
@@ -198,6 +202,12 @@ export default async function AccountPage() {
           <p className="text-sm text-neutral-500">Sign out of Cerion on this device.</p>
           <SignOutButton />
         </div>
+      </section>
+
+      {/* Improve Cerion (migration 0033) */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Improve Cerion</h2>
+        <ImproveCerionSetting />
       </section>
 
       {/* Your data (GDPR) */}

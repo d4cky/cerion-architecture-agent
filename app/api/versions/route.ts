@@ -4,12 +4,14 @@ import { recordVersionSchema } from "@/lib/validation";
 import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { estimateLoopCost } from "@/lib/engine/adapters";
+import { specById } from "@/lib/engine/models/registry";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 
-// Records a finished, browser-generated version: persists the winning fal image
-// (one image, a few seconds) and inserts the row. No model calls happen here.
+// Records a finished, browser-generated version: copies the winning image from the engine's
+// output area on our CDN to the version's permanent key (plus a thumbnail) and inserts the row.
+// No model calls happen here.
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const {
@@ -25,6 +27,9 @@ export async function POST(req: NextRequest) {
   const parsed = recordVersionSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   const b = parsed.data;
+  // Only a model key the registry knows (or the in-app editor) may be recorded as the author.
+  if (b.modelUsed !== "editor" && !specById(b.modelUsed))
+    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
 
   // Ownership check (RLS returns null if not owned). Block writes on trashed projects.
   const { data: project } = await supabase
@@ -45,9 +50,10 @@ export async function POST(req: NextRequest) {
   const costUsd = estimated > 0 ? estimated : b.costUsd;
 
   try {
-    await persistRenderWithThumb(path, b.falImageUrl); // ephemeral fal url -> permanent R2 storage + thumb
+    await persistRenderWithThumb(path, b.imageUrl); // engine output -> the version's permanent key + thumb
   } catch (e) {
-    return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+    console.error("[versions] persist failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "persist_failed" }, { status: 502 });
   }
 
   const { data: version, error } = await supabase

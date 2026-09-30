@@ -2,7 +2,7 @@
 
 Native plugins that pull Cerion into the environment where drawings originate. Each captures the
 current viewport + its camera and POSTs to the **headless render API**, then opens the returned
-photoreal render. The `FAL_KEY` never leaves the server; the plugin authenticates with a scoped
+photoreal render. Model provider keys never leave the server; the plugin authenticates with a scoped
 API token.
 
 These plugins are reference deliverables — they are **not** part of the Next.js build or the JS
@@ -13,7 +13,7 @@ test suite.
 ```
 CAD viewport ──capture PNG + camera──▶ POST /api/headless/render  (Authorization: Bearer cer_…)
                                             │  token auth · rate limit · daily spend cap
-                                            │  upload viewport → fal → spatial render → QC → winner
+                                            │  upload viewport → engine → spatial render → QC → winner
                                             ▼
                                      { versionId, imageUrl, qcScore }  ──▶ open in CAD
 ```
@@ -50,7 +50,7 @@ request/response contract is identical to the SketchUp script — see `sketchup/
 {
   "projectId": "uuid",
   "instruction": "warm dusk lighting, board-formed concrete",
-  "sourceImageB64": "<base64 PNG of the viewport>",  // or "sourceImageUrl" (a fal asset URL)
+  "sourceImageB64": "<base64 PNG of the viewport>",  // or "sourceImageUrl" (an image already on the Cerion CDN)
   "inputKind": "photoreal_edit",                      // or "lineart_render"
   "camera": { "perspective": false, "eye": [...], "target": [...], "height": 1200 }
 }

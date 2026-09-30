@@ -2,7 +2,7 @@ export type Mode = "quality" | "latency" | "cost";
 export type InputType = "photoreal_edit" | "lineart_render" | "massing_render" | "text_to_image";
 export type Resolution = "draft" | "final";
 
-/** Nano Banana Pro `aspect_ratio` — all accepted values per fal.ai schema. */
+/** Output framing. Each model maps it to the closest ratio it supports. */
 export type AspectRatio =
   | "auto"
   | "1:1" | "5:4" | "4:5"
@@ -11,7 +11,7 @@ export type AspectRatio =
   | "16:9" | "9:16"
   | "21:9";
 
-/** Seedream 4.5 `image_size` — all accepted named presets per fal.ai schema. */
+/** Seedream 4.5 size presets, exposed as the studio's secondary size picker. */
 export type SeedreamImageSize =
   | "square_hd"
   | "square"
@@ -39,7 +39,7 @@ export interface GenerationInput {
   /** Additional reference images for edit-capable models. */
   referenceImageUrls?: string[];
   /**
-   * Surgical delta loop: a white-on-transparent mask URL (fal-hosted). When set, the loop
+   * Surgical delta loop: a white-on-transparent mask URL (on our CDN). When set, the loop
    * routes to the masked-fill model — only the masked region regenerates, everything else is
    * pasted back untouched, preserving perspective and composition.
    */
@@ -47,15 +47,16 @@ export interface GenerationInput {
   /** Optional seed for reproducible regeneration of the masked region. */
   seed?: number;
   /**
-   * Data-flywheel moat: URL of a trained per-firm/project style LoRA. When set, flux-family
-   * adapters merge it in so drafts inherit the firm's house style automatically.
+   * Data-flywheel moat: the project whose trained house style should apply. The engine resolves
+   * the style server-side (the browser never sees where it is stored) and applies it to the
+   * models that take one, so drafts inherit the firm's look automatically.
    */
-  loraUrl?: string;
+  styleProjectId?: string;
 }
 
 export interface ModelResult {
   modelId: string;
-  imageUrl: string; // ephemeral fal url — persist before storing
+  imageUrl: string; // our CDN in the browser; a short-lived provider URL server-side — persist before storing
   latencyMs: number;
   costUsd: number;
 }
@@ -97,6 +98,6 @@ export type ModelQueueStatus = "IN_QUEUE" | "IN_PROGRESS";
 export interface OrchestrateCallbacks {
   onCandidate?: (r: ModelResult) => void; // image landed
   onGraded?: (r: GradedResult) => void;   // QC scored (non-blocking)
-  /** Fires as fal queue status changes: IN_QUEUE (with position) → IN_PROGRESS. */
+  /** Fires as the engine queue status changes: IN_QUEUE (with position) → IN_PROGRESS. */
   onModelProgress?: (modelId: string, status: ModelQueueStatus, queuePosition?: number) => void;
 }

@@ -15,9 +15,10 @@ export async function DELETE() {
 
   const service = createServiceClient();
 
-  // 1. Storage: every render, thumbnail, original, and avatar lives under the user's id prefix.
+  // 1. Storage: every render, thumbnail, original, and avatar lives under the user's id prefix;
+  //    engine render candidates live under `outputs/<userId>/`.
   try {
-    const keys = await r2List(`${user.id}/`);
+    const keys = [...(await r2List(`${user.id}/`)), ...(await r2List(`outputs/${user.id}/`))];
     if (keys.length) await r2Delete(keys);
   } catch (e) {
     console.error("[account] R2 purge failed:", e instanceof Error ? e.message : e);

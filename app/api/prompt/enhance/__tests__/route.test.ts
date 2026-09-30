@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/ratelimit", () => ({ consumeRateLimit: async () => state.rateOk }));
 vi.mock("@/lib/gemini/auth", () => ({
   GEMINI_TEXT_MODEL: "gemini-test",
+  cleanEnvValue: (v?: string) => v?.trim() || undefined,
   resolveGeminiAuth: () => ({ mode: "apiKey", apiKey: "k" }),
   geminiClientOptions: () => state.clientOptions,
 }));
@@ -26,6 +27,7 @@ vi.mock("@google/genai", () => ({
     models = { generateContent: () => state.generate() };
   },
   createPartFromText: (t: string) => ({ text: t }),
+  createPartFromBase64: (b: string) => ({ inlineData: b }),
 }));
 
 import { POST } from "@/app/api/prompt/enhance/route";
@@ -78,7 +80,7 @@ describe("POST /api/prompt/enhance", () => {
     const res = await POST(req(VALID));
     const json = await res.json();
     expect(json.source).toBe("fallback");
-    expect(json.reason).toBe("gemini_unavailable");
+    expect(json.reason).toBe("ai_unavailable");
     expect(json.enhanced).toContain("make the lobby warmer");
   });
 
@@ -87,7 +89,7 @@ describe("POST /api/prompt/enhance", () => {
     const res = await POST(req(VALID));
     const json = await res.json();
     expect(json.source).toBe("fallback");
-    expect(json.reason).toBe("gemini_error");
+    expect(json.reason).toBe("ai_error");
   });
 
   it("strips a labelled/quoted model response", async () => {

@@ -1,12 +1,6 @@
-import { GoogleGenAI, createPartFromText } from "@google/genai";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  GEMINI_TEXT_MODEL,
-  geminiClientOptions,
-  resolveGeminiAuth,
-} from "@/lib/gemini/auth";
+import { aiAvailable, generate } from "@/lib/ai/generate";
 import { logAiCall } from "@/lib/events";
-import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
 
 export function buildTitlePrompt(feedbackText: string): string {
   return (
@@ -30,22 +24,13 @@ export async function generateTitleFromInstruction(
   instruction: string,
   track?: { sb: SupabaseClient; userId?: string },
 ): Promise<string | null> {
-  const auth = resolveGeminiAuth();
-  const clientOptions = geminiClientOptions(auth);
-  if (!clientOptions) return null;
-
-  const ai = new GoogleGenAI(clientOptions);
-  const response = await ai.models.generateContent({
-    model: GEMINI_TEXT_MODEL,
-    contents: [{ role: "user", parts: [createPartFromText(buildTitlePrompt(instruction))] }],
-    // A title is 2–5 words; cap output tokens to avoid paying for a long generation.
-    config: { temperature: 0.4, maxOutputTokens: 24 },
-  });
+  if (!aiAvailable()) return null;
+  // A title is 2–5 words; cap output tokens to avoid paying for a long generation.
+  const response = await generate({ text: buildTitlePrompt(instruction), temperature: 0.4, maxTokens: 24 });
   if (track) {
-    const { inputTokens, outputTokens } = tokensFromGeminiResponse(response);
-    await logAiCall(track.sb, { userId: track.userId, provider: "gemini", model: GEMINI_TEXT_MODEL, inputTokens, outputTokens });
+    await logAiCall(track.sb, { userId: track.userId, provider: response.provider, model: response.model, inputTokens: response.inputTokens, outputTokens: response.outputTokens });
   }
-  const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  const raw = response.text;
   return parseGeneratedTitle(raw);
 }
 

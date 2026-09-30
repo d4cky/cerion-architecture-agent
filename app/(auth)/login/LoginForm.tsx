@@ -1,266 +1,371 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Turnstile, { TURNSTILE_ENABLED } from "@/components/auth/Turnstile";
 import { authCallbackUrl } from "@/lib/auth/appOrigin";
+import { friendlyAuthError, isValidEmail, normalizeEmail } from "@/lib/auth/flow";
+import { Divider, FormNotice, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
 
-type Mode = "password" | "magic";
-type Step = "credentials" | "mfa";
+type Step = "credentials" | "magic-sent" | "reset" | "reset-sent" | "mfa";
 
-export function LoginForm({ signupsOpen = true }: { signupsOpen?: boolean }) {
+/**
+ * Log in: password (default), emailed sign-in link, forgot-password, and the TOTP step for accounts
+ * with MFA. The TOTP step resumes after a refresh (?mfa=1 — the middleware sends a half-signed-in
+ * session here), so the second factor can't be skipped by navigating away.
+ */
+export function LoginForm({
+  signupsOpen,
+  next,
+  initialError,
+  initialEmail,
+  resumeMfa,
+  startInReset,
+}: {
+  signupsOpen: boolean;
+  next: string;
+  initialError: string | null;
+  initialEmail: string;
+  resumeMfa: boolean;
+  startInReset: boolean;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const callbackError = searchParams.get("error");
+  // The browser client (a singleton) is only ever created in handlers and effects, never during
+  // render: this page is prerendered at build time, where there is no Supabase config to read.
 
-  const [mode, setMode] = useState<Mode>("password");
-  const [isSignup, setIsSignup] = useState(false);
-  const [step, setStep] = useState<Step>("credentials");
-
-  const [email, setEmail] = useState("");
+  const [step, setStep] = useState<Step>(startInReset ? "reset" : "credentials");
+  const [email, setEmail] = useState(initialEmail);
+  const [emailTouched, setEmailTouched] = useState(false);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [factorId, setFactorId] = useState<string | null>(null);
   const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ? decodeURIComponent(initialError) : null);
+  const [busy, setBusy] = useState<null | "password" | "magic" | "reset" | "mfa">(null);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const codeRef = useRef<HTMLInputElement>(null);
 
-  const [sent, setSent] = useState(false);
-  const [info, setInfo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // Bot-check token (Cloudflare Turnstile). Undefined/unused when Turnstile isn't configured.
-  const [captchaToken, setCaptchaToken] = useState<string>("");
+  const emailOk = isValidEmail(email);
+  const emailError = emailTouched && email && !emailOk ? "Enter a valid email address." : null;
+  const captchaOk = !TURNSTILE_ENABLED || !!captchaToken;
 
-  const supabase = createClient();
-
-  function goHome() {
-    router.push("/dashboard");
+  const goNext = useCallback(() => {
+    router.replace(next);
     router.refresh();
-  }
+  }, [router, next]);
 
-  // After a password sign-in, route to the TOTP step if the account has MFA enrolled.
-  async function continueAfterPassword() {
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal && aal.nextLevel === "aal2" && aal.nextLevel !== aal.currentLevel) {
-      const { data: factors } = await supabase.auth.mfa.listFactors();
+  /** After a password sign-in (or on ?mfa=1): route to TOTP if the account has a verified factor. */
+  const continueAfterPassword = useCallback(async (): Promise<boolean> => {
+    const { data: aal } = await createClient().auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+      const { data: factors } = await createClient().auth.mfa.listFactors();
       const totp = factors?.totp?.[0];
       if (!totp) {
-        setError("This account requires MFA but has no verified authenticator.");
-        return;
+        setError("This account requires two-factor authentication but has no verified authenticator. Contact support.");
+        return true;
       }
-      const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId: totp.id });
+      const { data: challenge, error: challengeErr } = await createClient().auth.mfa.challenge({ factorId: totp.id });
       if (challengeErr || !challenge) {
-        setError(challengeErr?.message ?? "Could not start MFA challenge.");
-        return;
+        setError(friendlyAuthError(challengeErr?.message, "mfa"));
+        return true;
       }
       setFactorId(totp.id);
       setChallengeId(challenge.id);
       setStep("mfa");
-      return;
+      return true;
     }
-    goHome();
-  }
+    return false;
+  }, []);
 
-  async function submitCredentials() {
-    setError(null);
-    setInfo(null);
-    setBusy(true);
-    try {
-      if (mode === "magic") {
-        const redirectTo = authCallbackUrl();
-        const { error: otpErr } = await supabase.auth.signInWithOtp({
-          email: email.trim(),
-          // When signups are paused, only let EXISTING users get a link — no new accounts.
-          options: {
-            emailRedirectTo: redirectTo,
-            captchaToken: captchaToken || undefined,
-            shouldCreateUser: signupsOpen ? undefined : false,
-          },
-        });
-        if (otpErr) setError(otpErr.message);
-        else setSent(true);
-        return;
-      }
-
-      if (isSignup) {
-        if (!signupsOpen) {
-          setError("New signups are paused right now. Please check back soon.");
-          return;
-        }
-        const { data, error: signUpErr } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { emailRedirectTo: authCallbackUrl(), captchaToken: captchaToken || undefined },
-        });
-        if (signUpErr) {
-          setError(signUpErr.message);
-          return;
-        }
-        // Supabase hides duplicate signups — empty identities means the email is already registered.
-        if (data.user && data.user.identities?.length === 0) {
-          setError("An account with this email already exists. Sign in instead.");
-          setIsSignup(false);
-          return;
-        }
-        // When email confirmation is off, signUp returns a session immediately — sign the user in
-        // instead of telling them to wait for a mail that will never arrive.
-        if (data.session) {
-          await continueAfterPassword();
-          return;
-        }
-        setInfo("Account created. Check your email for a confirmation link, then sign in.");
-        setIsSignup(false);
-        return;
-      }
-
-      const { error: signInErr } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-        options: { captchaToken: captchaToken || undefined },
-      });
-      if (signInErr) {
-        setError(signInErr.message);
+  // Resume the TOTP step for a session that signed in with a password but hasn't finished MFA.
+  useEffect(() => {
+    if (!resumeMfa) return;
+    void (async () => {
+      const { data } = await createClient().auth.getSession();
+      if (!data.session) {
+        setError("Your sign-in expired. Log in again.");
         return;
       }
       await continueAfterPassword();
-    } finally {
-      setBusy(false);
-    }
-  }
+    })();
+  }, [resumeMfa, continueAfterPassword]);
 
-  async function verifyMfa() {
-    if (!factorId || !challengeId) return;
+  useEffect(() => {
+    if (step === "mfa") codeRef.current?.focus();
+  }, [step]);
+
+  async function signInWithPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setEmailTouched(true);
+    if (!emailOk || !password || !captchaOk) return;
     setError(null);
-    setBusy(true);
+    setBusy("password");
     try {
-      const { error: verifyErr } = await supabase.auth.mfa.verify({
-        factorId,
-        challengeId,
-        code: code.trim(),
+      const { error: err } = await createClient().auth.signInWithPassword({
+        email: normalizeEmail(email),
+        password,
+        options: { captchaToken: captchaToken || undefined },
       });
-      if (verifyErr) setError(verifyErr.message);
-      else goHome();
+      if (err) {
+        setError(friendlyAuthError(err.message, "signin"));
+        return;
+      }
+      if (!(await continueAfterPassword())) goNext();
+    } catch (err) {
+      setError(friendlyAuthError(err instanceof Error ? err.message : null, "signin"));
     } finally {
-      setBusy(false);
+      setBusy(null);
+      setCaptchaReset((n) => n + 1);
     }
   }
 
-  const captchaOk = !TURNSTILE_ENABLED || !!captchaToken;
-  const canSubmit =
-    (mode === "magic"
-      ? !!email.trim()
-      : !!email.trim() && password.length >= (isSignup ? 8 : 1)) && captchaOk;
+  async function sendMagicLink() {
+    setEmailTouched(true);
+    if (!emailOk || !captchaOk) return;
+    setError(null);
+    setBusy("magic");
+    try {
+      const { error: err } = await createClient().auth.signInWithOtp({
+        email: normalizeEmail(email),
+        options: {
+          emailRedirectTo: authCallbackUrl(next),
+          captchaToken: captchaToken || undefined,
+          // When sign-ups are paused, only existing members get a link — no new accounts.
+          shouldCreateUser: signupsOpen ? undefined : false,
+        },
+      });
+      if (err) setError(friendlyAuthError(err.message, "magic"));
+      else setStep("magic-sent");
+    } catch (err) {
+      setError(friendlyAuthError(err instanceof Error ? err.message : null, "magic"));
+    } finally {
+      setBusy(null);
+      setCaptchaReset((n) => n + 1);
+    }
+  }
 
-  return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 p-6">
-      <div className="flex items-center gap-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/cerion-logo-light.png" alt="Cerion" className="h-10 w-10 dark:hidden" />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/cerion-logo-dark.png" alt="Cerion" className="hidden h-10 w-10 dark:block" />
-        <h1 className="font-display text-2xl text-cerion-ink dark:text-neutral-100">Cerion</h1>
-      </div>
+  async function sendReset(e: React.FormEvent) {
+    e.preventDefault();
+    setEmailTouched(true);
+    if (!emailOk || !captchaOk) return;
+    setError(null);
+    setBusy("reset");
+    try {
+      const { error: err } = await createClient().auth.resetPasswordForEmail(normalizeEmail(email), {
+        redirectTo: authCallbackUrl("/update-password"),
+        captchaToken: captchaToken || undefined,
+      });
+      // Same screen whether or not the address has an account — no account enumeration.
+      if (err && !/not found/i.test(err.message)) setError(friendlyAuthError(err.message, "reset"));
+      else setStep("reset-sent");
+    } catch (err) {
+      setError(friendlyAuthError(err instanceof Error ? err.message : null, "reset"));
+    } finally {
+      setBusy(null);
+      setCaptchaReset((n) => n + 1);
+    }
+  }
 
-      {callbackError && (
-        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          Sign-in link failed: {decodeURIComponent(callbackError)}
-        </p>
-      )}
-      {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
-      {info && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{info}</p>}
-      {!signupsOpen && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          New signups are paused. Existing members can still sign in.
-        </p>
-      )}
+  async function verifyMfa(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!factorId || !challengeId || code.length !== 6) return;
+    setError(null);
+    setBusy("mfa");
+    try {
+      const { error: err } = await createClient().auth.mfa.verify({ factorId, challengeId, code });
+      if (err) {
+        setError(friendlyAuthError(err.message, "mfa"));
+        setCode("");
+        // A challenge is single-use; issue a fresh one so the next code can be checked.
+        const { data: challenge } = await createClient().auth.mfa.challenge({ factorId });
+        if (challenge) setChallengeId(challenge.id);
+        return;
+      }
+      goNext();
+    } finally {
+      setBusy(null);
+    }
+  }
 
-      {step === "mfa" ? (
-        <>
-          <p className="text-sm text-neutral-600 dark:text-neutral-300">
-            Enter the 6-digit code from your authenticator app.
-          </p>
-          <input
+  async function useDifferentAccount() {
+    await createClient().auth.signOut();
+    setStep("credentials");
+    setCode("");
+    setPassword("");
+    setError(null);
+    router.replace("/login");
+    router.refresh();
+  }
+
+  // ── Steps ─────────────────────────────────────────────────────────────────────────────────────
+
+  if (step === "mfa") {
+    return (
+      <div className="animate-tile-in">
+        <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">Two-factor</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Enter your code</h1>
+        <p className="mt-2 text-sm text-white/60">Open your authenticator app and enter the 6-digit code for Cerion.</p>
+        <form onSubmit={verifyMfa} className="mt-7 space-y-4">
+          {error && <FormNotice tone="error">{error}</FormNotice>}
+          <TextField
+            ref={codeRef}
+            label="Authentication code"
             inputMode="numeric"
             autoComplete="one-time-code"
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            onKeyDown={(e) => { if (e.key === "Enter" && code.length === 6) void verifyMfa(); }}
+            onChange={(ev) => {
+              const v = ev.target.value.replace(/\D/g, "").slice(0, 6);
+              setCode(v);
+            }}
             placeholder="123456"
-            className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2 text-center text-lg tracking-[0.3em]"
+            className="[&_input]:text-center [&_input]:font-display [&_input]:text-2xl [&_input]:tracking-[0.4em]"
           />
-          <button
-            type="button"
-            onClick={verifyMfa}
-            disabled={busy || code.length !== 6}
-            className="min-h-[44px] rounded-lg bg-cerion-accent px-3 py-2 font-medium text-white transition-colors hover:bg-cerion-accent-dark disabled:opacity-40"
-          >
-            {busy ? "Verifying…" : "Verify"}
-          </button>
-        </>
-      ) : sent ? (
-        <div className="space-y-2 text-sm text-neutral-600 dark:text-neutral-300">
-          <p>Check your email for the sign-in link.</p>
-          <button type="button" onClick={() => setSent(false)} className="text-xs font-medium text-cerion-accent hover:underline">
-            ← Back
-          </button>
-        </div>
-      ) : (
-        <>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && mode === "magic" && canSubmit) void submitCredentials(); }}
-            placeholder="you@studio.com"
-            autoComplete="email"
-            className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2"
-          />
+          <SubmitButton type="submit" busy={busy === "mfa"} busyLabel="Verifying…" disabled={code.length !== 6}>
+            Verify and continue
+          </SubmitButton>
+        </form>
+        <button type="button" onClick={useDifferentAccount} className="mt-5 text-sm text-white/55 hover:text-cerion-paper">
+          ← Use a different account
+        </button>
+      </div>
+    );
+  }
 
-          {mode === "password" && (
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && canSubmit) void submitCredentials(); }}
-              placeholder={isSignup ? "Create a password (min 8 chars)" : "Password"}
-              autoComplete={isSignup ? "new-password" : "current-password"}
-              className="min-h-[44px] rounded-lg border border-neutral-300 px-3 py-2"
-            />
+  if (step === "magic-sent" || step === "reset-sent") {
+    return (
+      <div className="animate-tile-in">
+        <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">Check your email</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">
+          {step === "magic-sent" ? "Your sign-in link is on its way" : "Reset link sent"}
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-white/65">
+          {step === "magic-sent" ? (
+            <>We sent a link to <span className="font-medium text-cerion-paper">{normalizeEmail(email)}</span>. Open it on this device and browser to log in.</>
+          ) : (
+            <>If <span className="font-medium text-cerion-paper">{normalizeEmail(email)}</span> has a Cerion account, a link to choose a new password is on its way.</>
           )}
+        </p>
+        <p className="mt-2 text-xs text-white/40">Nothing after a few minutes? Check spam, or try again.</p>
+        <button
+          type="button"
+          onClick={() => {
+            setStep("credentials");
+            setError(null);
+          }}
+          className="mt-8 text-sm font-medium text-cerion-accent hover:underline"
+        >
+          ← Back to log in
+        </button>
+      </div>
+    );
+  }
 
-          {TURNSTILE_ENABLED && <Turnstile onVerify={setCaptchaToken} />}
+  if (step === "reset") {
+    return (
+      <div className="animate-tile-in">
+        <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">Password</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Reset your password</h1>
+        <p className="mt-2 text-sm text-white/60">We&apos;ll email you a link to choose a new one.</p>
+        <form onSubmit={sendReset} className="mt-7 space-y-4" noValidate>
+          {error && <FormNotice tone="error">{error}</FormNotice>}
+          <TextField
+            label="Email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(ev) => setEmail(ev.target.value)}
+            onBlur={() => setEmailTouched(true)}
+            error={emailError}
+            placeholder="you@studio.com"
+            autoFocus
+          />
+          {TURNSTILE_ENABLED && <Turnstile onVerify={setCaptchaToken} theme="dark" resetSignal={captchaReset} />}
+          <SubmitButton type="submit" busy={busy === "reset"} busyLabel="Sending…" disabled={!email || !captchaOk}>
+            Send reset link
+          </SubmitButton>
+        </form>
+        <button
+          type="button"
+          onClick={() => {
+            setStep("credentials");
+            setError(null);
+          }}
+          className="mt-5 text-sm text-white/55 hover:text-cerion-paper"
+        >
+          ← Back to log in
+        </button>
+      </div>
+    );
+  }
 
-          <button
-            type="button"
-            onClick={submitCredentials}
-            disabled={busy || !canSubmit}
-            className="min-h-[44px] rounded-lg bg-cerion-accent px-3 py-2 font-medium text-white transition-colors hover:bg-cerion-accent-dark disabled:opacity-40"
-          >
-            {busy
-              ? "Working…"
-              : mode === "magic"
-                ? "Send magic link"
-                : isSignup
-                  ? "Create account"
-                  : "Sign in"}
-          </button>
+  return (
+    <div className="animate-tile-in">
+      <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">Welcome back</p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight">Log in to your studio</h1>
+      <p className="mt-2 text-sm text-white/60">Your projects and every version are where you left them.</p>
 
-          <div className="flex items-center justify-between text-xs text-neutral-500">
-            {mode === "password" && signupsOpen ? (
-              <button type="button" onClick={() => { setIsSignup((v) => !v); setError(null); }} className="font-medium text-cerion-accent hover:underline">
-                {isSignup ? "Have an account? Sign in" : "Create an account"}
-              </button>
-            ) : <span />}
+      <form onSubmit={signInWithPassword} className="mt-7 space-y-4" noValidate>
+        {error && <FormNotice tone="error">{error}</FormNotice>}
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={(ev) => setEmail(ev.target.value)}
+          onBlur={() => setEmailTouched(true)}
+          error={emailError}
+          placeholder="you@studio.com"
+          autoFocus={!initialEmail}
+        />
+        <PasswordField
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(ev) => setPassword(ev.target.value)}
+          autoFocus={!!initialEmail}
+          aside={
             <button
               type="button"
-              onClick={() => { setMode((m) => (m === "password" ? "magic" : "password")); setError(null); setInfo(null); }}
-              className="font-medium hover:text-neutral-800 dark:hover:text-neutral-200"
+              onClick={() => {
+                setStep("reset");
+                setError(null);
+              }}
+              className="text-xs text-white/50 hover:text-cerion-paper"
             >
-              {mode === "password" ? "Email me a magic link" : "Use a password"}
+              Forgot password?
             </button>
-          </div>
-        </>
-      )}
-    </main>
+          }
+        />
+        {TURNSTILE_ENABLED && <Turnstile onVerify={setCaptchaToken} theme="dark" resetSignal={captchaReset} />}
+        <SubmitButton type="submit" busy={busy === "password"} busyLabel="Logging in…" disabled={!email || !password || !captchaOk || busy !== null}>
+          Log in
+        </SubmitButton>
+      </form>
+
+      <div className="my-6">
+        <Divider>or</Divider>
+      </div>
+
+      <SubmitButton type="button" variant="ghost" onClick={sendMagicLink} busy={busy === "magic"} busyLabel="Sending link…" disabled={busy !== null || !captchaOk}>
+        Email me a sign-in link
+      </SubmitButton>
+      <p className="mt-2 text-center text-xs text-white/40">No password needed — we&apos;ll send a one-time link.</p>
+
+      <p className="mt-8 text-sm text-white/55">
+        {signupsOpen ? (
+          <>
+            New to Cerion?{" "}
+            <Link href={`/signup${next !== "/dashboard" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-cerion-accent hover:underline">
+              Create an account
+            </Link>
+          </>
+        ) : (
+          <>New sign-ups are paused right now — existing members can still log in.</>
+        )}
+      </p>
+    </div>
   );
 }

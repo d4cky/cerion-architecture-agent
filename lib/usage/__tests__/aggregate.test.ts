@@ -15,9 +15,9 @@ function row(daysAgo: number, cost: number, model: string, resolution = "draft")
 describe("aggregateUsage", () => {
   it("rolls up totals, month and 30-day windows", () => {
     const rows = [
-      row(0, 0.04, "fal-ai/nano-banana-pro"),
-      row(2, 0.06, "fal-ai/bytedance/seedream/v4.5/edit"),
-      row(40, 0.12, "fal-ai/nano-banana-pro", "final"), // outside 30d, outside June
+      row(0, 0.04, "nano-banana-pro"),
+      row(2, 0.06, "seedream-4.5"),
+      row(40, 0.12, "nano-banana-pro", "final"), // outside 30d, outside June
     ];
     const u = aggregateUsage(rows, NOW);
     expect(u.totalRenders).toBe(3);

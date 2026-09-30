@@ -22,7 +22,7 @@ export default defineConfig({
     {
       name: "authenticated",
       testMatch: /(authenticated|live-gen)\.spec\.ts/,
-      // Live generation polls a fal queue; give it room.
+      // Live generation polls the engine queue; give it room.
       timeout: 240_000,
     },
   ],

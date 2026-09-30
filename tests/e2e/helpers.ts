@@ -19,7 +19,7 @@ export const SKIP_NO_SESSION =
 export const PROTECTED_API_ROUTES: { method: "GET" | "POST"; path: string }[] = [
   { method: "POST", path: "/api/versions" },
   { method: "POST", path: "/api/qc" },
-  { method: "POST", path: "/api/fal" },
+  { method: "POST", path: "/api/engine/jobs" },
   { method: "POST", path: "/api/uploads/sign" },
   { method: "POST", path: "/api/projects" },
   { method: "GET", path: "/api/spend" },

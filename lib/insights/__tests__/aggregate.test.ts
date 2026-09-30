@@ -6,7 +6,7 @@ const daysAgo = (n: number) => new Date(NOW - n * 86_400_000).toISOString();
 
 function row(p: Partial<InsightsRow>): InsightsRow {
   return {
-    model_used: "fal-ai/nano-banana-pro/edit",
+    model_used: "nano-banana-pro",
     qc_score: 0.9,
     cost_usd: 0.15,
     created_at: daysAgo(1),
@@ -64,9 +64,9 @@ describe("aggregateInsights", () => {
 
   it("aggregates per model and per project, sorted", () => {
     const rows = [
-      row({ model_used: "fal-ai/bytedance/seedream/v4.5/edit", project_id: "p2", project_title: "Two", cost_usd: 0.03 }),
-      row({ model_used: "fal-ai/nano-banana-pro/edit", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
-      row({ model_used: "fal-ai/nano-banana-pro/edit", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
+      row({ model_used: "seedream-4.5", project_id: "p2", project_title: "Two", cost_usd: 0.03 }),
+      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
+      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
     ];
     const r = aggregateInsights(rows, null, NOW);
     expect(r.models[0].renders).toBe(2); // nano most used first

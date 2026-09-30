@@ -2,8 +2,9 @@
 
 **Client-orchestrated, free-tier architectural visualization.** Bring a render, a sketch, a massing
 model, or just a brief; revise it in a tight loop until it's right; keep every version. The browser
-runs the whole generation loop and talks to [fal.ai](https://fal.ai) through a thin, guarded proxy —
-so nothing times out on Vercel Hobby and you pay **only** for model calls.
+runs the whole generation loop and starts each model call through Cerion's own **engine gateway**
+(`/api/engine/jobs`) — short calls, so nothing times out on Vercel Hobby, you pay **only** for model
+calls, and the browser never learns which provider runs a model.
 
 > **Naming — intentional, not drift.**
 > **`architect-loop`** is the *repository, engine, and deployment* (npm package `architect-loop`,
@@ -19,33 +20,35 @@ so nothing times out on Vercel Hobby and you pay **only** for model calls.
 
 Everything else can change; these cannot. They're what make "free + client-orchestrated" safe.
 
-1. **Secrets are server-only.** `FAL_KEY` and `SUPABASE_SERVICE_ROLE_KEY` never reach a client
-   bundle. `FAL_KEY` exists in exactly one place — the fal proxy. Because the browser can trigger
-   spend, **every** proxy call is guarded: auth → per-user rate limit → model allowlist →
-   resolution cap. Add or swap models in `lib/engine/adapters.ts` only.
-2. **Never persist a raw fal URL.** fal outputs are ephemeral. The client downloads the winning
-   image into the private `renders` bucket first, then records the storage path. A stored fal URL
-   is a broken image tomorrow.
+1. **Secrets and providers are server-only.** Provider keys and `SUPABASE_SERVICE_ROLE_KEY` never
+   reach a client bundle, and neither does the provider itself: models are neutral keys
+   (`nano-banana-pro`, `structural-lines`…) and the only module that knows where a model runs is
+   `lib/engine/providers/`. Because the browser can trigger spend, **every** job is guarded: auth →
+   verified email → rate limit → known model → approval → resolution cap → spend reservation. Add
+   a model in `lib/engine/models/registry.ts` + `lib/engine/providers/catalog.ts`; a test fails if
+   they disagree, and another fails if any browser-reachable module imports the provider layer.
+2. **Never persist or show a provider URL.** Provider outputs are ephemeral. The gateway copies
+   each finished render to our own storage before answering, so the browser only ever sees our
+   CDN; a kept render is then copied to its version's permanent key.
 3. **RLS on every table; ownership re-checked in every mutating route.** The database is the
    security boundary, not the UI. Loop runs at `draft`; `final` resolution only ever happens on an
    explicit enhance/approve — cheap to iterate, costly only on commit.
 
 ## The bet: client orchestration
 
-The browser runs `orchestrate()` and calls fal **through a thin server proxy** that injects the key
-and guards spend. Each fal call (submit → poll → fetch) is short, so **no route ever approaches the
-Hobby ~10s cap**. The server stays stateless and sub-second; fal does all the heavy compute; the app
-runs free on Vercel Hobby + Supabase free and pays only for models.
+The browser runs `orchestrate()` and starts each model call on the **engine gateway**, which checks
+and reserves spend, queues the job with whichever provider the catalog names, and hands back a
+sealed job token (AES-256-GCM: opaque, tamper-proof, bound to the user). The browser polls the
+token; when the render lands the gateway copies it to our CDN and returns that URL. Each call is
+short, so **no route ever approaches the Hobby ~10s cap**. See
+[docs/ENGINE_AND_VENDORS.md](docs/ENGINE_AND_VENDORS.md).
 
 ```
-Browser — orchestrate() runs here ──short calls──▶ /api/fal/* proxy
-   │                                               (auth · rate-limit · allowlist · key inject)
-   │                                                         │
-   ├──signed upload──▶ Supabase Storage                      ▼
-   └──thin writes──▶ /api/* sub-second routes ──▶ fal.ai (parallel models + QC)
-                              │
-                              ▼
-                     Supabase Postgres + Auth
+Browser — orchestrate() runs here ──{model key}──▶ POST /api/engine/jobs ──▶ provider (server-only)
+   │           ◀──── sealed job token ───────────  (auth · limits · reserve)
+   │──poll token──▶ GET /api/engine/jobs/:job ──▶ done? copy output → our CDN ──▶ { imageUrl }
+   ├──signed upload──▶ R2 (CDN)
+   └──thin writes──▶ /api/* sub-second routes ──▶ Supabase Postgres + Auth
 ```
 
 **Wins:** free ✓ · perceived latency ≈ one model (progressive reveal) ✓ · one portable engine ✓ ·
@@ -103,16 +106,17 @@ studio's house style. **This is the intended moat, and it's an explicit, still-u
 ### CAD bridge — headless render from native plugins
 [`POST /api/headless/render`](app/api/headless/render/route.ts) is a token-authenticated entry point
 (hashed API tokens via [`/api/tokens`](app/api/tokens/route.ts)) for SketchUp/Rhino plugins. It
-reuses the exact same engine, spend cap, and rate limiter as the web app — `FAL_KEY` never leaves
-the server.
+reuses the exact same engine, spend cap, and rate limiter as the web app (via server-side adapters)
+— provider keys never leave the server.
 
 ### Collaboration & sharing
 Project members with roles ([`project_members`](supabase/migrations/0015_project_members.sql) + RLS
 member policies), per-render comments, live presence colors, and public share links with options.
 
 ### "Enhance to 4K" — upscale, not regenerate
-Enhancing a version submits the **existing winning render** to fal's Clarity upscaler queue
-([`submitUpscale`](lib/engine/adapters.ts)) and persists the 4K result. It upscales the pixels you
+Enhancing a version submits the **existing winning render** to the upscaler
+([enhance route](app/api/versions/[versionId]/enhance/route.ts), reserved against the daily budget
+like any other render) and persists the 4K result. It upscales the pixels you
 approved — it does **not** re-run generation. Submit-and-poll, so no function is held open for the
 multi-minute upscale.
 
@@ -130,7 +134,7 @@ egress optimization (grids serve thumbs; full-res only for the active viewport),
 | Framework | Next.js 15 (App Router), React 19, TypeScript strict |
 | UI / data | Tailwind, TanStack Query |
 | DB / Auth / Storage | Supabase (Postgres + Auth + private Storage) |
-| Models | fal.ai via guarded proxy — Nano Banana Pro, Seedream 4.5, Ideogram v2, flux-control-lora (canny/depth), flux-lora-fill, clarity-upscaler, flux-lora training |
+| Models | Engine gateway + provider catalog — Nano Banana Pro, Seedream 4.5, Ideogram v2, Structural Lines/Depth, Surgical Fill, 4K Enhance, house-style training (currently hosted on fal.ai) |
 | LLM (QC + compile/enhance) | Gemini (`@google/genai`) |
 | Validation | Zod |
 | Test | Vitest (unit) + Playwright (e2e) |
@@ -151,7 +155,7 @@ npm run dev                 # http://localhost:3000  → redirects to /login
 ```bash
 npm run test        # unit (engine, qc, compiler, flywheel, editor, modes)
 npm run typecheck
-npm run smoke -- "https://your/sample-render.png"   # full engine pass through the proxy
+npm run smoke -- "https://your/sample-render.png"   # full engine pass with the server adapters
 npm run qa:e2e      # Playwright (needs a saved session: npm run qa:session)
 ```
 

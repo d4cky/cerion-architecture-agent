@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeUpscaleFactor } from "../adapters";
+import { safeUpscaleFactor } from "../providers/catalog";
 import { parseImageSize } from "../imageSize";
 
 const MAX_MP = 32 * 1024 * 1024;

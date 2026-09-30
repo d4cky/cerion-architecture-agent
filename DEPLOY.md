@@ -7,9 +7,18 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 ## 1. Supabase setup
 
 1. Create a project at [supabase.com](https://supabase.com) (free tier).
-2. Go to **SQL Editor** and run both migration files in order:
-   - `supabase/migrations/0001_init.sql`
-   - `supabase/migrations/0002_rls.sql`
+2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
+   All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
+
+   > **Production status (30 Sept 2026):** everything through 0030 plus 0032, 0033 and 0034 is
+   > applied. **0031_engine_neutral_keys is held on purpose**: it rewrites stored model ids to
+   > neutral keys and stops browsers reading `events`, which the code on `main` still expects. Run
+   > it the moment the engine-gateway branch is deployed, then run it once more to catch rows
+   > written in between (it's idempotent).
+   >
+   > **Before the first training export:** accounts created before the Improve Cerion notice
+   > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
+   > changes), or exclude them in Hub → Training data, before exporting.
 3. Go to **Storage → Buckets → New bucket**. Name it exactly `renders`, set it to **Private**.
 4. Go to **Authentication → URL Configuration** (this controls the magic-link PKCE flow):
    - **Site URL**: `https://architect-loop.vercel.app` — the **product** origin only.
@@ -76,6 +85,11 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    > configured — leaving the built-in sender in place keeps the hard 2/hour cap no matter
    > what you type here.
 
+7. **Authentication → Attack Protection** → enable **leaked password protection** (rejects
+   passwords found in known breaches; paid plans). It's the one open item on the database
+   security advisor; the rest it lists are intentional (service-role-only tables, and the RLS
+   helper functions policies need).
+
 ---
 
 ## 2. fal.ai setup
@@ -137,14 +151,25 @@ production traffic. (Keep the Supabase bucket until you've confirmed — rollbac
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL | Public |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Your Supabase anon/public key | Public |
 | `SUPABASE_SERVICE_ROLE_KEY` | Your Supabase service_role key | **Server-only** |
-| `FAL_KEY` | Your fal.ai API key | **Server-only** |
+| `FAL_KEY` | Your fal.ai API key (read only by `lib/engine/providers/fal.ts`) | **Server-only** |
+| `ENGINE_JOB_SECRET` | Optional long random string; seals engine job tokens (derived from the service key if unset) | **Server-only** |
 | `GEMINI_API_KEY` | Your Google Gemini API key | **Server-only** |
 | `NEXT_PUBLIC_APP_URL` | `https://your-app.vercel.app` | Public |
 | `RENDERS_BUCKET` | `renders` | Server-only |
 | `RATE_LIMIT_PER_MIN` | `10` | Server-only |
 | `MAX_RESOLUTION` | `draft` | Server-only |
+| `CERION_LEGAL_ENTITY`, `CERION_LEGAL_ADDRESS`, `CERION_COMPANY_NUMBER`, `CERION_GOVERNING_LAW` | Company details shown on the legal pages | Server-only |
+| `CERION_CONTACT_EMAIL`, `CERION_PRIVACY_EMAIL`, `CERION_SECURITY_EMAIL` | Optional **role** inboxes (never a personal address) | Server-only |
+| `CRON_SECRET` | Long random string. Vercel Cron sends it; without it the nightly jobs (outputs purge, house-style training) answer 401 and never run | **Server-only** |
+| `TURNSTILE_SECRET_KEY`, `CONTACT_WEBHOOK_URL` | Optional contact-form bot check and new-message ping | Server-only |
 
-> **Critical**: `SUPABASE_SERVICE_ROLE_KEY`, `FAL_KEY`, and `GEMINI_API_KEY` must NOT be prefixed with `NEXT_PUBLIC_`. They must never reach the browser.
+> **Critical**: `SUPABASE_SERVICE_ROLE_KEY`, `FAL_KEY`, `ENGINE_JOB_SECRET` and `GEMINI_API_KEY` must NOT be prefixed with `NEXT_PUBLIC_`. They must never reach the browser.
+
+> **Storage purge**: render candidates land under `outputs/` in R2; every render a user keeps is
+> copied to its own version key. `/api/cron/purge-outputs` runs nightly and deletes whatever under
+> `outputs/` is older than 30 days, which is what the Privacy Policy promises. It needs
+> `CRON_SECRET` (below). Optionally, add an R2 lifecycle rule on the `outputs/` prefix (30 days)
+> as a second line; both can run together.
 
 5. Under **Settings → Functions → Region**, pick the region closest to your users (e.g. `iad1` for US East, `cdg1` for Europe).
 6. Click **Deploy**.
@@ -178,5 +203,6 @@ After the first deploy succeeds:
 | Need real final renders | Set `MAX_RESOLUTION=final` in Vercel env |
 | Rate-limit abuse | Swap `lib/ratelimit.ts` → Upstash Redis (see CC-8) |
 | Storage full (~1 GB free) | Swap `lib/storage.ts` → S3/R2 (see CC-13) |
-| New/better fal model | Add adapter in `lib/engine/adapters.ts` only (see CC-R) |
+| New/better model | Add its spec in `lib/engine/models/registry.ts` and its route in `lib/engine/providers/catalog.ts` (see docs/ENGINE_AND_VENDORS.md) |
+| Move a model to another host | Add a `Provider` in `lib/engine/providers/` and change that model's route — nothing else moves |
 | Teams / clients | Activate `org_id` RLS (see CC-11) |

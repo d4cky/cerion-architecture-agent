@@ -68,7 +68,8 @@ export interface AdminUsage {
     falCost: number;
     aiCost: number;
     total: number;
-    globalCap: number;
+    /** null = no global backstop configured. */
+    globalCap: number | null;
     perUser: PerUserToday[];
     recentEvents: RecentEvent[];
     rejectionsByUser: { userId: string; email: string | null; count: number }[];
@@ -105,7 +106,7 @@ export function buildAdminUsage(input: {
   renders: RenderRow[]; // last 30 days
   events: EventRow[]; // last 30 days
   ledger: LedgerRow[]; // last 30 days — authoritative spend
-  globalCap: number;
+  globalCap: number | null;
 }): AdminUsage {
   const { now, todayStartIso, profiles, projects, renders, events, ledger, globalCap } = input;
   const projectUser = new Map(projects.map((p) => [p.id, p.user_id]));
@@ -272,7 +273,7 @@ function summarize(e: EventRow): string {
     case "generate_done":
       return `${p.model ?? "?"} · $${num(p.cost).toFixed(4)} · qc ${p.score ?? "?"}`;
     case "generate_failed":
-      return `${p.provider ?? "fal"} ${p.status ?? ""} · ${String(p.failure_reason ?? "").slice(0, 80)}`;
+      return `${p.model ?? p.provider ?? "engine"} ${p.status ?? ""} · ${String(p.failure_reason ?? "").slice(0, 80)}`;
     case "ai_call":
       return `${p.model ?? "?"} · ${num(p.input_tokens)}→${num(p.output_tokens)} tok · $${num(p.estimated_cost_usd).toFixed(5)}`;
     case "spend_rejected":

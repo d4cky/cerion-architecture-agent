@@ -13,17 +13,15 @@ import {
 
 describe("classifyOrchestrationFailure", () => {
   it("maps proxy limits before generic failures (spend/resolution read as themselves)", () => {
-    expect(classifyOrchestrationFailure(["fal: spend_cap_exceeded_per_user"])).toBe("daily_cap");
+    expect(classifyOrchestrationFailure(["nano-banana-pro: spend_cap_exceeded_per_user"])).toBe("daily_cap");
     expect(classifyOrchestrationFailure(["DAILY_CAP hit"])).toBe("daily_cap");
     expect(classifyOrchestrationFailure(["proxy: resolution_exceeded"])).toBe("resolution_exceeded");
   });
 
-  it("maps QC/service, balance and timeout failures", () => {
+  it("maps QC, engine, safety and timeout failures", () => {
     expect(classifyOrchestrationFailure(["qc_unavailable"])).toBe("qc_unavailable");
-    expect(classifyOrchestrationFailure(["Service disabled for project"])).toBe("qc_unavailable");
-    expect(classifyOrchestrationFailure(["blocked by aiplatform.googleapis.com"])).toBe("qc_unavailable");
-    expect(classifyOrchestrationFailure(["Exhausted balance — top up at fal.ai"])).toBe("fal_balance");
-    expect(classifyOrchestrationFailure(["User is locked"])).toBe("fal_balance");
+    expect(classifyOrchestrationFailure(["nano-banana-pro: engine_unavailable"])).toBe("engine_unavailable");
+    expect(classifyOrchestrationFailure(["seedream-4.5: content_blocked"])).toBe("content_blocked");
     expect(classifyOrchestrationFailure(["request timed out after 90s"])).toBe("model_timeout");
   });
 

@@ -1,0 +1,9 @@
+{
+  // For `tsx` scripts only: they import server modules that carry Next's `server-only` marker,
+  // which only Next's bundler knows how to resolve. Point it at the empty test stub here, never in
+  // the root tsconfig (that would let a client bundle import server code without failing).
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": { "@/*": ["../*"], "server-only": ["../tests/stubs/server-only.ts"] }
+  }
+}

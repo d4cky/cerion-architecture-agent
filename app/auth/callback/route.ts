@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { friendlyAuthError, safeNextPath } from "@/lib/auth/flow";
 
 // Magic-link callback: exchange ?code= for a session and write auth cookies on the redirect.
 //
@@ -14,13 +15,17 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/dashboard";
+  // safeNextPath, not startsWith("/"): `next=//evil.com` passes that check and is an open redirect.
+  const next = safeNextPath(searchParams.get("next"));
 
   if (!code) {
-    return NextResponse.redirect(new URL("/login?error=missing_code", origin));
+    // Supabase sends expired/used links back with ?error=…&error_description=… instead of a code.
+    const described = searchParams.get("error_description");
+    const msg = described ? friendlyAuthError(described, "magic") : "missing_code";
+    return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(msg)}`, origin));
   }
 
-  const redirectTo = new URL(next.startsWith("/") ? next : "/dashboard", origin);
+  const redirectTo = new URL(next, origin);
   const response = NextResponse.redirect(redirectTo);
 
   const supabase = createServerClient(

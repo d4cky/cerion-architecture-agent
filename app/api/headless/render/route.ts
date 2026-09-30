@@ -2,22 +2,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyApiToken, bearerFromHeader } from "@/lib/headless/auth";
 import { headlessRenderSchema } from "@/lib/validation";
-import { orchestrate } from "@/lib/engine/orchestrator";
-import { fal } from "@/lib/falClient";
-import { renderPath, publicUrl } from "@/lib/storage";
+import { orchestrate, worstCaseCostUsd } from "@/lib/engine/orchestrator";
+import { serverAdapters } from "@/lib/engine/serverAdapters";
+import { renderPath, publicUrl, RENDER_CACHE_SECONDS } from "@/lib/storage";
+import { r2Put } from "@/lib/storage/r2";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
-import { recordLedgerSpend } from "@/lib/spend";
-import { checkSpendCap } from "@/lib/usage/spendCheck";
+import { readUserCapInputs } from "@/lib/usage/enforce";
+import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
+import { canUseApp } from "@/lib/access";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
-import type { AspectRatio } from "@/lib/engine/types";
+import type { AspectRatio, GenerationInput } from "@/lib/engine/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120; // a draft render + QC can run tens of seconds server-side
 
 /**
  * Headless render for native CAD plugins. Authenticated by an API token (not a session). Reuses
- * the same engine, spend cap and rate limiting as the web app; the FAL_KEY stays server-side.
+ * the same engine, spend cap and rate limiting as the web app; provider keys stay server-side.
  */
 export async function POST(req: NextRequest) {
   const sb = createServiceClient();
@@ -45,31 +47,13 @@ export async function POST(req: NextRequest) {
   if (!project || project.user_id !== userId || project.deleted_at)
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  // 5) Daily spend cap — tier per-user cap + global backstop (same shared gate the proxy uses).
-  const { decision } = await checkSpendCap(sb, sb, userId);
-  if (!decision.ok) {
-    await logEvent(sb, {
-      userId,
-      type: "spend_rejected",
-      payload: { reason: decision.reason, spent: decision.spent, cap: decision.cap, via: "headless" },
-    });
-    return NextResponse.json({ error: decision.reason, spent: decision.spent, cap: decision.cap }, { status: 402 });
-  }
+  // 5) Invite-only: an API token doesn't outlive revoked access. (The operator's profile is pinned
+  //    to admin+approved by the profiles guard, so no email bypass is needed here.)
+  const access = await readUserCapInputs(sb, userId);
+  if (!canUseApp({ email: null, tier: access.tier, approved: access.approved }))
+    return NextResponse.json({ error: "not_approved" }, { status: 403 });
 
-  // 6) Resolve the source: inline viewport capture (uploaded to fal) or a hosted fal URL.
-  let sourceImageUrl = b.sourceImageUrl;
-  if (!sourceImageUrl && b.sourceImageB64) {
-    try {
-      const b64 = b.sourceImageB64.replace(/^data:[^;]+;base64,/, "");
-      const buf = Buffer.from(b64, "base64");
-      const file = new File([buf], "viewport.png", { type: "image/png" });
-      sourceImageUrl = await fal.storage.upload(file);
-    } catch (e) {
-      return NextResponse.json({ error: `upload_failed: ${(e as Error).message}` }, { status: 502 });
-    }
-  }
-
-  // 7) Active firm/user LoRA, if trained.
+  // 6) Active firm/user house style, if trained.
   const { data: lora } = await sb
     .from("firm_loras")
     .select("lora_url")
@@ -80,17 +64,66 @@ export async function POST(req: NextRequest) {
     .limit(1)
     .maybeSingle();
 
-  // 8) Render through the shared engine (spatial conditioning + QC + winner pick).
-  const out = await orchestrate({
+  // 7) Reserve the worst case this render can cost (every selected model + QC), atomically against
+  //    the tier cap and the global backstop, BEFORE doing any work. Settled to the actual cost after.
+  //    Model selection only depends on whether there is a source, so reserve against that.
+  const engineInput: GenerationInput = {
     instruction: b.instruction,
     inputType: b.inputKind,
     mode: b.mode,
     resolution: "draft",
-    sourceImageUrl,
+    sourceImageUrl: b.sourceImageUrl,
     aspectRatio: b.aspectRatio as AspectRatio | undefined,
     geometryLock: true,
-    loraUrl: (lora as { lora_url?: string } | null)?.lora_url ?? undefined,
+  };
+  const adapters = serverAdapters({ styleUrl: (lora as { lora_url?: string } | null)?.lora_url ?? undefined });
+  const hasSource = !!(b.sourceImageUrl || b.sourceImageB64);
+  const reservation = await reserveSpend(sb, {
+    userId,
+    kind: "fal",
+    costUsd: worstCaseCostUsd({ ...engineInput, sourceImageUrl: hasSource ? "pending-upload" : undefined }, adapters),
+    target: "headless",
   });
+  if (!reservation.ok) {
+    await logEvent(sb, {
+      userId,
+      type: "spend_rejected",
+      payload: { reason: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, via: "headless" },
+    });
+    return NextResponse.json(
+      { error: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, resetsAt: reservation.resetsAt },
+      { status: 402 },
+    );
+  }
+
+  // 8) Resolve the source: an inline viewport capture is stored on our CDN first (the models
+  //    fetch it from there), or the caller passed an image already on it.
+  if (!engineInput.sourceImageUrl && b.sourceImageB64) {
+    try {
+      const b64 = b.sourceImageB64.replace(/^data:[^;]+;base64,/, "");
+      const buf = Buffer.from(b64, "base64");
+      const key = `${userId}/originals/${crypto.randomUUID()}-viewport.png`;
+      await r2Put(key, buf, "image/png", RENDER_CACHE_SECONDS);
+      engineInput.sourceImageUrl = publicUrl(key);
+    } catch (e) {
+      await releaseSpend(sb, reservation.id);
+      console.error("[headless] capture upload failed:", e instanceof Error ? e.message : e);
+      return NextResponse.json({ error: "upload_failed" }, { status: 502 });
+    }
+  }
+
+  let out: Awaited<ReturnType<typeof orchestrate>>;
+  try {
+    out = await orchestrate(engineInput, {}, { adapters });
+  } catch (e) {
+    await releaseSpend(sb, reservation.id);
+    console.error("[headless] render failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "render_failed" }, { status: 502 });
+  }
+  // Charge what the engine actually spent — failed model calls cost nothing, so a total failure
+  // settles to ~0 rather than holding the whole reservation.
+  await settleSpend(sb, reservation.id, { costUsd: out.totalCostUsd });
+  // Failures are `${modelKey}: ${engineCode}` — neutral by construction, safe to return.
   if (!out.winner) return NextResponse.json({ error: "render_failed", details: out.failures }, { status: 502 });
 
   // 9) Persist the winning image and record the version.
@@ -99,7 +132,8 @@ export async function POST(req: NextRequest) {
   try {
     await persistRenderWithThumb(path, out.winner.imageUrl);
   } catch (e) {
-    return NextResponse.json({ error: `persist_failed: ${(e as Error).message}` }, { status: 502 });
+    console.error("[headless] persist failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "persist_failed" }, { status: 502 });
   }
 
   const { error } = await sb
@@ -120,17 +154,6 @@ export async function POST(req: NextRequest) {
     .select("id")
     .single();
   if (error) return NextResponse.json({ error: "save_failed" }, { status: 500 });
-
-  // Authoritative spend: the headless engine renders via the fal client directly (not the /api/fal
-  // proxy), so record its total (fal + QC) to the ledger here so the cap sees it. Same ledger the
-  // web path writes from the proxy — one source of truth for the daily cap.
-  await recordLedgerSpend(sb, {
-    userId,
-    kind: "fal",
-    costUsd: out.totalCostUsd,
-    model: out.winner.modelId,
-    target: "headless",
-  }).catch((e) => console.error("[headless] ledger write failed:", e instanceof Error ? e.message : e));
 
   await logEvent(sb, {
     userId,

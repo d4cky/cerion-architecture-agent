@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { buildModelInput } from "../adapters";
+import { requestFor } from "../providers/catalog";
 import { OUTPUT_PRESETS } from "@/lib/studio/outputPresets";
 import type { GenerationInput } from "../types";
 
-const NANO_EDIT = "fal-ai/nano-banana-pro/edit";
-const NANO_TEXT = "fal-ai/nano-banana-pro";
-const SEEDREAM = "fal-ai/bytedance/seedream/v4.5/edit";
-const IDEOGRAM = "fal-ai/ideogram/v2";
+// Nano Banana Pro is one key; the catalog picks its edit or text endpoint from the input.
+const NANO_EDIT = "nano-banana-pro";
+const NANO_TEXT = "nano-banana-pro";
+const SEEDREAM = "seedream-4.5";
+const IDEOGRAM = "ideogram-v2";
+
+const buildModelInput = (key: string, input: GenerationInput) => requestFor(key, input).input;
 
 const IDEOGRAM_EXPECT: Record<string, string> = {
   "16:9": "16:9", "3:4": "3:4", "1:1": "1:1", "9:16": "9:16", "21:9": "16:10", "4:3": "4:3",

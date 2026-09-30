@@ -57,17 +57,22 @@ export async function runBatch(
   const concurrency = options.concurrency ?? 3;
   const { signal } = options;
 
-  // 1. Preflight: check today's spend + estimate batch cost.
-  const spendRes = await fetch("/api/spend");
+  // 1. Preflight: today's usage (server-computed) vs the batch estimate. A courtesy check so the
+  //    user hears "these cards won't fit" up front — the engine gateway's reservations are the real gate.
+  const spendRes = await fetch("/api/spend", { cache: "no-store" });
   if (!spendRes.ok) throw new Error("spend_check_failed");
-  const { todaySpend, cap } = (await spendRes.json()) as { todaySpend: number; cap: number };
+  const { spentUsd, capUsd } = (await spendRes.json()) as { spentUsd: number; capUsd: number | null };
+  const todaySpend = spentUsd;
 
   const batchEstimate = specs.reduce(
     (sum, s) => sum + estimateLoopCost({ modelIds: s.modelIds, resolution: s.resolution }),
     0,
   );
 
-  if (todaySpend + batchEstimate > cap) {
+  // Uncapped (admin): nothing to preflight. This used to compare against `null`, which JS coerces
+  // to 0, so every admin batch was reported over budget.
+  const cap = capUsd;
+  if (cap !== null && todaySpend + batchEstimate > cap + 1e-9) {
     // Identify which cards tip us over the cap (greedy from first to last).
     const overBudget: string[] = [];
     let running = todaySpend;

@@ -11,6 +11,7 @@ export function CollapsedGeneratorCard({
   badge,
   hasResults,
   isBusy,
+  runBlocked = false,
   onOpen,
   onRun,
 }: {
@@ -20,6 +21,8 @@ export function CollapsedGeneratorCard({
   badge: { label: string; cls: string };
   hasResults: boolean;
   isBusy: boolean;
+  /** Today's budget can't admit a run (server-computed usage). */
+  runBlocked?: boolean;
   onOpen: () => void;
   onRun: () => void;
 }) {
@@ -60,8 +63,14 @@ export function CollapsedGeneratorCard({
           e.stopPropagation();
           onRun();
         }}
-        disabled={isBusy || !generator.prompt.trim()}
-        title={!generator.prompt.trim() ? "Add a prompt to run" : "Quick generate"}
+        disabled={isBusy || runBlocked || !generator.prompt.trim()}
+        title={
+          runBlocked
+            ? "Today's budget is used up"
+            : !generator.prompt.trim()
+              ? "Add a prompt to run"
+              : "Quick generate"
+        }
         className="shrink-0 rounded-lg border border-neutral-200 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-35"
       >
         Run

@@ -1,12 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { buildModelInput, fluxControlCanny, fluxControlDepth } from "../adapters";
+import { structuralLines as fluxControlCanny, structuralDepth as fluxControlDepth } from "../adapters";
+import { requestFor } from "../providers/catalog";
 import { orchestrate } from "../orchestrator";
 import type { GenerationInput, ModelResult, QcVerdict } from "../types";
 import type { ModelAdapter } from "../adapters";
 
-const CANNY = "fal-ai/flux-control-lora-canny";
-const DEPTH = "fal-ai/flux-control-lora-depth";
-const FILL = "fal-ai/flux-lora-fill";
+const CANNY = "structural-lines";
+const DEPTH = "structural-depth";
+const FILL = "surgical-fill";
+
+const buildModelInput = (key: string, input: GenerationInput, styleUrl?: string) => requestFor(key, input, { styleUrl }).input;
 
 const baseInput = (over: Partial<GenerationInput> = {}): GenerationInput => ({
   instruction: "warm oak interior, 3000K lighting",
@@ -51,6 +54,16 @@ describe("buildModelInput — flux-control-lora", () => {
 
   it("omits image_size when no aspect ratio is set", () => {
     expect(buildModelInput(CANNY, baseInput()).image_size).toBeUndefined();
+  });
+});
+
+describe("house style reaches only the models that take one", () => {
+  it("structural and fill models merge the resolved style weights", () => {
+    expect(buildModelInput(CANNY, baseInput(), "https://cdn.example.com/style.safetensors").loras).toEqual([
+      { path: "https://cdn.example.com/style.safetensors", scale: 1 },
+    ]);
+    expect(buildModelInput(FILL, baseInput({ maskImageUrl: "m" }), "s").loras).toEqual([{ path: "s", scale: 1 }]);
+    expect(buildModelInput(CANNY, baseInput()).loras).toBeUndefined();
   });
 });
 
@@ -102,8 +115,8 @@ function fleet() {
   return {
     canny: countingAdapter(CANNY, (t, s) => t === "lineart_render" && !!s, 0.05),
     depth: countingAdapter(DEPTH, (t, s) => t === "photoreal_edit" && !!s, 0.05),
-    nano: countingAdapter("fal-ai/nano-banana-pro/edit", all, 0.1),
-    seedream: countingAdapter("fal-ai/bytedance/seedream/v4.5/edit", seedreamSupports, 0.03),
+    nano: countingAdapter("nano-banana-pro", all, 0.1),
+    seedream: countingAdapter("seedream-4.5", seedreamSupports, 0.03),
   };
 }
 
@@ -147,7 +160,7 @@ describe("selectAdapters — spatial conditioning", () => {
   it("control models can still be pinned into a quality fan-out explicitly", async () => {
     const f = fleet();
     await orchestrate(
-      { ...baseInput({ inputType: "photoreal_edit", mode: "quality", geometryLock: true, models: [DEPTH, "fal-ai/nano-banana-pro/edit"] }) },
+      { ...baseInput({ inputType: "photoreal_edit", mode: "quality", geometryLock: true, models: [DEPTH, "nano-banana-pro"] }) },
       {},
       { adapters: [f.depth, f.nano, f.seedream], grade: fakeGrade },
     );

@@ -27,18 +27,6 @@ import { VersionTimeline } from "@/components/canvas/VersionTimeline";
 import { ProjectCanvasSkeleton } from "@/components/canvas/ProjectCanvasSkeleton";
 import { GenerationAlerts, QcSoftBanner } from "@/components/canvas/GenerationAlerts";
 import { BUILD_SHA_SHORT } from "@/lib/buildInfo";
-import type { SpendStatus } from "@/app/api/spend/route";
-
-const TIER_LABEL: Record<SpendStatus["tier"], string> = { trial: "Trial", paid: "Paid", admin: "Admin" };
-
-/** Colour the budget badge by how much of today's cap is used: orange ≥80%, red at/over cap. */
-function spendBadgeClass(s: SpendStatus): string {
-  if (s.cap === null || s.cap <= 0) return "border-cerion-accent/25 bg-cerion-accent/10 text-cerion-accent";
-  const pct = s.todaySpend / s.cap;
-  if (pct >= 1) return "border-red-300 bg-red-50 text-red-600 dark:border-red-900 dark:bg-red-950 dark:text-red-400";
-  if (pct >= 0.8) return "border-orange-300 bg-orange-50 text-orange-600 dark:border-orange-900 dark:bg-orange-950 dark:text-orange-400";
-  return "border-cerion-accent/25 bg-cerion-accent/10 text-cerion-accent";
-}
 import { shouldRefetchOnImageError } from "@/lib/imageRefetch";
 import { fetchVersionTitle } from "@/lib/title/fetchVersionTitle";
 import type { Project, RenderVersion } from "@/lib/db/types";
@@ -95,18 +83,6 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const { data, isLoading } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => fetchProject(projectId),
-  });
-
-  // Live budget for the header badge — today's spend vs the user's tier cap (same numbers
-  // the fal proxy enforces). Refetches periodically and whenever the window regains focus.
-  const { data: spend } = useQuery<SpendStatus>({
-    queryKey: ["spend"],
-    queryFn: async () => {
-      const res = await fetch("/api/spend");
-      if (!res.ok) throw new Error("Could not load spend");
-      return (await res.json()) as SpendStatus;
-    },
-    refetchInterval: 30_000,
   });
 
   const [currentId, setCurrentId] = useState<string | undefined>();
@@ -243,14 +219,14 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
     setRenderingFinal(true);
     setRenderFinalError(null);
     try {
-      // 1. Submit the upscale to fal's queue (returns fast, doesn't hold a function open).
+      // 1. Queue the 4K enhance (returns fast, doesn't hold a function open).
       const submitRes = await fetch(`/api/versions/${sourceId}/enhance`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projectId }),
       });
       if (!submitRes.ok) throw new Error(await errorReason(submitRes));
-      const { requestId, modelId } = (await submitRes.json()) as { requestId: string; modelId: string };
+      const { job } = (await submitRes.json()) as { job: string };
 
       // 2. Poll the result route until the render lands. Each poll is a short request, so
       //    nothing blocks on a long-running serverless function regardless of plan limits.
@@ -260,7 +236,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
         const pollRes = await fetch(`/api/versions/${sourceId}/enhance/result`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ projectId, requestId, modelId }),
+          body: JSON.stringify({ projectId, job }),
         });
         if (!pollRes.ok) throw new Error(await errorReason(pollRes));
         const data = (await pollRes.json()) as { state: "pending" | "done" | "error"; error?: string } & Partial<RenderVersion>;
@@ -392,21 +368,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            {spend && (
-              <span
-                className={`hidden rounded-full border px-3 py-1.5 font-medium sm:inline-flex ${spendBadgeClass(spend)}`}
-                title={
-                  spend.cap == null
-                    ? "Admin — unlimited daily budget"
-                    : `Spent $${(spend.todaySpend ?? 0).toFixed(2)} of $${spend.cap.toFixed(2)} today (UTC reset)`
-                }
-              >
-                {spend.cap === null ? "Unlimited" : `$${(spend.remaining ?? 0).toFixed(2)} left today`}
-              </span>
-            )}
-            <span className="rounded-full border border-neutral-200 bg-white px-3 py-1.5 font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-              {spend ? TIER_LABEL[spend.tier] : "—"}
-            </span>
+            {/* Today's budget lives in the app header's usage meter, shared by every page. */}
             <span
               className="hidden rounded-full border border-neutral-100 bg-neutral-50 px-2 py-1 font-mono text-[10px] text-neutral-400 lg:inline"
               title={`Build ${BUILD_SHA_SHORT}`}

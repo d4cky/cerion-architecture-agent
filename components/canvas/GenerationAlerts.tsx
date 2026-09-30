@@ -1,6 +1,22 @@
 "use client";
 
 import type { LoopError, LoopStatus } from "@/hooks/useGenerateLoop";
+import { useUsageStatus } from "@/hooks/useUsageStatus";
+import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
+
+/** A budget refusal shows the live usage state and its next action, not a canned message. */
+function DailyCapAlert() {
+  const { data } = useUsageStatus();
+  if (data && data.state !== "ok" && data.state !== "uncapped") return <UsageLimitNotice status={data} />;
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50/80 px-3 py-2.5 text-sm text-red-900">
+      <p className="font-medium">That render doesn&apos;t fit today&apos;s budget</p>
+      <p className="mt-0.5 text-xs text-red-800/90">
+        A single-model render costs less — or check the usage meter at the top for what&apos;s left.
+      </p>
+    </div>
+  );
+}
 
 export function GenerationAlerts({
   status,
@@ -12,15 +28,20 @@ export function GenerationAlerts({
   onRetry?: () => void;
 }) {
   if (status !== "error" || !error) return null;
+  if (error === "daily_cap") return <DailyCapAlert />;
 
   const copy: Record<LoopError, { title: string; body: string }> = {
     all_models_failed: {
       title: "Generation didn't complete",
       body: "The render service returned an error. This is usually temporary — please try again in a moment.",
     },
-    fal_balance: {
+    engine_unavailable: {
       title: "Rendering is temporarily unavailable",
-      body: "The rendering service is paused for maintenance. Please try again later — this isn't caused by your prompt.",
+      body: "The render engine is busy or paused for maintenance. Please try again shortly — this isn't caused by your prompt.",
+    },
+    content_blocked: {
+      title: "That request was blocked",
+      body: "The model's safety filter declined this prompt or image. Rephrase the instruction and try again.",
     },
     model_timeout: {
       title: "That render took too long",

@@ -90,12 +90,12 @@ export default function AdminUsagePage() {
         <div className="space-y-8">
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Total today" value={usd(data.today.total)} />
-            <Stat label="fal renders" value={usd(data.today.falCost)} />
+            <Stat label="Image renders" value={usd(data.today.falCost)} />
             <Stat label="AI calls" value={usd(data.today.aiCost)} />
             <Stat
               label="Global cap"
-              value={`${usd(data.today.total)} / ${usd(data.today.globalCap)}`}
-              tone={data.today.total >= data.today.globalCap ? "red" : data.today.total >= 0.8 * data.today.globalCap ? "orange" : "default"}
+              value={data.today.globalCap === null ? `${usd(data.today.total)} · no backstop` : `${usd(data.today.total)} / ${usd(data.today.globalCap)}`}
+              tone={data.today.globalCap === null ? "default" : data.today.total >= data.today.globalCap ? "red" : data.today.total >= 0.8 * data.today.globalCap ? "orange" : "default"}
             />
           </section>
 
@@ -170,7 +170,7 @@ export default function AdminUsagePage() {
             <table className="w-full text-sm">
               <thead>
                 <tr>
-                  <th className={TH}>Date</th><th className={TH}>Renders</th><th className={TH}>fal</th>
+                  <th className={TH}>Date</th><th className={TH}>Renders</th><th className={TH}>Image</th>
                   <th className={TH}>AI</th><th className={TH}>Total</th><th className={TH}>Users</th><th className={TH}>Rejections</th>
                 </tr>
               </thead>

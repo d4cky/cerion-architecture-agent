@@ -9,9 +9,9 @@ const WEIGHTS = {
   format:        0.05,
 } as const;
 
-type QcWeights = Record<keyof typeof WEIGHTS, number>;
+export type QcWeights = Record<keyof typeof WEIGHTS, number>;
 
-const MODE_WEIGHTS: Record<InputType, QcWeights> = {
+export const MODE_WEIGHTS: Record<InputType, QcWeights> = {
   photoreal_edit: WEIGHTS,
   lineart_render: {
     adherence:     0.40,

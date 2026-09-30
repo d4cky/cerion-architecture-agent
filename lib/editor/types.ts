@@ -1,6 +1,6 @@
 // Non-destructive edit model. An EditRecipe is small JSON stored alongside a
-// version so any edit can be reopened, tweaked, reproduced, or fed to the fal
-// pipeline. Pixels are only flattened on commit.
+// version so any edit can be reopened, tweaked, reproduced, or fed to the
+// render pipeline. Pixels are only flattened on commit.
 
 /** A single point on a tone curve, normalized 0..1 in both axes. */
 export interface CurvePoint {

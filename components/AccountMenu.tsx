@@ -3,14 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { Settings, Copy, Check, Moon, Sun, LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useThemeToggle } from "@/components/ThemeToggle";
+import { useUsageStatus } from "@/hooks/useUsageStatus";
 
-const PLAN_LABELS: Record<string, string> = { studio: "Studio", pro: "Pro", free: "Free", team: "Team" };
-
-export default function AccountMenu({ email, plan, avatarUrl }: { email: string; plan: string; avatarUrl?: string | null }) {
+export default function AccountMenu({ email, planLabel: fallbackPlanLabel, avatarUrl }: { email: string; planLabel: string; avatarUrl?: string | null }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -18,7 +19,9 @@ export default function AccountMenu({ email, plan, avatarUrl }: { email: string;
   const ref = useRef<HTMLDivElement>(null);
 
   const initial = email.trim().charAt(0).toUpperCase() || "?";
-  const planLabel = PLAN_LABELS[plan] ?? "Studio";
+  // Same query as the header meter (deduped by React Query) — the operator-editable label wins.
+  const { data: usage } = useUsageStatus();
+  const planLabel = usage?.planLabel ?? fallbackPlanLabel;
 
   useEffect(() => {
     if (!open) return;
@@ -43,6 +46,8 @@ export default function AccountMenu({ email, plan, avatarUrl }: { email: string;
   async function signOut() {
     setSigningOut(true);
     await createClient().auth.signOut();
+    // Drop every cached query (projects, usage…) so the next account on this device starts clean.
+    queryClient.clear();
     router.push("/login");
     router.refresh();
   }

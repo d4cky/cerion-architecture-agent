@@ -67,7 +67,14 @@ export function authAppOrigin(): string {
   return "";
 }
 
-export function authCallbackUrl(): string {
+/**
+ * Where Supabase sends the user back after an emailed link. `next` (validated again by the
+ * callback) lands them where they were headed — e.g. the project that bounced them to log in, or
+ * /update-password for a recovery link. Redirect URL allowlists match `${origin}/**`, so the
+ * query string doesn't need its own entry.
+ */
+export function authCallbackUrl(next?: string): string {
   const origin = authAppOrigin();
-  return origin ? `${origin}/auth/callback` : "/auth/callback";
+  const base = origin ? `${origin}/auth/callback` : "/auth/callback";
+  return next ? `${base}?next=${encodeURIComponent(next)}` : base;
 }

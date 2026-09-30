@@ -1,6 +1,6 @@
 // Daily spend cap resolution. A user may set their own cap (Account → Usage); when unset
 // we fall back to the system default (DAILY_SPEND_CAP_USD env). Pure + testable so the
-// fal proxy, the usage/spend APIs and the account page all agree on the effective cap.
+// engine gateway, the usage/spend APIs and the account page all agree on the effective cap.
 
 /** Hard ceiling on any user-set cap, as a sanity bound. */
 export const MAX_DAILY_CAP_USD = 1000;

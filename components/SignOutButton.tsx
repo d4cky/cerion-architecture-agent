@@ -2,15 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SignOutButton({ className }: { className?: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
 
   async function signOut() {
     setBusy(true);
     await createClient().auth.signOut();
+    queryClient.clear();
     router.push("/login");
     router.refresh();
   }

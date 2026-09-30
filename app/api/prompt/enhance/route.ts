@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, createPartFromText } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { enhancePromptSchema, detectInjection, sanitizePromptText } from "@/lib/validation";
-import { GEMINI_TEXT_MODEL, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
+import { aiAvailable, generate } from "@/lib/ai/generate";
 import { logEvent, logAiCall } from "@/lib/events";
-import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
 import { retrieveKnowledge } from "@/lib/prompt/knowledgeBase";
 import { buildEnhancePrompt, parseEnhancedPrompt, fallbackEnhance, type EnhanceInput } from "@/lib/prompt/enhance";
 
@@ -43,36 +41,28 @@ export async function POST(req: NextRequest) {
   const input: EnhanceInput = { instruction, inputKind, geometryLock, brief };
   const knowledge = kb.map((k) => k.term);
 
-  const clientOptions = geminiClientOptions(resolveGeminiAuth());
-  if (!clientOptions) {
+  if (!aiAvailable()) {
     return NextResponse.json({
       enhanced: fallbackEnhance(input, kb),
       source: "fallback",
-      reason: "gemini_unavailable",
+      reason: "ai_unavailable",
       knowledge,
     });
   }
 
   try {
-    const ai = new GoogleGenAI(clientOptions);
-    const response = await ai.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
-      contents: [{ role: "user", parts: [createPartFromText(buildEnhancePrompt(input, kb))] }],
-      // Enhanced prompt is capped at ~120 words; bound output tokens accordingly.
-      config: { temperature: 0.7, maxOutputTokens: 400 },
-    });
-    const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    const enhanced = parseEnhancedPrompt(raw, instruction);
-    const { inputTokens, outputTokens } = tokensFromGeminiResponse(response);
-    await logAiCall(supabase, { userId: user.id, provider: "gemini", model: GEMINI_TEXT_MODEL, inputTokens, outputTokens });
+    // Enhanced prompt is capped at ~120 words; bound output tokens accordingly.
+    const response = await generate({ text: buildEnhancePrompt(input, kb), temperature: 0.7, maxTokens: 400 });
+    const enhanced = parseEnhancedPrompt(response.text, instruction);
+    await logAiCall(supabase, { userId: user.id, provider: response.provider, model: response.model, inputTokens: response.inputTokens, outputTokens: response.outputTokens });
     return NextResponse.json({ enhanced, source: "llm", knowledge });
   } catch (e) {
-    // Free-tier rate limits / transient Gemini errors → graceful offline enhancement.
-    console.error("[prompt/enhance] gemini failed, using fallback:", e instanceof Error ? e.message : e);
+    // Rate limits / transient AI errors on every host → graceful offline enhancement.
+    console.error("[prompt/enhance] AI failed, using fallback:", e instanceof Error ? e.message : e);
     return NextResponse.json({
       enhanced: fallbackEnhance(input, kb),
       source: "fallback",
-      reason: "gemini_error",
+      reason: "ai_error",
       knowledge,
     });
   }

@@ -10,7 +10,8 @@ export type LoopError =
   | "save_failed"
   | "all_models_failed"
   | "qc_unavailable"
-  | "fal_balance"
+  | "engine_unavailable"
+  | "content_blocked"
   | "model_timeout"
   | "unknown";
 
@@ -22,9 +23,9 @@ export interface LiveCandidate {
   imageUrl: string;
   prompt?: string;
   score?: number;
-  /** Fal queue status while waiting for the image. Cleared once imageUrl is set. */
+  /** Engine queue status while waiting for the image. Cleared once imageUrl is set. */
   queueStatus?: ModelQueueStatus;
-  /** Position in fal queue when status is IN_QUEUE. */
+  /** Position in the engine queue when status is IN_QUEUE. */
   queuePosition?: number;
   /** UI timing only: elapsed ms from pressing Generate until image landed. */
   returnedAtMs?: number;
@@ -34,7 +35,7 @@ export interface LiveCandidate {
 
 export function classifyOrchestrationFailure(failures?: string[]): LoopError {
   const text = (failures ?? []).join(" ").toLowerCase();
-  // Proxy-enforced limits, surfaced from the fal adapter's error body. Check these first so a
+  // Gateway-enforced limits, surfaced as `${model}: ${code}`. Check these first so a
   // spend/resolution block reads as itself, not a generic "every model failed".
   if (text.includes("spend_cap") || text.includes("daily_cap")) {
     return "daily_cap";
@@ -42,11 +43,14 @@ export function classifyOrchestrationFailure(failures?: string[]): LoopError {
   if (text.includes("resolution_exceeded")) {
     return "resolution_exceeded";
   }
-  if (text.includes("qc_unavailable") || text.includes("service disabled") || text.includes("aiplatform.googleapis.com")) {
+  if (text.includes("qc_unavailable")) {
     return "qc_unavailable";
   }
-  if (text.includes("exhausted balance") || text.includes("user is locked") || text.includes("top up")) {
-    return "fal_balance";
+  if (text.includes("engine_unavailable")) {
+    return "engine_unavailable";
+  }
+  if (text.includes("content_blocked")) {
+    return "content_blocked";
   }
   if (text.includes("timed out")) {
     return "model_timeout";

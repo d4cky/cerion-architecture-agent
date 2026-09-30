@@ -1,5 +1,5 @@
 // AI (LLM) cost estimation for in-product Gemini calls (QC, prompt enhance/compile, titles).
-// fal image generation is priced separately in lib/engine/adapters.ts.
+// Image generation is priced separately, per model, in lib/engine/models/registry.ts.
 //
 // Prices are USD per 1,000,000 tokens, split input/output. Gemini bills image inputs as tokens
 // too, and usageMetadata.promptTokenCount already includes them, so a single input rate suffices.

@@ -9,12 +9,12 @@ const r = (over: Partial<CaseResult> = {}): CaseResult => ({
 });
 
 describe("renderScorecard", () => {
-  const card = buildScorecard("fal-ai/x", "Model X", [r(), r({ caseId: "c2", workflow: "lineart_render", score: 0.6, pass: false })]);
+  const card = buildScorecard("model-x", "Model X", [r(), r({ caseId: "c2", workflow: "lineart_render", score: 0.6, pass: false })]);
 
   it("names the model and its total cost so a run is auditable", () => {
     const md = renderScorecard(card);
     expect(md).toContain("Model X");
-    expect(md).toContain("fal-ai/x");
+    expect(md).toContain("model-x");
     expect(md).toContain("0.06");
   });
 
@@ -25,7 +25,7 @@ describe("renderScorecard", () => {
   });
 
   it("surfaces failures rather than burying them", () => {
-    const withFail = buildScorecard("fal-ai/x", "Model X", [r({ ok: false, pass: false, error: "timed out" })]);
+    const withFail = buildScorecard("model-x", "Model X", [r({ ok: false, pass: false, error: "timed out" })]);
     expect(renderScorecard(withFail)).toMatch(/fail/i);
   });
 });

@@ -27,6 +27,9 @@ import { uploadReferenceImage } from "@/lib/studio/uploadReference";
 import { GeneratorCard } from "./studio/GeneratorCard";
 import { CollapsedGeneratorCard } from "./studio/CollapsedGeneratorCard";
 import { StyleLibrary } from "./studio/StyleLibrary";
+import { isGenerationBlocked, useUsageStatus } from "@/hooks/useUsageStatus";
+import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
+import { formatUsd } from "@/lib/usage/status";
 
 // Card JSX lives in ./studio/*; the pure logic (types, model filtering, submit options) in
 // lib/studio/generatorCard.ts. Re-exported so existing importers keep working.
@@ -234,6 +237,11 @@ export function GenerationStudioPanel({
   );
   const readyCount = generators.filter((g) => g.prompt.trim()).length;
   const isBusy = disabled || runningAll;
+  // Server-computed usage decides whether anything can run; editing prompts stays available.
+  const { data: usage } = useUsageStatus();
+  const runBlocked = isGenerationBlocked(usage);
+  const overRemaining =
+    !!usage && usage.remainingUsd !== null && !runBlocked && estimatedCost > usage.remainingUsd + 1e-9;
 
   const workflowHint =
     inputKind === "text_to_image" && !hasSourceImage
@@ -362,14 +370,19 @@ export function GenerationStudioPanel({
           <p className="mt-1 text-sm text-neutral-500">{workflowHint}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-600">
-            ≈ ${estimatedCost.toFixed(2)} total
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-medium ${overRemaining ? "bg-amber-100 text-amber-800" : "bg-neutral-100 text-neutral-600"}`}
+            title={overRemaining && usage ? `Only ${formatUsd(usage.remainingUsd ?? 0)} left today — some generators won't run` : undefined}
+          >
+            ≈ ${estimatedCost.toFixed(2)} total{overRemaining && usage ? ` · ${formatUsd(usage.remainingUsd ?? 0)} left` : ""}
           </span>
           <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-600">
             {readyCount}/{generators.length} ready
           </span>
         </div>
       </div>
+
+      {runBlocked && usage && <UsageLimitNotice status={usage} />}
 
       <div className="flex flex-wrap gap-2">
         <button
@@ -383,7 +396,7 @@ export function GenerationStudioPanel({
         <button
           type="button"
           onClick={runAllGenerators}
-          disabled={isBusy || readyCount === 0}
+          disabled={isBusy || runBlocked || readyCount === 0}
           className="inline-flex min-h-[40px] items-center rounded-xl bg-neutral-900 px-4 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-35"
         >
           {runningAll ? "Running all…" : `Generate all (${readyCount})`}
@@ -424,6 +437,7 @@ export function GenerationStudioPanel({
                 cardStatus={cardStatuses[generator.id]}
                 inputKind={inputKind}
                 isBusy={isBusy}
+                runBlocked={runBlocked}
                 canDelete={generators.length > 1}
                 showGeometryLock={showGeometryLock}
                 geometryLock={geometryLock}
@@ -464,6 +478,7 @@ export function GenerationStudioPanel({
                 badge={statusBadge(cardStatuses[generator.id], generator.status)}
                 hasResults={candidates.some((c) => c.generatorId === generator.id && c.imageUrl)}
                 isBusy={isBusy}
+                runBlocked={runBlocked}
                 onOpen={() => setActiveId(generator.id)}
                 onRun={() => void runGenerator(generator)}
               />
