@@ -175,8 +175,8 @@ pay."**
 ## More
 
 - [SPEC.md](SPEC.md) — architecture, data model, engine internals, free-tier realities, scale-up switches.
-- [AGENT_PLAYBOOK.md](AGENT_PLAYBOOK.md) — how this repo is built (one phase = one branch = one PR).
+- [STATUS.md](STATUS.md) — **start here**: what's live, what's pending, where everything is.
+- [docs/AGENT_PLAYBOOK.md](docs/AGENT_PLAYBOOK.md) — how this repo is built (one phase = one branch = one PR).
 - [DEPLOY.md](DEPLOY.md) — Vercel Hobby + Supabase free deployment.
-- [02_TEST_CASES.md](02_TEST_CASES.md) — acceptance cases.
-</content>
-</invoke>
+- [tests/TEST_CASES.md](tests/TEST_CASES.md) — acceptance cases.
+- [docs/](docs/) — accounts and usage, pricing, engine and vendors, legal, AI policy.

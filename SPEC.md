@@ -2,7 +2,7 @@
 
 *Free-tier, client-orchestrated architectural visualization. This document describes the system as
 shipped, not a build plan — for the original phase-gated build sequence see git history and
-[AGENT_PLAYBOOK.md](AGENT_PLAYBOOK.md).*
+[docs/AGENT_PLAYBOOK.md](docs/AGENT_PLAYBOOK.md).*
 
 > **Constraints (locked):** Vercel **Hobby (free)** + Supabase **free** · pay **only** for fal model
 > calls · latency-optimized, progressive UX · stateless, scalable, reproducible · **no LangChain, no
@@ -118,7 +118,7 @@ lib/
 ├── supabase/{server,client,service}.ts · falClient.ts (proxyUrl)
 ├── storage.ts · thumbnail.ts · ratelimit.ts · spend.ts · events.ts · validation.ts
 ├── board/ · comments/ · presence/ · share/ · projects/ · versions/ · insights/ · usage/ · batches/
-components/canvas/{RenderViewport,FeedbackComposer,VersionTimeline,CandidateGrid,GenerationStudioPanel}.tsx
+components/canvas/{RenderViewport,VersionTimeline,CandidateGrid,GenerationStudioPanel}.tsx
 components/{editor,batch,account,projects,studio,usage}/
 hooks/useGenerateLoop.ts              # drives orchestrate() + optimistic UI
 supabase/migrations/0001…0027.sql     # 27 migrations (§8)
@@ -415,4 +415,3 @@ spend cap, and rate limiter as the web app; `FAL_KEY` stays server-side. Node ru
   regeneration.
 - ✅ Models swap in `adapters.ts` only; the orchestrator never changes. Prompt/QC logic stays pure
   and unit-tested.
-</content>

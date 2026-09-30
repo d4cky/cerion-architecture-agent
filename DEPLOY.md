@@ -31,7 +31,7 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    > **Do NOT set Site URL to cerion-hub.** cerion-hub shares this Supabase project for
    > operator CRUD (waitlist/users) but uses its own password gate — it is not a sign-in
    > destination for product users. If Site URL points at cerion-hub, magic links land on
-   > `/lock` instead of `/dashboard`. Run `scripts/fix-auth-redirects.mjs` if misconfigured.
+   > `/lock` instead of `/dashboard`. Fix it under Supabase → Authentication → URL Configuration.
 
    > **Why this matters (PKCE).** The magic link's code verifier is stored in a cookie
    > on the origin that requested the link. Supabase only redirects back to origins in
@@ -128,15 +128,9 @@ full origin egress on every view); public R2 + CDN serves repeat views from cach
       "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
    ```
 
-**Migrate existing objects (run once, before pointing prod at R2):**
-```bash
-npx tsx scripts/migrate-storage-to-r2.ts --dry-run   # preview
-npx tsx scripts/migrate-storage-to-r2.ts             # copy Supabase → R2 + regenerate thumbs
-```
-The script preserves object keys, so `image_url`/`source_image_url`/`avatar_url` need no rewrite.
-Verify on a preview deploy that grids, the viewer, uploads, and avatars all load before switching
-production traffic. (Keep the Supabase bucket until you've confirmed — rollback is just reverting
-`NEXT_PUBLIC_R2_PUBLIC_BASE_URL` and this branch.)
+**Existing objects** were copied from the Supabase bucket to R2 once, in June 2026, keeping every
+object key, so no URL columns needed a rewrite. The one-off copy script is in git history
+(`git show f7e2acf:scripts/migrate-storage-to-r2.ts`) if a new environment ever needs it.
 
 ---
 

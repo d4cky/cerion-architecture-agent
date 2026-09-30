@@ -1,0 +1,100 @@
+# Where Cerion stands
+
+Last updated: 30 Sep 2026. Update this page whenever something ships or a decision is made.
+
+## The two repos
+
+| Repo | What it is | Live at | Stack |
+|---|---|---|---|
+| `cerion-architecture-agent` (this one) | The product: landing page, studio, accounts, credits, public legal pages | architect-loop.vercel.app | Next 15, Supabase, R2, fal |
+| `cerion-hub` | The internal console: approve users, set plan limits, watch the site, alerts, inbox | Vercel, behind a password gate | Next 16, Prisma on libSQL, and the product's Supabase through the service role |
+
+Both repos share one Supabase project. The Hub only talks to it through server-side routes.
+
+## What's live
+
+- **Product:** `main` at #42, deployed. The landing has the client-review showcase, the Surgical Fill and geometry demos, and pricing in credits.
+- **Database:** migrations 0026–0036 are applied. 0036 (credits and plans) was applied and verified on 30 Sep.
+- **Plans** (edit them in Hub → Limits):
+
+  | Plan | Credits | Refill | Price | Included precision runs |
+  |---|---|---|---|---|
+  | Trial | 500 | once, never expires | free | 0 |
+  | Studio | 600 | 1st of each month | $19/mo | 3 a day |
+  | Operator | unlimited | — | — | unlimited |
+
+- **Service-wide backstop:** $10 a day. Everyone pauses if the day's total cost reaches it.
+- **Crons:**
+  - `/api/ping` daily;
+  - `/api/cron/train-loras` daily at 03:00;
+  - `/api/cron/purge-outputs` daily at 04:30.
+
+## Open right now
+
+| Item | State | Next step |
+|---|---|---|
+| Hub PR #10: Limits and users in credits | Open, green | Merge it. Until then, Hub → Limits can't edit credits. |
+| **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
+| **Waitlist-first launch** | Asked for; not started | Gate sign-ups behind the waitlist, turn the pricing CTAs into "Join the waitlist", add the "which plan would you pick" question. |
+| Studio worst-case margin | A maxed-out Studio user costs about $16.80 of the $19 | In the Hub, set Studio to 1 included run a day and 800 credits (see PRICING §2). |
+| Hub `dev.db` | A local SQLite file is committed and bundled into every Hub function as a fallback database | Confirm production uses Turso (`TURSO_DATABASE_URL`), then delete `dev.db` and its `outputFileTracingIncludes` entry. |
+
+## Features by status
+
+**Core, and what the pitch rests on:**
+- the studio loop: brief, generate, QC, versions, compare;
+- precision tools: structural lines and depth, Surgical Fill, 4K Enhance;
+- projects and history;
+- share links, client comments and approval;
+- credits and plans;
+- the landing, legal pages and contact form.
+
+**Built but unproven.** Each is a candidate to pause until real users ask for it:
+
+| Feature | Where | Ongoing cost |
+|---|---|---|
+| House-style learning (LoRA training cron, flywheel capture) | `lib/flywheel`, `/api/cron/train-loras` | Training runs cost money whenever a firm qualifies |
+| Model evaluation harness | `lib/eval`, `scripts/eval.ts` | None unless run |
+| Headless render API and SketchUp plugin | `app/api/headless`, `plugins/` | Per render, in credits |
+| Boards, batches and folder batch | `app/(app)/boards`, `batch`, `lib/board` | None |
+| Insights and image analysis | `app/(app)/insights`, `ImageAnalysisPanel` | None |
+| Improve-Cerion training corpus, and Hub → Training | `lib/flywheel`, Hub `control` | Storage |
+| Team and collaborate | `app/(app)/team`, `collaborate` | None |
+
+The README's "Open bet" still applies: **don't build more platform until three architects say "I'd pay".**
+
+## Where the docs are
+
+| Doc | For |
+|---|---|
+| [README.md](README.md) | Setup and running locally |
+| [SPEC.md](SPEC.md) | Architecture and data model |
+| [DEPLOY.md](DEPLOY.md) | Env vars, migrations, deploy steps and the order to apply them |
+| [docs/ACCOUNTS_AND_USAGE.md](docs/ACCOUNTS_AND_USAGE.md) | Sign-up, approval, credits, the ledger, limits |
+| [docs/PRICING.md](docs/PRICING.md) | Plan economics and Vietnamese market research |
+| [docs/ENGINE_AND_VENDORS.md](docs/ENGINE_AND_VENDORS.md) | The engine gateway, models and vendor independence |
+| [docs/LEGAL.md](docs/LEGAL.md), [docs/AI_POLICY.md](docs/AI_POLICY.md) | Legal pages and the AI Acceptable Use Policy |
+| [docs/AGENT_PLAYBOOK.md](docs/AGENT_PLAYBOOK.md) | How this repo is built (one phase = one branch = one PR) |
+| [tests/TEST_CASES.md](tests/TEST_CASES.md) | Acceptance matrix for the e2e suite |
+| [docs/archive/](docs/archive/) | Old design specs, kept for history |
+
+## Cleanup log
+
+**30 Sep 2026, product repo:**
+- Removed dead code and tooling:
+  - `FeedbackComposer` (unused);
+  - a broken duplicate vitest config;
+  - the unused `@eslint/eslintrc`.
+- Removed finished one-off scripts:
+  - the R2 storage migration;
+  - the thumbnail backfill;
+  - the auth-redirect fixer;
+  - two ad-hoc checks, `verify-diag` and `verify-ledger`.
+  - All of them are still in git history.
+- Removed stale docs: the June QA report and the June usage audit (superseded by ACCOUNTS_AND_USAGE).
+- Moved the playbook and test matrix out of the root, and moved the logo source file to `docs/brand/`.
+- Stripped stray tool markup from the ends of README and SPEC.
+
+**30 Sep 2026, Hub:**
+- Removed 13 unused UI kit components, 6 unused packages, two ad-hoc Supabase test scripts, a one-off retheme script and the default Next.js SVGs.
+- Archived the old agent plans and specs.
