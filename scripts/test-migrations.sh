@@ -31,5 +31,14 @@ done | grep -c true; wait)
 if [ "$winners" != "3" ]; then echo "FAIL: $winners of 20 concurrent reservations admitted (expected 3)"; exit 1; fi
 echo "NOTICE:  ok  20 concurrent reservations → exactly 3 admitted"
 
+# Same for credits: 20 sessions race to book 100 credits against a Studio user's 600.
+"${PSQL[@]}" -d "$DB" -c "INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000c2', 'race2@studio.com')" \
+  -c "UPDATE profiles SET tier = 'paid' WHERE id = '00000000-0000-0000-0000-0000000000c2'"
+winners=$(for _ in $(seq 1 20); do
+  psql -qtA -d "$DB" -c "SELECT spend_reserve_credits('00000000-0000-0000-0000-0000000000c2', 0.01, 100, 'fal') ->> 'ok'" &
+done | grep -c true; wait)
+if [ "$winners" != "6" ]; then echo "FAIL: $winners of 20 concurrent credit reservations admitted (expected 6)"; exit 1; fi
+echo "NOTICE:  ok  20 concurrent credit reservations → exactly 6 admitted"
+
 "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS $DB"
 echo "all migration checks passed"

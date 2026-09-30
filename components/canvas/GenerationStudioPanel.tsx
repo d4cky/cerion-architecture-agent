@@ -2,7 +2,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- one-time localStorage load on mount (avoids hydration mismatch) */
 
 import { useEffect, useMemo, useState } from "react";
-import { estimateLoopCost } from "@/lib/engine/adapters";
 import { nextGeneratorName } from "@/lib/studio/generatorNames";
 import { toggleBriefPhrase, addBriefKeyword, composeBrief } from "@/lib/studio/briefChips";
 import { loadStyles, persistStyles, addStyle, removeStyle, styleModels, type SavedStyle } from "@/lib/studio/styleLibrary";
@@ -29,7 +28,7 @@ import { CollapsedGeneratorCard } from "./studio/CollapsedGeneratorCard";
 import { StyleLibrary } from "./studio/StyleLibrary";
 import { isGenerationBlocked, useUsageStatus } from "@/hooks/useUsageStatus";
 import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
-import { canRunIncluded, formatUsd, includedLeftNow, meteredCost } from "@/lib/usage/status";
+import { canRunIncluded, formatCredits, includedLeftNow, meteredCredits } from "@/lib/usage/status";
 
 // Card JSX lives in ./studio/*; the pure logic (types, model filtering, submit options) in
 // lib/studio/generatorCard.ts. Re-exported so existing importers keep working.
@@ -235,20 +234,16 @@ export function GenerationStudioPanel({
   const isBusy = disabled || runningAll;
   // Server-computed usage decides whether anything can run; editing prompts stays available.
   const { data: usage } = useUsageStatus();
-  // Plan-included tools (structural models, masked fill) don't draw on the budget while today's
-  // allowance lasts, so they neither count toward the estimate nor get blocked by a spent budget.
+  // Plan-included tools (structural models, masked fill) cost no credits while today's allowance
+  // lasts, so they neither count toward the estimate nor get blocked when credits run out.
   const includedLeft = includedLeftNow(usage);
   const readyModelIds = generators.filter((g) => g.prompt.trim()).flatMap((g) => getGeneratorModelIds(g));
-  const estimatedCost = meteredCost(
-    generators.flatMap((g) => getGeneratorModelIds(g)),
-    includedLeft,
-    (id) => estimateLoopCost({ modelIds: [id], resolution: "draft" as Resolution }),
-  );
-  const onAllowance = (ids: string[]) => ids.length > 0 && !!usage && canRunIncluded(usage) && meteredCost(ids, includedLeft, () => 1) === 0;
+  const estimatedCredits = meteredCredits(generators.flatMap((g) => getGeneratorModelIds(g)), includedLeft);
+  const onAllowance = (ids: string[]) => ids.length > 0 && !!usage && canRunIncluded(usage) && meteredCredits(ids, includedLeft, () => 1) === 0;
   const budgetBlocked = isGenerationBlocked(usage);
   const runBlocked = budgetBlocked && !onAllowance(readyModelIds);
   const overRemaining =
-    !!usage && usage.remainingUsd !== null && !runBlocked && estimatedCost > usage.remainingUsd + 1e-9;
+    !!usage && usage.credits.remaining !== null && !runBlocked && estimatedCredits > usage.credits.remaining;
 
   const workflowHint =
     inputKind === "text_to_image" && !hasSourceImage
@@ -379,9 +374,9 @@ export function GenerationStudioPanel({
         <div className="flex shrink-0 items-center gap-2">
           <span
             className={`rounded-full px-3 py-1 text-xs font-medium ${overRemaining ? "bg-amber-100 text-amber-800" : "bg-neutral-100 text-neutral-600"}`}
-            title={overRemaining && usage ? `Only ${formatUsd(usage.remainingUsd ?? 0)} left today — some generators won't run` : undefined}
+            title={overRemaining && usage ? `Only ${formatCredits(usage.credits.remaining ?? 0)} left — some generators won't run` : undefined}
           >
-            ≈ ${estimatedCost.toFixed(2)} total{overRemaining && usage ? ` · ${formatUsd(usage.remainingUsd ?? 0)} left` : ""}
+            {formatCredits(estimatedCredits)}{overRemaining && usage ? ` · ${formatCredits(usage.credits.remaining ?? 0)} left` : ""}
           </span>
           <span className="rounded-full bg-neutral-100 px-3 py-1 text-xs font-medium text-neutral-600">
             {readyCount}/{generators.length} ready
@@ -422,9 +417,9 @@ export function GenerationStudioPanel({
 
       {batchError && (
         <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <p className="font-medium">Daily budget would be exceeded</p>
+          <p className="font-medium">Not enough credits for every generator</p>
           <p className="mt-1 text-xs text-red-600">
-            Remove {batchError.overBudgetCardIds.length} generator(s) or wait until tomorrow.
+            Remove {batchError.overBudgetCardIds.length} generator(s), or wait for your credits to refill.
           </p>
         </div>
       )}

@@ -8,14 +8,18 @@ export function fmtUsageDay(iso: string): string {
   });
 }
 
-export function UsageTipContent({ date, renders, cost }: { date: string; renders: number; cost: number }) {
+export function UsageTipContent({ date, renders, credits }: { date: string; renders: number; credits?: number }) {
   return (
     <>
       <p className="text-[9px] font-medium uppercase tracking-wide text-white/55">{date}</p>
       <p className="mt-0.5 text-xs font-semibold tabular-nums">
         {renders} render{renders === 1 ? "" : "s"}
-        <span className="mx-1 text-white/30">·</span>
-        <span className="text-cerion-accent">${cost.toFixed(2)}</span>
+        {credits !== undefined && credits > 0 && (
+          <>
+            <span className="mx-1 text-white/30">·</span>
+            <span className="text-cerion-accent">{Math.round(credits).toLocaleString("en-US")} credits</span>
+          </>
+        )}
       </p>
     </>
   );

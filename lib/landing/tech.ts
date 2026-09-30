@@ -21,7 +21,6 @@ export interface TraceSpan {
   optional?: boolean;
 }
 
-const cost = (n: number) => `$${n.toFixed(2)}`;
 
 /** The v2 revision of the example project, step by step. */
 export const TRACE: readonly TraceSpan[] = [
@@ -57,8 +56,8 @@ export const TRACE: readonly TraceSpan[] = [
     id: "reserve",
     layer: "budget",
     name: "budget.reserve",
-    title: `${cost(V2.costUsd)} reserved before anything runs`,
-    detail: "Today's total plus this render is checked against your cap and the reservation is written in the same locked step, so simultaneous clicks can't overspend. Over the cap, the request stops here and costs nothing.",
+    title: `${V2.credits} credits reserved before anything runs`,
+    detail: "Your credits used so far plus this render are checked against your plan and the reservation is written in the same locked step, so simultaneous clicks can't overspend. If it doesn't fit, the request stops here and costs nothing.",
     start: 0.14,
     end: 0.16,
   },
@@ -67,7 +66,7 @@ export const TRACE: readonly TraceSpan[] = [
     layer: "engine",
     name: "engine.render",
     title: "Rendered",
-    detail: "The job runs on dedicated GPU capacity behind Cerion's gateway; credentials never reach the browser. If the job is rejected, the reservation is released.",
+    detail: "The job runs on dedicated GPU capacity behind Cerion's gateway; credentials never reach the browser. If the job is rejected, its credits come back.",
     start: 0.16,
     end: 0.74,
   },

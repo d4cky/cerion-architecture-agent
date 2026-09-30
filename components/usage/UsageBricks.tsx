@@ -1,8 +1,8 @@
 import type { UsageState } from "@/lib/usage/status";
 
 /**
- * Remaining budget as a row of tiles — the brick motif from the Cerion mark, not a generic bar.
- * Lit tiles are what's left today; spent tiles go quiet. Purely presentational.
+ * Remaining credits as a row of tiles — the brick motif from the Cerion mark, not a generic bar.
+ * Lit tiles are what's left; spent tiles go quiet. Purely presentational.
  */
 export function UsageBricks({
   remainingFraction,
@@ -38,8 +38,9 @@ export function UsageBricks({
   );
 }
 
-export function remainingFraction(s: { capUsd: number | null; remainingUsd: number | null }): number | null {
-  if (s.capUsd === null || s.remainingUsd === null) return null;
-  if (s.capUsd <= 0) return 0;
-  return s.remainingUsd / s.capUsd;
+export function remainingFraction(s: { credits: { limit: number | null; remaining: number | null } }): number | null {
+  const { limit, remaining } = s.credits;
+  if (limit === null || remaining === null) return null;
+  if (limit <= 0) return 0;
+  return remaining / limit;
 }

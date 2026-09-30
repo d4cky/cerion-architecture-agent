@@ -44,14 +44,14 @@ export function controlsFor(modelIds: string[]): ModelControl[] {
 /**
  * The model to fall back to when nothing the user picked can run in the current workflow.
  *
- * Cheapest capable model: an involuntary substitution the user did not ask for should never
- * cost them more than it has to. (This reproduces the previous hand-written preference —
+ * Cheapest capable model (fewest credits): an involuntary substitution the user did not ask for
+ * should never cost them more than it has to. (This reproduces the previous hand-written preference —
  * Seedream everywhere, Ideogram for a fresh concept — without sniffing ids for it.)
  */
 export function fallbackModelIdFor(inputType: InputType, hasSource: boolean): string | undefined {
   const eligible = specsFor(inputType, hasSource);
   if (eligible.length === 0) return undefined;
-  return eligible.reduce((cheapest, s) => (s.costUsd < cheapest.costUsd ? s : cheapest)).id;
+  return eligible.reduce((cheapest, s) => (s.credits < cheapest.credits ? s : cheapest)).id;
 }
 
 /** Every model the studio may offer for a workflow, in registry order. */

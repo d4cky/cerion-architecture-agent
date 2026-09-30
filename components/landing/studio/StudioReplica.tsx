@@ -1,12 +1,12 @@
 "use client";
 
-import { MessageSquare, Pencil, Users } from "lucide-react";
+import { Check, Link2, MessageSquare, Pencil, Users } from "lucide-react";
 import { CerionMark } from "@/components/brand/CerionMark";
 import { BrandThinking } from "@/components/ui/BrandThinking";
 import { UsageBricks } from "@/components/usage/UsageBricks";
 import { WORKFLOW_MODES, WORKFLOW_ORDER } from "@/lib/studio/modeConfig";
 import { DUSK_CANDIDATES, SESSION, TIMELINE, byId } from "@/lib/landing/session";
-import { VIEWPORT, WINDOW, type ShowcaseState } from "@/lib/landing/showcase";
+import { REVIEW, VIEWPORT, WINDOW, type Cursor, type ShowcaseState } from "@/lib/landing/showcase";
 import { RenderImage } from "./RenderImage";
 
 /**
@@ -20,7 +20,6 @@ import { RenderImage } from "./RenderImage";
 const ASIDE = { x: 864, w: 400 };
 const MODELS = ["Nano Banana Pro", "Seedream 4.5", "Ideogram v2"];
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
 
 function QcChip({ qc }: { qc: number | null }) {
   if (qc === null) {
@@ -41,9 +40,29 @@ function Layer({ children, className = "", style }: { children: React.ReactNode;
   );
 }
 
+function CursorArrow({ c, tone = "#111", label }: { c: Cursor; tone?: string; label?: string }) {
+  if (!c.visible) return null;
+  return (
+    <div className="pointer-events-none absolute left-0 top-0 z-50" style={{ transform: `translate3d(${c.x}px, ${c.y}px, 0)` }}>
+      <svg width="22" height="26" viewBox="0 0 22 26" className={`-translate-x-[3px] -translate-y-[2px] drop-shadow-md transition-transform duration-150 ${c.down ? "scale-90" : ""}`}>
+        <path d="M2 2 L2 21 L7 16.5 L10.5 24 L14 22.5 L10.6 15.2 L17.5 15.2 Z" fill={tone} stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
+      </svg>
+      {label && (
+        // Left of the arrow, so it never covers a comment pinned to the right of where it clicked.
+        <span className="absolute right-full top-5 mr-0.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-white shadow" style={{ background: tone }}>
+          {label}
+        </span>
+      )}
+      {c.down && <span className="absolute -left-3 -top-3 h-7 w-7 animate-ping rounded-full bg-cerion-accent/40 motion-reduce:hidden" />}
+    </div>
+  );
+}
+
+const CLIENT_TONE = "#0f766e";
+
 export function StudioReplica({ s }: { s: ShowcaseState }) {
-  const left = 1 - s.spentUsd / s.capUsd;
-  const renders = Math.floor((s.capUsd - s.spentUsd) / 0.03);
+  const creditsLeft = Math.max(0, s.creditsLimit - s.creditsUsed);
+  const left = creditsLeft / s.creditsLimit;
   const current = s.currentVersion ? byId(s.currentVersion) : null;
   const visibleTimeline = TIMELINE.slice(0, s.versions);
 
@@ -61,13 +80,9 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
           <span className="font-display text-lg leading-none">Cerion</span>
         </div>
         <div className="flex items-center gap-2">
-          <span
-            className={`flex h-9 items-center gap-2 rounded-full border bg-white px-3 text-xs font-medium tabular-nums transition-colors ${
-              s.usageOpen ? "border-cerion-accent text-cerion-ink" : "border-neutral-200 text-neutral-700"
-            }`}
-          >
+          <span className="flex h-9 items-center gap-2 rounded-full border border-neutral-200 bg-white px-3 text-xs font-medium tabular-nums text-neutral-700">
             <UsageBricks remainingFraction={left} state="ok" count={8} />
-            {usd(s.capUsd - s.spentUsd)} left
+            {creditsLeft} credits
           </span>
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white">N</span>
         </div>
@@ -93,7 +108,13 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
             <p className="truncate text-lg font-semibold tracking-tight text-neutral-950">{s.previewTitle}</p>
           </div>
           <div className="flex items-center gap-2 text-neutral-700">
-            <span className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium"><Users className="h-4 w-4" /> Share</span>
+            <span
+              className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors ${
+                s.shareOpen ? "border-neutral-900 bg-neutral-900 text-white" : "border-neutral-300 bg-white"
+              }`}
+            >
+              <Users className="h-4 w-4" /> Share
+            </span>
             <span className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium"><MessageSquare className="h-4 w-4" /> Comment</span>
             <span className="flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium"><Pencil className="h-4 w-4" /> Edit</span>
           </div>
@@ -135,7 +156,50 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
             {current.label} · {current.modelLabel}
           </span>
         )}
+        {s.approved && (
+          <span className="absolute left-3 top-10 flex animate-fade-scale-in items-center gap-1 rounded-full bg-teal-700 px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm">
+            <Check className="h-3 w-3" /> Approved by client
+          </span>
+        )}
+        {/* Client review: a bar once the link is shared, comments pinned where they were made. */}
+        {s.shared && s.compare === null && (
+          <div className="absolute inset-x-0 bottom-0 flex h-11 animate-fade-scale-in items-center justify-between bg-gradient-to-t from-black/70 to-black/30 px-3 text-xs text-white">
+            <span className="flex items-center gap-1.5">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold" style={{ background: CLIENT_TONE }}>M</span>
+              Shared with Mara (client) · can comment
+            </span>
+            <span className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${s.approved ? "bg-teal-600" : "bg-white/15 ring-1 ring-white/30"}`}>
+              {s.approved ? "Approved" : "Approve v4"}
+            </span>
+          </div>
+        )}
       </Layer>
+
+      {/* Pinned comments, in window coordinates so they sit exactly where the client clicked. */}
+      {REVIEW.pins.slice(0, s.pins).map((pin, i) => (
+        <div key={pin.text} className="pointer-events-none absolute z-40 animate-fade-scale-in" style={{ left: pin.x - 12, top: pin.y - 12 }}>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full rounded-bl-none text-[11px] font-bold text-white shadow-md ring-2 ring-white" style={{ background: CLIENT_TONE }}>
+            {i + 1}
+          </span>
+          <div className="absolute left-8 top-0 w-56 rounded-lg bg-white px-3 py-2 text-xs text-neutral-800 shadow-xl ring-1 ring-black/5">
+            <p className="font-semibold" style={{ color: CLIENT_TONE }}>{REVIEW.client}</p>
+            <p className="mt-0.5 leading-snug">{pin.text}</p>
+          </div>
+        </div>
+      ))}
+
+      {/* Share popover under the Share button. */}
+      {s.shareOpen && (
+        <Layer className="z-40 w-[300px] animate-fade-scale-in rounded-xl border border-neutral-200 bg-white p-3.5 shadow-2xl" style={{ left: 450, top: 172 }}>
+          <p className="text-sm font-semibold text-neutral-900">Share for review</p>
+          <div className="mt-2 flex items-center gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-2.5 py-2 text-xs text-neutral-600">
+            <Link2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">cerion.studio/r/lakeside-pavilion</span>
+            <span className="ml-auto shrink-0 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">Copied</span>
+          </div>
+          <p className="mt-2 text-[11px] text-neutral-500">Anyone with the link can view and comment. Only you can edit.</p>
+        </Layer>
+      )}
 
       {/* Approve / enhance */}
       <Layer className="flex flex-col gap-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm" style={{ left: 16, top: 661, width: 832, height: 88 }}>
@@ -168,7 +232,7 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
           <div className="flex items-center justify-between border-b border-neutral-100 bg-neutral-50 px-4 py-2.5">
             <div>
               <p className="text-sm font-semibold text-neutral-900">Image 1</p>
-              <p className="text-[11px] text-neutral-500">≈ {usd(s.runningModel?.includes("+") ? 0.18 : 0.15)} per run</p>
+              <p className="text-[11px] text-neutral-500">{s.runningModel?.includes("+") ? 18 : 15} credits per run</p>
             </div>
             <span className={`rounded-full px-2.5 py-1 text-[10px] font-medium ring-1 ring-inset ${s.running ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-neutral-50 text-neutral-600 ring-neutral-200"}`}>
               {s.running ? "Running" : "Ready"}
@@ -291,40 +355,9 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
         </Layer>
       )}
 
-      {/* Usage meter popover — the same panel the app header opens. */}
-      {s.usageOpen && (
-        <Layer className="w-[300px] animate-fade-scale-in overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-2xl" style={{ right: 16, top: 48 }}>
-          <div className="border-b border-neutral-100 px-4 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Today</span>
-              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-600">Studio plan</span>
-            </div>
-            <p className="mt-2 font-display text-2xl leading-none text-cerion-ink tabular-nums">
-              {usd(s.capUsd - s.spentUsd)}
-              <span className="ml-1.5 font-sans text-xs font-normal text-neutral-500">left of {usd(s.capUsd)}</span>
-            </p>
-            <UsageBricks remainingFraction={left} state="ok" count={20} className="mt-3" />
-          </div>
-          <dl className="space-y-1.5 px-4 py-3 text-xs">
-            <div className="flex justify-between"><dt className="text-neutral-500">Spent today</dt><dd className="font-medium tabular-nums">{usd(s.spentUsd)}</dd></div>
-            <div className="flex justify-between"><dt className="text-neutral-500">Standard renders left</dt><dd className="font-medium tabular-nums">≈ {renders}</dd></div>
-            <div className="flex justify-between"><dt className="text-neutral-500">Resets</dt><dd className="font-medium">at midnight UTC</dd></div>
-          </dl>
-        </Layer>
-      )}
-
-      {/* Cursor */}
-      {s.cursor.visible && (
-        <div
-          className="pointer-events-none absolute left-0 top-0 z-50"
-          style={{ transform: `translate3d(${s.cursor.x}px, ${s.cursor.y}px, 0)` }}
-        >
-          <svg width="22" height="26" viewBox="0 0 22 26" className={`-translate-x-[3px] -translate-y-[2px] drop-shadow-md transition-transform duration-150 ${s.cursor.down ? "scale-90" : ""}`}>
-            <path d="M2 2 L2 21 L7 16.5 L10.5 24 L14 22.5 L10.6 15.2 L17.5 15.2 Z" fill="#111" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
-          </svg>
-          {s.cursor.down && <span className="absolute -left-3 -top-3 h-7 w-7 animate-ping rounded-full bg-cerion-accent/40 motion-reduce:hidden" />}
-        </div>
-      )}
+      {/* Cursors: yours, and the client's once they open the link. */}
+      <CursorArrow c={s.client} tone={CLIENT_TONE} label={REVIEW.client} />
+      <CursorArrow c={s.cursor} />
     </div>
   );
 }

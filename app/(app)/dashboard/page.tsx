@@ -14,7 +14,7 @@ import type { InputType } from "@/lib/engine/types";
 import { WORKFLOW_ORDER, WORKFLOW_MODES, workflowNeedsImage, deriveInputKind } from "@/lib/studio/modeConfig";
 import type { RenderItem } from "@/app/api/renders/route";
 import { useUsageStatus } from "@/hooks/useUsageStatus";
-import { formatUsd } from "@/lib/usage/status";
+import { formatCredits } from "@/lib/usage/status";
 import { Zap, LayoutGrid, LineChart, Share2, Layers, Search, X, ArrowRight, FolderPlus, Upload, Users, type LucideIcon } from "lucide-react";
 
 interface ProjectRow {
@@ -163,13 +163,13 @@ export default function DashboardPage() {
             <StatTile label="Projects" value={projectCount} />
             <StatTile label="Total renders" value={totalRenders} />
             <StatTile
-              label="Left today"
-              value={spend ? (spend.remainingUsd === null ? "Unlimited" : formatUsd(spend.remainingUsd)) : "—"}
+              label="Credits left"
+              value={spend ? (spend.credits.remaining === null ? "Unlimited" : spend.credits.remaining.toLocaleString("en-US")) : "—"}
               hint={
                 spend
-                  ? spend.capUsd === null
-                    ? `${formatUsd(spend.spentUsd)} spent`
-                    : `${formatUsd(spend.spentUsd)} of ${formatUsd(spend.capUsd)} · ≈ ${spend.rendersLeft} renders`
+                  ? spend.credits.limit === null
+                    ? `${formatCredits(spend.credits.used)} used`
+                    : `of ${formatCredits(spend.credits.limit)} · ≈ ${spend.rendersLeft} draft renders`
                   : undefined
               }
               tone={spend && spend.state !== "ok" && spend.state !== "uncapped" ? "danger" : undefined}
@@ -177,7 +177,7 @@ export default function DashboardPage() {
             <Link href="/insights" className="keep-dark group rounded-2xl border border-neutral-200 bg-neutral-900 p-4 text-white shadow-sm transition-transform hover:-translate-y-0.5">
               <p className="text-[11px] font-medium uppercase tracking-wide text-white/50">Insights</p>
               <p className="mt-1.5 flex items-center gap-1 text-base font-semibold">View trends <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" /></p>
-              <p className="mt-0.5 text-[11px] text-white/50">QC · spend · models</p>
+              <p className="mt-0.5 text-[11px] text-white/50">QC · credits · models</p>
             </Link>
           </div>
 

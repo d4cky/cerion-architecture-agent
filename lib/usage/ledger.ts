@@ -10,25 +10,56 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sumLedgerTodayUsd, todayStartIso } from "@/lib/spend";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { asTier, effectiveUserCap, globalCapUsd, tierCapUsd, type UserTier } from "@/lib/usage/limits";
-import { buildUsageStatus, roundUsd, type UsageStatus } from "@/lib/usage/status";
-import { isIncludedTool } from "@/lib/engine/models/registry";
+import { asTier, effectiveUserCap, globalCapUsd, type UserTier } from "@/lib/usage/limits";
+import { buildUsageStatus, roundUsd, type CreditPeriod, type SpendRefusal, type UsageStatus } from "@/lib/usage/status";
+import { creditsFor, isIncludedTool } from "@/lib/engine/models/registry";
+import { CHEAPEST_RUN_USD } from "@/lib/engine/models/costs";
 
 export type SpendKind = "fal" | "ai";
-export type RefusalReason = "spend_cap_exceeded_per_user" | "spend_cap_exceeded_global";
+export type RefusalReason = "credits_exhausted" | "spend_cap_exceeded_per_user" | "spend_cap_exceeded_global";
 
 export type Reservation =
   | {
       ok: true;
       id: string;
-      spentUsd: number;
-      capUsd: number | null;
+      /** Credits charged to the user (0 for an included run). */
+      credits: number;
+      /** Our cost, booked for the operator and the service-wide backstop. */
       costUsd: number;
-      resetsAt: string;
-      /** Booked on the plan's included allowance, not the budget (spentUsd/capUsd don't apply). */
+      /** Booked on the plan's included allowance, not credits. */
       included?: boolean;
     }
-  | { ok: false; reason: RefusalReason; spentUsd: number; capUsd: number; costUsd: number; resetsAt: string };
+  | {
+      ok: false;
+      reason: RefusalReason;
+      credits: number;
+      costUsd: number;
+      /** Credits used and granted this period (null where the refusal isn't about credits). */
+      used: number | null;
+      limit: number | null;
+      resetsAt: string | null;
+      /** Dollar detail for the operator's event log; never sent to the browser. */
+      spentUsd?: number;
+      capUsd?: number;
+    };
+
+/** What the browser gets for a refused reservation (HTTP 402): credits only, never dollars. */
+export function refusalBody(r: Extract<Reservation, { ok: false }>): SpendRefusal {
+  return { error: r.reason, used: r.used, limit: r.limit, credits: r.credits, resetsAt: r.resetsAt };
+}
+
+/** The operator's record of a refusal (events are server-only since 0031). */
+export function refusalEvent(r: Extract<Reservation, { ok: false }>): Record<string, unknown> {
+  return {
+    reason: r.reason,
+    credits: r.credits,
+    used: r.used,
+    limit: r.limit,
+    cost: r.costUsd,
+    ...(r.spentUsd !== undefined ? { spent: r.spentUsd } : {}),
+    ...(r.capUsd !== undefined ? { cap: r.capUsd } : {}),
+  };
+}
 
 interface PgError {
   code?: string;
@@ -69,24 +100,36 @@ interface StatusRow {
   global_spent: number | string;
   included_used?: number | string;
   included_limit?: number | string | null;
+  credits_used?: number | string;
+  credits_limit?: number | string | null;
+  credit_period?: string;
+  credits_resets_at?: string | null;
   resets_at: string;
 }
+
+const asPeriod = (v: unknown): CreditPeriod => (v === "once" ? "once" : v === "day" ? "day" : "month");
+
+/** Before credits (0036) the daily dollar cap is the only limit: shown as credits at 1 per cent. */
+const centsAsCredits = (usd: number | null): number | null => (usd === null ? null : Math.round(usd * 100));
 
 export async function getUsageStatus(service: SupabaseClient, userId: string): Promise<UsageStatus> {
   const { data, error } = await service.rpc("spend_status", { p_user: userId });
   if (!error && data) {
     const r = data as StatusRow;
+    const dayResetsAt = new Date(r.resets_at).toISOString();
+    const hasCredits = r.credits_used !== undefined;
     return buildUsageStatus({
       tier: asTier(r.tier),
       planLabel: r.label,
       approved: r.approved === true,
-      spentUsd: num(r.spent),
-      capUsd: numOrNull(r.cap),
-      tierCapUsd: numOrNull(r.tier_cap),
-      selfCapUsd: numOrNull(r.self_cap),
-      resetsAt: new Date(r.resets_at).toISOString(),
+      creditsUsed: hasCredits ? num(r.credits_used) : (centsAsCredits(num(r.spent)) ?? 0),
+      creditsLimit: hasCredits ? numOrNull(r.credits_limit) : centsAsCredits(numOrNull(r.cap)),
+      creditPeriod: hasCredits ? asPeriod(r.credit_period) : "day",
+      creditsResetsAt: hasCredits ? (r.credits_resets_at ? new Date(r.credits_resets_at).toISOString() : null) : dayResetsAt,
+      dayResetsAt,
       globalCapUsd: numOrNull(r.global_cap),
       globalSpentUsd: num(r.global_spent),
+      cheapestRunUsd: CHEAPEST_RUN_USD,
       // Absent before 0035: no allowance (included tools are simply metered).
       includedUsed: num(r.included_used),
       includedLimit: r.included_used === undefined ? 0 : numOrNull(r.included_limit),
@@ -102,33 +145,38 @@ export async function getUsageStatus(service: SupabaseClient, userId: string): P
     legacySum(service),
   ]);
   const cap = effectiveUserCap(inputs.tier, inputs.profileCap);
-  const tierCap = tierCapUsd(inputs.tier);
   const gcap = globalCapUsd();
+  const dayResetsAt = nextResetIso();
   return buildUsageStatus({
     tier: inputs.tier,
     approved: inputs.approved,
-    spentUsd: spent,
-    capUsd: Number.isFinite(cap) ? cap : null,
-    tierCapUsd: Number.isFinite(tierCap) ? tierCap : null,
-    selfCapUsd: inputs.profileCap,
-    resetsAt: nextResetIso(),
+    creditsUsed: centsAsCredits(spent) ?? 0,
+    creditsLimit: Number.isFinite(cap) ? centsAsCredits(cap) : null,
+    creditPeriod: "day",
+    creditsResetsAt: dayResetsAt,
+    dayResetsAt,
     globalCapUsd: Number.isFinite(gcap) ? gcap : null,
     globalSpentUsd: globalSpent,
+    cheapestRunUsd: CHEAPEST_RUN_USD,
     source: "legacy",
   });
 }
 
 // ── Reserve / release / settle ───────────────────────────────────────────────────────────────────
 
+const cleanCost = (n: number) => roundUsd(Math.max(0, Number.isFinite(n) ? n : 0));
+const cleanCredits = (n: number) => Math.max(0, Math.round(Number.isFinite(n) ? n : 0));
+
 /**
- * Admit (or refuse) a request of estimated `costUsd` for this user, booking it immediately.
- * The booking counts toward the cap until released, so concurrent requests can never overshoot.
+ * The pre-credits rule (0030): admit a request of estimated `costUsd` against the user's daily
+ * dollar cap, booking it immediately. Only used while spend_reserve_credits isn't deployed.
  */
 export async function reserveSpend(
   service: SupabaseClient,
-  r: { userId: string; costUsd: number; kind: SpendKind; model?: string | null; target?: string | null },
+  r: { userId: string; costUsd: number; credits?: number; kind: SpendKind; model?: string | null; target?: string | null },
 ): Promise<Reservation> {
-  const costUsd = roundUsd(Math.max(0, Number.isFinite(r.costUsd) ? r.costUsd : 0));
+  const costUsd = cleanCost(r.costUsd);
+  const credits = cleanCredits(r.credits ?? 0);
   const { data, error } = await service.rpc("spend_reserve", {
     p_user: r.userId,
     p_cost: costUsd,
@@ -138,15 +186,17 @@ export async function reserveSpend(
   });
   if (!error && data) {
     const d = data as { ok: boolean; id?: string; reason?: RefusalReason; spent: unknown; cap: unknown; resets_at: string };
-    const resetsAt = new Date(d.resets_at).toISOString();
-    if (d.ok && d.id) return { ok: true, id: d.id, spentUsd: num(d.spent), capUsd: numOrNull(d.cap), costUsd, resetsAt };
+    if (d.ok && d.id) return { ok: true, id: d.id, credits, costUsd };
     return {
       ok: false,
       reason: d.reason ?? "spend_cap_exceeded_per_user",
+      credits,
+      costUsd,
+      used: null,
+      limit: null,
+      resetsAt: new Date(d.resets_at).toISOString(),
       spentUsd: num(d.spent),
       capUsd: num(d.cap),
-      costUsd,
-      resetsAt,
     };
   }
   if (error && !isMissingFunction(error)) throw new Error(`spend_reserve failed: ${error.message}`);
@@ -160,35 +210,76 @@ export async function reserveSpend(
   ]);
   const resetsAt = nextResetIso();
   const decision = legacyAdmit({ tier: inputs.tier, profileCap: inputs.profileCap, spent, globalSpent, costUsd });
-  if (!decision.ok) return { ...decision, costUsd, resetsAt };
+  if (!decision.ok) {
+    return { ok: false, reason: decision.reason, credits, costUsd, used: null, limit: null, resetsAt, spentUsd: decision.spentUsd, capUsd: decision.capUsd };
+  }
   const { data: row, error: insertError } = await service
     .from("spend_ledger")
     .insert({ user_id: r.userId, kind: r.kind, cost_usd: costUsd, model: r.model ?? null, request_target: r.target ?? null })
     .select("id")
     .single();
   if (insertError || !row) throw new Error(`ledger insert failed: ${insertError?.message ?? "no row"}`);
-  const cap = effectiveUserCap(inputs.tier, inputs.profileCap);
-  return {
-    ok: true,
-    id: (row as { id: string }).id,
-    spentUsd: roundUsd(spent + costUsd),
-    capUsd: Number.isFinite(cap) ? cap : null,
-    costUsd,
-    resetsAt,
-  };
+  return { ok: true, id: (row as { id: string }).id, credits, costUsd };
+}
+
+/**
+ * Admit (or refuse) a run of `credits` for this user, booking it immediately against their plan's
+ * credits and its `costUsd` against the service-wide backstop (0036). The booking counts until
+ * released, so concurrent runs can never overshoot. Falls back to the daily dollar rule while
+ * 0036 isn't applied.
+ */
+export async function reserveCredits(
+  service: SupabaseClient,
+  r: { userId: string; costUsd: number; credits: number; kind: SpendKind; model?: string | null; target?: string | null },
+): Promise<Reservation> {
+  const costUsd = cleanCost(r.costUsd);
+  const credits = cleanCredits(r.credits);
+  const { data, error } = await service.rpc("spend_reserve_credits", {
+    p_user: r.userId,
+    p_cost: costUsd,
+    p_credits: credits,
+    p_kind: r.kind,
+    p_model: r.model ?? null,
+    p_target: r.target ?? null,
+  });
+  if (!error && data) {
+    const d = data as {
+      ok: boolean;
+      id?: string;
+      reason?: RefusalReason;
+      used?: unknown;
+      limit?: unknown;
+      spent?: unknown;
+      cap?: unknown;
+      resets_at?: string | null;
+    };
+    if (d.ok && d.id) return { ok: true, id: d.id, credits, costUsd };
+    return {
+      ok: false,
+      reason: d.reason ?? "credits_exhausted",
+      credits,
+      costUsd,
+      used: d.used === undefined ? null : num(d.used),
+      limit: d.limit === undefined ? null : numOrNull(d.limit),
+      resetsAt: d.resets_at ? new Date(d.resets_at).toISOString() : null,
+      ...(d.spent !== undefined ? { spentUsd: num(d.spent), capUsd: num(d.cap) } : {}),
+    };
+  }
+  if (error && !isMissingFunction(error)) throw new Error(`spend_reserve_credits failed: ${error.message}`);
+  return reserveSpend(service, r);
 }
 
 /**
  * Book one run of `model`. A plan-included tool (Structural Lines/Depth, Surgical Fill, 4K Enhance)
  * first draws on the plan's daily allowance; once that's used up — or before 0035 is applied — it
- * is booked against the budget at its normal price, like every other model.
+ * is charged its credit price like every other model.
  */
 export async function reserveRun(
   service: SupabaseClient,
   r: { userId: string; costUsd: number; kind: SpendKind; model: string; target?: string | null },
 ): Promise<Reservation> {
+  const costUsd = cleanCost(r.costUsd);
   if (isIncludedTool(r.model)) {
-    const costUsd = roundUsd(Math.max(0, Number.isFinite(r.costUsd) ? r.costUsd : 0));
     const { data, error } = await service.rpc("spend_reserve_included", {
       p_user: r.userId,
       p_cost: costUsd,
@@ -198,17 +289,36 @@ export async function reserveRun(
     });
     if (!error && data) {
       const d = data as { ok: boolean; id?: string; reason?: string; spent?: unknown; cap?: unknown; resets_at: string };
-      const resetsAt = new Date(d.resets_at).toISOString();
-      if (d.ok && d.id) return { ok: true, id: d.id, included: true, spentUsd: 0, capUsd: null, costUsd, resetsAt };
+      if (d.ok && d.id) return { ok: true, id: d.id, included: true, credits: 0, costUsd };
       if (d.reason === "spend_cap_exceeded_global") {
-        return { ok: false, reason: "spend_cap_exceeded_global", spentUsd: num(d.spent), capUsd: num(d.cap), costUsd, resetsAt };
+        return {
+          ok: false,
+          reason: "spend_cap_exceeded_global",
+          credits: 0,
+          costUsd,
+          used: null,
+          limit: null,
+          resetsAt: new Date(d.resets_at).toISOString(),
+          spentUsd: num(d.spent),
+          capUsd: num(d.cap),
+        };
       }
-      // included_exhausted: today's allowance is used up — meter it below.
+      // included_exhausted: today's allowance is used up — charge credits below.
     } else if (error && !isMissingFunction(error)) {
       throw new Error(`spend_reserve_included failed: ${error.message}`);
     }
   }
-  return reserveSpend(service, r);
+  return reserveCredits(service, { ...r, costUsd, credits: creditsFor(r.model) });
+}
+
+/** Lower a credit reservation to what the run actually used (headless renders). Never throws. */
+export async function settleCredits(service: SupabaseClient, id: string, credits: number): Promise<void> {
+  try {
+    const { error } = await service.rpc("spend_settle_credits", { p_id: id, p_credits: cleanCredits(credits) });
+    if (error && !isMissingFunction(error)) throw new Error(error.message);
+  } catch (e) {
+    console.error("[usage] credit settle failed:", id, e instanceof Error ? e.message : e);
+  }
 }
 
 /** The request never reached a model: stop counting it. Idempotent. Never throws. */

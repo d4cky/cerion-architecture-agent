@@ -13,7 +13,6 @@ export type {
 type Row = {
   model_used: string | null;
   qc_score: number | null;
-  cost_usd: number | null;
   created_at: string;
   resolution: string | null;
   project_id: string;
@@ -35,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   let query = supabase
     .from("render_versions")
-    .select("model_used, qc_score, cost_usd, created_at, resolution, project_id, projects!inner(title, user_id, deleted_at)")
+    .select("model_used, qc_score, created_at, resolution, project_id, projects!inner(title, user_id, deleted_at)")
     .eq("projects.user_id", user.id)
     .is("projects.deleted_at", null)
     .eq("status", "ready");
@@ -49,7 +48,6 @@ export async function GET(req: NextRequest) {
     return {
       model_used: r.model_used,
       qc_score: r.qc_score,
-      cost_usd: r.cost_usd,
       created_at: r.created_at,
       resolution: r.resolution,
       project_id: r.project_id,

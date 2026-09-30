@@ -8,7 +8,6 @@ function row(p: Partial<InsightsRow>): InsightsRow {
   return {
     model_used: "nano-banana-pro",
     qc_score: 0.9,
-    cost_usd: 0.15,
     created_at: daysAgo(1),
     resolution: "draft",
     project_id: "p1",
@@ -23,7 +22,7 @@ describe("aggregateInsights", () => {
     expect(r.totals.renders).toBe(0);
     expect(r.totals.avgQc).toBeNull();
     expect(r.totals.passRate).toBeNull();
-    expect(r.totals.avgCostPerRender).toBe(0);
+    expect(r.totals.avgCreditsPerRender).toBe(0);
     expect(r.previous).toBeNull();
   });
 
@@ -32,18 +31,19 @@ describe("aggregateInsights", () => {
     expect(r.totals.renders).toBe(1);
   });
 
-  it("computes totals, avg QC, pass rate and avg cost/render", () => {
+  it("computes totals, avg QC, pass rate and credits per render — in credits, never dollars", () => {
     const rows = [
-      row({ qc_score: 0.9, cost_usd: 0.15 }),
-      row({ qc_score: 0.6, cost_usd: 0.05 }), // below pass threshold
-      row({ qc_score: null, cost_usd: 0.1 }), // unscored: counts for cost, not QC
+      row({ qc_score: 0.9, model_used: "nano-banana-pro" }), // 15 credits
+      row({ qc_score: 0.6, model_used: "seedream-4.5" }), // 3 credits; below pass threshold
+      row({ qc_score: null, model_used: "structural-lines" }), // plan-included: 0; unscored: not in QC
     ];
     const r = aggregateInsights(rows, null, NOW);
     expect(r.totals.renders).toBe(3);
-    expect(r.totals.totalCost).toBeCloseTo(0.3, 5);
+    expect(r.totals.totalCredits).toBe(18);
     expect(r.totals.avgQc).toBeCloseTo(0.75, 5); // (0.9+0.6)/2
     expect(r.totals.passRate).toBeCloseTo(0.5, 5); // 1 of 2 scored passes
-    expect(r.totals.avgCostPerRender).toBeCloseTo(0.1, 5);
+    expect(r.totals.avgCreditsPerRender).toBe(6);
+    expect(JSON.stringify(r)).not.toMatch(/cost|usd/i);
   });
 
   it("buckets QC scores around the 70% pass line", () => {
@@ -64,26 +64,26 @@ describe("aggregateInsights", () => {
 
   it("aggregates per model and per project, sorted", () => {
     const rows = [
-      row({ model_used: "seedream-4.5", project_id: "p2", project_title: "Two", cost_usd: 0.03 }),
-      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
-      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One", cost_usd: 0.15 }),
+      row({ model_used: "seedream-4.5", project_id: "p2", project_title: "Two" }),
+      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One" }),
+      row({ model_used: "nano-banana-pro", project_id: "p1", project_title: "One" }),
     ];
     const r = aggregateInsights(rows, null, NOW);
     expect(r.models[0].renders).toBe(2); // nano most used first
     expect(r.models[0].label).toContain("Nano");
-    expect(r.perProject[0].projectId).toBe("p1"); // highest cost first
-    expect(r.perProject[0].totalCost).toBeCloseTo(0.3, 5);
+    expect(r.perProject[0].projectId).toBe("p1"); // most credits first
+    expect(r.perProject[0].totalCredits).toBe(30);
   });
 
   it("computes period-over-period previous window when ranged", () => {
     const rows = [
-      row({ created_at: daysAgo(2), cost_usd: 0.15 }), // current (within 7d)
-      row({ created_at: daysAgo(3), cost_usd: 0.15 }), // current
-      row({ created_at: daysAgo(10), cost_usd: 0.05 }), // previous (7-14d)
+      row({ created_at: daysAgo(2) }), // current (within 7d)
+      row({ created_at: daysAgo(3) }), // current
+      row({ created_at: daysAgo(10), model_used: "seedream-4.5" }), // previous (7-14d)
     ];
     const r = aggregateInsights(rows, 7, NOW);
     expect(r.totals.renders).toBe(2);
-    expect(r.previous).toEqual({ renders: 1, totalCost: 0.05 });
+    expect(r.previous).toEqual({ renders: 1, totalCredits: 3 });
   });
 
   it("does not compute previous when no range", () => {

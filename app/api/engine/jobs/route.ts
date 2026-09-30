@@ -4,7 +4,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { engineJobSchema } from "@/lib/validation";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
+import { costUsdFor } from "@/lib/engine/models/costs";
+import { refusalBody, refusalEvent, releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 import { specById } from "@/lib/engine/models/registry";
@@ -57,13 +58,13 @@ export async function POST(req: NextRequest) {
   if ((process.env.MAX_RESOLUTION ?? "draft") !== "final" && !withinDraftCap(request.input))
     return NextResponse.json({ error: "resolution_exceeded" }, { status: 403 });
 
-  // 6. Reserve the model's price BEFORE queueing. spend_reserve checks `spent + cost <= cap` and
-  //    books it in one critical section, so a Compare run's parallel submits can't all squeeze
-  //    through on the same pre-run total. Plan-included tools draw on the daily allowance first.
+  // 6. Reserve the model's credits BEFORE queueing. spend_reserve_credits checks `used + credits <=
+  //    grant` and books it in one critical section, so a Compare run's parallel submits can't all
+  //    squeeze through on the same pre-run total. Plan-included tools draw on the daily allowance first.
   const reservation = await reserveRun(service, {
     userId: user.id,
     kind: "fal",
-    costUsd: spec.costUsd,
+    costUsd: costUsdFor(spec.id),
     model: spec.id,
     target: request.endpoint,
   });
@@ -71,12 +72,9 @@ export async function POST(req: NextRequest) {
     await logEvent(service, {
       userId: user.id,
       type: "spend_rejected",
-      payload: { reason: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd },
+      payload: refusalEvent(reservation),
     });
-    return NextResponse.json(
-      { error: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, resetsAt: reservation.resetsAt },
-      { status: 402 },
-    );
+    return NextResponse.json(refusalBody(reservation), { status: 402 });
   }
 
   // 7. Queue it. Accepted → the reservation stands, tagged with the provider's request id for

@@ -4,7 +4,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { UsageStatus } from "@/lib/usage/status";
 
 /**
- * Today's usage for the signed-in user — the one client-side copy of GET /api/spend. Every usage
+ * The signed-in user's credits and usage — the one client-side copy of GET /api/spend. Every usage
  * surface reads this query, so the header meter, the studio, the dashboard and the account page
  * can't disagree. The server is authoritative: nothing here is computed locally, and the query is
  * refreshed right after every generation (see invalidateUsage) rather than on a timer alone.
@@ -38,5 +38,5 @@ export function invalidateUsage(queryClient: QueryClient): Promise<void> {
 
 /** States in which no generation can be admitted right now. */
 export function isGenerationBlocked(status: UsageStatus | undefined): boolean {
-  return !!status && (status.state === "exhausted" || status.state === "paused" || status.state === "global_paused");
+  return !!status && (status.state === "exhausted" || status.state === "global_paused");
 }

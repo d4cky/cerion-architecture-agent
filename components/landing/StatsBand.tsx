@@ -5,14 +5,16 @@ import { productFacts } from "@/lib/landing/facts";
  * The numbers band. Every figure is read from the product's own configuration at build time (the
  * model registry, the workflow list, the QC grader), so it can't go stale or be rounded up.
  */
-export function StatsBand() {
+export function StatsBand({ trialCredits = null }: { trialCredits?: number | null }) {
   const f = productFacts();
   const stats = [
     { value: String(f.models), label: "image models in one studio", note: f.modelLabels.join(" · ") },
     { value: String(f.workflows), label: "ways in", note: WORKFLOW_ORDER.map((k) => WORKFLOW_MODES[k].label).join(" · ") },
     { value: String(f.qcDimensions), label: "quality checks on every render", note: "Adherence · consistency · realism · artefacts · format" },
-    { value: `$${f.cheapestUsd.toFixed(2)}`, label: "for a draft, at the cheapest", note: "Priced per render, shown before you run it" },
-    { value: "0", label: "versions ever overwritten", note: "Every revision keeps its parent, prompt, model, score and cost" },
+    trialCredits
+      ? { value: trialCredits.toLocaleString("en-US"), label: "free credits to start", note: `About ${Math.floor(trialCredits / f.cheapestCredits)} draft renders. No card, no expiry` }
+      : { value: String(f.cheapestCredits), label: "credits for a draft render", note: "Every run shows its credits before you press Generate" },
+    { value: "0", label: "versions ever overwritten", note: "Every revision keeps its parent, prompt, model and score" },
   ];
   return (
     <section aria-label="Cerion in numbers" className="border-y border-white/[0.06] px-5 py-16 sm:px-8 sm:py-20">

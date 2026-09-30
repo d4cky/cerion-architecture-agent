@@ -35,7 +35,6 @@ function useReveal(key: string): number {
   return reveal;
 }
 
-const usd = (n: number) => `$${n.toFixed(n < 0.1 ? 3 : 2)}`;
 
 export function TryStudio() {
   const [currentId, setCurrentId] = useState<string>(TIMELINE[3].id);
@@ -220,7 +219,7 @@ export function TryStudio() {
               <dl className="mt-5 space-y-1.5 border-t border-neutral-100 pt-4 text-xs">
                 <div className="flex justify-between"><dt className="text-neutral-500">Model</dt><dd className="font-medium">{current.modelLabel}</dd></div>
                 <div className="flex justify-between"><dt className="text-neutral-500">Quality check</dt><dd className="font-medium">{current.qc === null ? "Not scored" : current.qc.toFixed(2)}</dd></div>
-                <div className="flex justify-between"><dt className="text-neutral-500">Cost</dt><dd className="font-medium tabular-nums">{usd(current.costUsd)}</dd></div>
+                <div className="flex justify-between"><dt className="text-neutral-500">Credits</dt><dd className="font-medium tabular-nums">{current.credits === 0 ? "Included" : current.credits}</dd></div>
                 <div className="flex justify-between"><dt className="text-neutral-500">Created</dt><dd className="font-medium">{/* Fixed locale and zone: the server and every browser print the same text (no hydration mismatch). */}
                   {new Date(current.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</dd></div>
               </dl>

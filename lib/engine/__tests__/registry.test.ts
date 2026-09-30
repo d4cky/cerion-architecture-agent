@@ -18,10 +18,11 @@ describe("model registry", () => {
     expect(ALL_ADAPTERS.map((a) => a.id).sort()).toEqual(MODEL_SPECS.map((s) => s.id).sort());
   });
 
-  it("prices every adapter from its spec", () => {
+  it("prices every adapter in credits from its spec — and never carries our dollar cost", () => {
     for (const spec of MODEL_SPECS) {
       const adapter = ALL_ADAPTERS.find((a) => a.id === spec.id);
-      expect(adapter?.estimateCostUsd("draft"), spec.id).toBe(spec.costUsd);
+      expect(adapter?.estimateCredits(), spec.id).toBe(spec.credits);
+      expect(spec, spec.id).not.toHaveProperty("costUsd");
     }
   });
 

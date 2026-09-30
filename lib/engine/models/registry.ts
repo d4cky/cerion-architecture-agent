@@ -17,7 +17,7 @@ export type ModelControl = "aspectRatio" | "seedreamSize";
 
 /**
  * `retired` models stay in the registry forever: historical `render_versions.model_used` rows
- * still need a correct label and price long after the model is unselectable.
+ * still need a correct label and credit price long after the model is unselectable.
  */
 export type ModelStatus = "stable" | "labs" | "retired";
 
@@ -27,8 +27,11 @@ export interface ModelSpec {
   /** Display name. Keyed to exact ids so a new version never inherits this one's name. */
   label: string;
   status: ModelStatus;
-  /** USD per generation. Single source of truth for the UI estimate and the spend ledger. */
-  costUsd: number;
+  /**
+   * What a run costs the user, in credits — the only price the product shows (0036). Our own cost
+   * per run lives server-side (./costs.ts), so it never reaches a browser bundle.
+   */
+  credits: number;
   supports: (t: InputType, hasSource?: boolean) => boolean;
   /** Secondary pickers the studio shows when this model is the single selection. */
   controls: ModelControl[];
@@ -39,8 +42,8 @@ export interface ModelSpec {
   /** Applies the project's trained house style, when one exists. */
   usesHouseStyle?: boolean;
   /**
-   * Runs on the plan's daily allowance of included tool runs rather than the budget (0035); once
-   * the allowance is used up it's charged `costUsd` like any other model.
+   * Runs on the plan's daily allowance of included tool runs rather than credits (0035); once the
+   * allowance is used up it's charged `credits` like any other model.
    */
   includedInPlan?: boolean;
   /** Version links, for the upgrade runbook and saved-style migration. */
@@ -55,7 +58,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "nano-banana-pro",
     label: "Nano Banana Pro",
     status: "stable",
-    costUsd: 0.15,
+    credits: 15,
     supports: () => true,
     controls: ["aspectRatio"],
     fanOut: true,
@@ -64,7 +67,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "seedream-4.5",
     label: "Seedream 4.5",
     status: "stable",
-    costUsd: 0.03,
+    credits: 3,
     // Excluded from pure text-to-image (no source). Once a source image exists (post-first-gen
     // in text_to_image, or always in edit modes) it's fully eligible.
     supports: (t, hasSource) => t !== "text_to_image" || !!hasSource,
@@ -75,7 +78,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "ideogram-v2",
     label: "Ideogram v2",
     status: "stable",
-    costUsd: 0.08,
+    credits: 8,
     // Only for the initial text-to-image step. Once a source image exists, Ideogram gives way
     // to edit-capable models (Nano, Seedream).
     supports: (t, hasSource) => t === "text_to_image" && !hasSource,
@@ -88,7 +91,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "structural-lines",
     label: "Structural Lines",
     status: "stable",
-    costUsd: 0.05,
+    credits: 5,
     supports: (t, hasSource) => t === "lineart_render" && !!hasSource,
     controls: [],
     // Opt-in only: underperforms as a blanket default, so it never joins a generic fan-out.
@@ -104,7 +107,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "structural-depth",
     label: "Structural Depth",
     status: "stable",
-    costUsd: 0.05,
+    credits: 5,
     supports: (t, hasSource) => t === "massing_render" && !!hasSource,
     controls: [],
     fanOut: false,
@@ -119,7 +122,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     id: "surgical-fill",
     label: "Surgical Fill",
     status: "stable",
-    costUsd: 0.05,
+    credits: 5,
     supports: () => false,
     controls: [],
     fanOut: false,
@@ -135,7 +138,7 @@ export const MASKED_FILL_MODEL = "surgical-fill";
  * Pipeline steps that produce a version but aren't pickable models. Kept apart from MODEL_SPECS
  * so they never show up in pickers, fan-outs or model counts — only in labels and prices.
  */
-export const ENHANCE_STEP = { id: "enhance-4k", label: "4K Enhance", costUsd: 0.12, includedInPlan: true } as const;
+export const ENHANCE_STEP = { id: "enhance-4k", label: "4K Enhance", credits: 12, includedInPlan: true } as const;
 
 // ── Derived lookups ───────────────────────────────────────────────────────────
 
@@ -148,6 +151,22 @@ export const INCLUDED_TOOL_IDS: readonly string[] = [
 ];
 
 export const isIncludedTool = (id: string | null | undefined): boolean => !!id && INCLUDED_TOOL_IDS.includes(id);
+
+/**
+ * The credits a saved version is shown as costing (Insights, the account page): its model's credit
+ * price, or 0 for a plan-included tool. A tool run past the day's allowance was charged its price,
+ * but a version doesn't record which, so history counts included tools as included.
+ */
+export function versionCredits(modelUsed: string | null | undefined): number {
+  if (!modelUsed || isIncludedTool(modelUsed)) return 0;
+  return creditsFor(modelUsed);
+}
+
+/** Credit price of a model or pipeline step; 0 for an unknown id (it can't be run). */
+export function creditsFor(id: string | null | undefined): number {
+  if (id === ENHANCE_STEP.id) return ENHANCE_STEP.credits;
+  return specById(id)?.credits ?? 0;
+}
 
 /** Exact-id lookup — never a substring match, so a new version can't resolve to this one. */
 export function specById(id: string | null | undefined): ModelSpec | undefined {

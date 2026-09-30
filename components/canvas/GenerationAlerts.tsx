@@ -4,13 +4,13 @@ import type { LoopError, LoopStatus } from "@/hooks/useGenerateLoop";
 import { useUsageStatus } from "@/hooks/useUsageStatus";
 import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
 
-/** A budget refusal shows the live usage state and its next action, not a canned message. */
+/** A credits refusal shows the live usage state and its next action, not a canned message. */
 function DailyCapAlert() {
   const { data } = useUsageStatus();
   if (data && data.state !== "ok" && data.state !== "uncapped") return <UsageLimitNotice status={data} />;
   return (
     <div className="rounded-lg border border-red-200 bg-red-50/80 px-3 py-2.5 text-sm text-red-900">
-      <p className="font-medium">That render doesn&apos;t fit today&apos;s budget</p>
+      <p className="font-medium">Not enough credits for that render</p>
       <p className="mt-0.5 text-xs text-red-800/90">
         A single-model render costs less — or check the usage meter at the top for what&apos;s left.
       </p>

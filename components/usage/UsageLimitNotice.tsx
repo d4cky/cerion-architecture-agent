@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import type { UsageStatus } from "@/lib/usage/status";
 import { usageCopy } from "@/lib/usage/status";
 
 type RequestState = "idle" | "sending" | "sent" | "already" | "error";
 
 /**
- * What the user sees when generation can't be admitted today, and what they can do about it:
- * wait for the reset (shown in their local time), raise their own limit if it's below the plan's
- * ceiling, or ask for more capacity (recorded for the operator in Cerion Hub).
+ * What the user sees when generation can't be admitted, and what they can do about it: wait for
+ * the refill, or upgrade / ask for more credits (recorded for the operator in Cerion Hub).
  */
 export function UsageLimitNotice({ status, compact = false }: { status: UsageStatus; compact?: boolean }) {
   const [request, setRequest] = useState<RequestState>("idle");
@@ -38,14 +36,6 @@ export function UsageLimitNotice({ status, compact = false }: { status: UsageSta
       <p className={`mt-0.5 text-xs opacity-80 ${compact ? "line-clamp-2" : ""}`}>{copy.detail}</p>
       {copy.action && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
-          {copy.action.kind === "raise_limit" && (
-            <Link
-              href="/account#usage"
-              className="inline-flex min-h-[36px] items-center rounded-lg bg-cerion-ink px-3 text-xs font-semibold text-white transition-colors hover:bg-cerion-ink-soft dark:bg-neutral-100 dark:text-neutral-900"
-            >
-              {copy.action.label}
-            </Link>
-          )}
           {copy.action.kind === "request_more" &&
             (request === "sent" || request === "already" ? (
               <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">

@@ -39,7 +39,7 @@ export const contactHref = (topic?: string) => (topic ? `/contact?topic=${topic}
 
 /** Every legal document, in the order the hub and footer list them. */
 export const LEGAL_DOCS = [
-  { href: "/terms", title: "Terms of Service", blurb: "The agreement between you and Cerion: accounts, budgets, content, liability." },
+  { href: "/terms", title: "Terms of Service", blurb: "The agreement between you and Cerion: accounts, plans and credits, content, liability." },
   { href: "/privacy", title: "Privacy Policy", blurb: "What we collect, why, who processes it for us, and your rights." },
   { href: "/legal/acceptable-use", title: "AI Acceptable Use", blurb: "How everyone, our team included, may use Cerion's AI." },
   { href: "/legal/ai", title: "AI & Your Content", blurb: "How the models use your images and prompts, who owns the renders, and the limits of AI output." },

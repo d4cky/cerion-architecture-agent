@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { orchestrate } from "@/lib/engine/orchestrator";
 import { runBatch, BatchOverBudget, type CardStatus } from "@/lib/board/runner";
-import { estimateLoopCost } from "@/lib/engine/adapters";
+import { creditsFor } from "@/lib/engine/models/registry";
 import { SkeletonCard } from "@/components/ui/Skeleton";
 import { FolderBatchPanel } from "@/components/batch/FolderBatchPanel";
 import ImageLightbox, { downloadImage, type LightboxImage } from "@/components/canvas/ImageLightbox";
@@ -85,8 +85,8 @@ export default function BatchPage() {
     return [...map.values()];
   }, [selected, byId]);
 
-  const perRenderCost = estimateLoopCost({ modelIds: [REVISE_MODEL], resolution });
-  const estCost = perRenderCost * selected.length;
+  const perRenderCost = creditsFor(REVISE_MODEL);
+  const estCredits = perRenderCost * selected.length;
   const done = Object.values(results).filter((r) => r.status === "done").length;
   const failed = Object.entries(results).filter(([, r]) => r.status === "failed");
 
@@ -180,7 +180,7 @@ export default function BatchPage() {
     } catch (e) {
       if (e instanceof BatchOverBudget) {
         setBudgetError(
-          `This group would cost about $${e.batchEstimate.toFixed(2)} and exceed today's $${e.cap.toFixed(2)} cap (already spent $${e.todaySpend.toFixed(2)}). Remove a few renders and try again.`,
+          `This group needs about ${e.estimateCredits} credits, but ${Math.max(0, e.limitCredits - e.usedCredits)} are left. Remove a few renders and try again.`,
         );
       } else {
         setBudgetError("Something went wrong starting the batch. Try again.");
@@ -377,7 +377,7 @@ export default function BatchPage() {
 
               <div className="mt-4 flex items-center justify-between border-t border-neutral-100 pt-3 text-sm">
                 <span className="text-neutral-500">{selected.length} render{selected.length !== 1 ? "s" : ""} in group</span>
-                <span className="text-neutral-500">est. <span className="font-medium text-neutral-800 tabular-nums">${estCost.toFixed(2)}</span></span>
+                <span className="text-neutral-500">about <span className="font-medium text-neutral-800 tabular-nums">{estCredits.toLocaleString("en-US")}</span> credits</span>
               </div>
 
               {budgetError && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{budgetError}</p>}

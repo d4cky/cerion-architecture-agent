@@ -50,7 +50,7 @@ const sections: LegalSection[] = [
           <strong>Be honest about AI.</strong> Don&apos;t pass a render off as a photograph or as someone else&apos;s work.
         </li>
         <li>
-          <strong>Work with the safeguards, not around them.</strong> Budgets, rate limits and safety filters protect everyone.
+          <strong>Work with the safeguards, not around them.</strong> Credit allowances, rate limits and safety filters protect everyone.
         </li>
       </ol>
     ),
@@ -159,7 +159,7 @@ const sections: LegalSection[] = [
     title: "Protecting the platform",
     body: (
       <ul>
-        <li>Don&apos;t get around daily budgets, included allowances, rate limits, access controls or suspensions — including with multiple accounts or shared tokens.</li>
+        <li>Don&apos;t get around credit allowances, included runs, rate limits, access controls or suspensions — including with multiple accounts, repeated free trials or shared tokens.</li>
         <li>Don&apos;t probe, scan or test our systems for vulnerabilities, except under our <a href="/legal/security#disclosure">disclosure policy</a>.</li>
         <li>Don&apos;t attempt to identify, reach or call the systems and providers behind Cerion through or around the Service, or to extract our prompts, models, weights or configuration.</li>
         <li>Don&apos;t reverse engineer or decompile the Service, except where the law expressly allows it.</li>
@@ -271,7 +271,7 @@ export default function AcceptableUsePage() {
           "Only upload what you have the rights to, and keep secrets and sensitive personal data out.",
           "No illegal, sexual-exploitation, hateful or violent content, ever.",
           "Be honest about AI: label renders, keep their AI marks, and don't pass them off as photos.",
-          "Don't get around budgets, safety filters or the systems behind Cerion.",
+          "Don't get around credits, safety filters or the systems behind Cerion.",
         ]}
         sections={sections}
       />

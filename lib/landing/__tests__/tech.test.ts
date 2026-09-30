@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { TRACE } from "@/lib/landing/tech";
-import { modelPrices, productFacts, qcWeightsByWorkflow } from "@/lib/landing/facts";
+import { modelCredits, productFacts, qcWeightsByWorkflow } from "@/lib/landing/facts";
 
 describe("the trace", () => {
   it("is ordered, contiguous and spans the whole axis", () => {
@@ -28,15 +28,16 @@ describe("facts", () => {
     const f = productFacts();
     expect(f.models).toBeGreaterThan(0);
     expect(f.workflows).toBe(4);
-    expect(f.cheapestUsd).toBeGreaterThan(0);
+    expect(f.cheapestCredits).toBeGreaterThan(0);
   });
 
-  it("price the planner by display name, never by provider id", () => {
-    const prices = modelPrices();
+  it("price the planner in credits by display name, never by provider id or dollars", () => {
+    const prices = modelCredits();
     expect(prices.length).toBeGreaterThan(0);
     for (const p of prices) {
       expect(p.label).not.toMatch(/\//);
-      expect(p.costUsd).toBeGreaterThan(0);
+      expect(p.credits).toBeGreaterThan(0);
+      expect(p).not.toHaveProperty("costUsd");
     }
   });
 });

@@ -1,13 +1,13 @@
 // The product demo as data: scroll progress p ∈ [0, 1] through the demo section → the complete state
 // of the studio replica — which chapter is showing, what's typed in the prompt, which render is
-// resolving in the viewport, where the cursor is and whether it's clicking, and what the usage meter
-// reads. Pure (no DOM) so the choreography is tested and every screen size and reduced motion show
+// resolving in the viewport, where the cursors are and whether they're clicking, what the credit
+// meter reads and what the client has said. Pure (no DOM) so the choreography is tested and every screen size and reduced motion show
 // the same story.
 import { DUSK_CANDIDATES, SESSION, V1, V2, V4 } from "@/lib/landing/session";
 
 const SESSION_TITLE = SESSION.project.title;
 
-export type ChapterId = "brief" | "generate" | "revise" | "compare" | "versions" | "budget";
+export type ChapterId = "brief" | "generate" | "revise" | "compare" | "versions" | "review";
 
 export interface Chapter {
   id: ChapterId;
@@ -60,12 +60,12 @@ export const CHAPTERS: readonly Chapter[] = [
     body: "Each revision branches from the one before it, titled for you.",
   },
   {
-    id: "budget",
+    id: "review",
     start: 0.85,
     end: 1,
-    eyebrow: "06 · Know what it costs",
-    title: "You always see what you’ve spent and what’s left.",
-    body: "The meter reads the same ledger that approves each render — it can’t drift from the truth.",
+    eyebrow: "06 · Review with your client",
+    title: "Share one link. Your client comments on the render itself.",
+    body: "Comments pin to the exact spot, and their sign-off is recorded on the version — no screenshots over email.",
   },
 ];
 
@@ -105,8 +105,18 @@ export const TARGETS = {
   generate: { x: 1064, y: 519 },
   historyTab: { x: 1164, y: 135 },
   compareSlider: { x: VIEWPORT.x + VIEWPORT.w / 2, y: VIEWPORT.y + VIEWPORT.h / 2 },
-  usage: { x: 1150, y: 27 },
+  share: { x: 596, y: 147 },
   rest: { x: 1210, y: 724 },
+} as const;
+
+/** Where the client pins their comments, and their Approve button (in the viewport's review bar). */
+export const REVIEW = {
+  pins: [
+    { x: VIEWPORT.x + VIEWPORT.w * 0.3, y: VIEWPORT.y + VIEWPORT.h * 0.8, text: "Could the deck go a shade lighter?" },
+    { x: VIEWPORT.x + VIEWPORT.w * 0.56, y: VIEWPORT.y + VIEWPORT.h * 0.34, text: "This light is it. Let’s go with v4." },
+  ],
+  approve: { x: VIEWPORT.x + VIEWPORT.w - 62, y: VIEWPORT.y + VIEWPORT.h - 22 },
+  client: "Mara · client",
 } as const;
 
 // ── Phones: follow the action ───────────────────────────────────────────────────────────────────
@@ -124,12 +134,13 @@ export interface Rect {
 export const FOCUS = {
   aside: { x: 852, y: 106, w: 424, h: 512 },
   viewport: { x: 24, y: 175, w: 816, h: 466 },
-  usage: { x: 900, y: 0, w: 376, h: 372 },
+  share: { x: 380, y: 106, w: 460, h: 300 },
 } as const satisfies Record<string, Rect>;
 
-/** Which region to show: the usage popover, the render in progress, or wherever the cursor works. */
+/** Which region to show: the share popover, the render in progress or under review, or wherever the cursor works. */
 export function focusFor(s: ShowcaseState): Rect {
-  if (s.usageOpen) return FOCUS.usage;
+  if (s.shareOpen) return FOCUS.share;
+  if (s.client.visible || s.pins > 0) return FOCUS.viewport;
   const rendering = s.running || (s.nextId !== null && s.reveal < 1) || s.candidates > 0.001 || s.compare !== null;
   if (rendering) return FOCUS.viewport;
   if (s.cursor.visible && s.cursor.x >= FOCUS.aside.x - 24) return FOCUS.aside;
@@ -181,13 +192,30 @@ export interface ShowcaseState {
   promote: number;
   /** Before/after slider in the viewport: null = off, else 0..1 (left = v1, right = v4). */
   compare: number | null;
-  spentUsd: number;
-  capUsd: number;
-  usageOpen: boolean;
-  cursor: { x: number; y: number; visible: boolean; down: boolean };
+  /** The header's credit meter: a Studio month of the example project. */
+  creditsUsed: number;
+  creditsLimit: number;
+  /** The Share popover ("link copied"). */
+  shareOpen: boolean;
+  /** The review bar under the render, once it's shared. */
+  shared: boolean;
+  /** How many of REVIEW.pins the client has placed. */
+  pins: number;
+  /** The client signed the version off. */
+  approved: boolean;
+  cursor: Cursor;
+  /** The client's cursor, labelled with their name. */
+  client: Cursor;
 }
 
-export const DEMO_CAP_USD = 5;
+export interface Cursor {
+  x: number;
+  y: number;
+  visible: boolean;
+  down: boolean;
+}
+
+export const DEMO_CREDITS = 600;
 
 /** Cursor waypoints: [p, target]; moves smoothly between them. */
 const CURSOR_PATH: readonly (readonly [number, { x: number; y: number }])[] = [
@@ -204,22 +232,46 @@ const CURSOR_PATH: readonly (readonly [number, { x: number; y: number }])[] = [
   [0.7, TARGETS.historyTab],
   [0.72, TARGETS.compareSlider],
   [0.85, TARGETS.compareSlider],
-  [0.89, TARGETS.usage],
-  [1, TARGETS.usage],
+  [0.868, TARGETS.share],
+  [0.9, TARGETS.share],
+  [0.93, TARGETS.rest],
+  [1, TARGETS.rest],
 ];
 
-const CLICKS = [0.05, 0.17, 0.41, 0.7, 0.89];
+const CLICKS = [0.05, 0.17, 0.41, 0.7, 0.87];
+
+/** The client arrives from the right edge of the render, pins two comments and approves. */
+const CLIENT_PATH: readonly (readonly [number, { x: number; y: number }])[] = [
+  [0.9, { x: VIEWPORT.x + VIEWPORT.w + 20, y: VIEWPORT.y + VIEWPORT.h * 0.6 }],
+  [0.912, REVIEW.pins[0]],
+  [0.93, REVIEW.pins[0]],
+  [0.942, REVIEW.pins[1]],
+  [0.957, REVIEW.pins[1]],
+  [0.97, REVIEW.approve],
+  [1, REVIEW.approve],
+];
+const CLIENT_CLICKS = [0.914, 0.944, 0.972];
+
+function along(path: readonly (readonly [number, { x: number; y: number }])[], p: number): { x: number; y: number } {
+  let i = 0;
+  while (i < path.length - 2 && p > path[i + 1][0]) i++;
+  const [a, ta] = path[i];
+  const [b, tb] = path[i + 1];
+  const t = smoothstep(a, b, p);
+  return { x: lerp(ta.x, tb.x, t), y: lerp(ta.y, tb.y, t) };
+}
+
+function clientAt(p: number): Cursor {
+  const { x, y } = along(CLIENT_PATH, p);
+  return { x, y, visible: p >= 0.9 && p < 0.99, down: CLIENT_CLICKS.some((c) => Math.abs(p - c) < CLICK_WINDOW) };
+}
 const CLICK_WINDOW = 0.006;
 
-function cursorAt(p: number): ShowcaseState["cursor"] {
+function cursorAt(p: number): Cursor {
   const visible = p >= 0.02 && p < 0.99;
-  let i = 0;
-  while (i < CURSOR_PATH.length - 2 && p > CURSOR_PATH[i + 1][0]) i++;
-  const [a, ta] = CURSOR_PATH[i];
-  const [b, tb] = CURSOR_PATH[i + 1];
-  const t = smoothstep(a, b, p);
-  let x = lerp(ta.x, tb.x, t);
-  const y = lerp(ta.y, tb.y, t);
+  const at = along(CURSOR_PATH, p);
+  let x = at.x;
+  const y = at.y;
   // During the compare sweep the cursor rides the slider handle.
   if (p >= 0.72 && p <= 0.85) x = VIEWPORT.x + VIEWPORT.w * (compareAt(p) ?? 0);
   const down = CLICKS.some((c) => Math.abs(p - c) < CLICK_WINDOW) || (p > 0.725 && p < 0.845);
@@ -290,11 +342,11 @@ export function showcaseAt(p: number): ShowcaseState {
   const running = (x >= 0.17 && x < 0.24) || (x >= 0.41 && x < 0.44) || (x >= 0.5 && x < 0.55);
   const runningModel = running ? (x < 0.24 ? V1.modelLabel : x < 0.44 ? V2.modelLabel : DUSK_CANDIDATES.map((c) => c.modelLabel).join(" + ")) : null;
 
-  // Spend is booked when a model call is accepted — the same moment the server reserves it.
-  const spentUsd =
-    (x >= 0.17 ? V1.costUsd : 0) +
-    (x >= 0.41 ? V2.costUsd : 0) +
-    (x >= 0.5 ? DUSK_CANDIDATES.reduce((s, c) => s + c.costUsd, 0) : 0);
+  // Credits are booked when a model call is accepted — the same moment the server reserves them.
+  const creditsUsed =
+    (x >= 0.17 ? V1.credits : 0) +
+    (x >= 0.41 ? V2.credits : 0) +
+    (x >= 0.5 ? DUSK_CANDIDATES.reduce((s, c) => s + c.credits, 0) : 0);
 
   let typed = "";
   if (x >= 0.065 && x < 0.32) typed = typedPrefix(V1.typed, 0.065, 0.14, x);
@@ -321,9 +373,13 @@ export function showcaseAt(p: number): ShowcaseState {
     candidates: track([[0.51, 0], [0.55, 1], [0.61, 1], [0.66, 0]], x),
     promote: smoothstep(0.59, 0.65, x),
     compare: compareAt(x),
-    spentUsd: Math.round(spentUsd * 1000) / 1000,
-    capUsd: DEMO_CAP_USD,
-    usageOpen: x >= 0.9,
+    creditsUsed,
+    creditsLimit: DEMO_CREDITS,
+    shareOpen: x >= 0.87 && x < 0.905,
+    shared: x >= 0.87,
+    pins: x >= 0.944 ? 2 : x >= 0.914 ? 1 : 0,
+    approved: x >= 0.972,
     cursor: cursorAt(x),
+    client: clientAt(x),
   };
 }

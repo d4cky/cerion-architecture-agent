@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { recordVersionSchema } from "@/lib/validation";
 import { renderPath, publicUrl } from "@/lib/storage";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
-import { estimateLoopCost } from "@/lib/engine/adapters";
+import { costUsdFor } from "@/lib/engine/models/costs";
 import { specById } from "@/lib/engine/models/registry";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
@@ -42,11 +42,10 @@ export async function POST(req: NextRequest) {
   const versionId = crypto.randomUUID();
   const path = renderPath(user.id, b.projectId, versionId);
 
-  // Derive cost server-side from the model + resolution rather than trusting the
-  // client-reported value — otherwise a client could report $0 and bypass the daily
-  // spend cap (which sums cost_usd). Falls back to the reported value only if the
-  // model is unknown to the estimator.
-  const estimated = estimateLoopCost({ modelIds: [b.modelUsed], resolution: b.resolution });
+  // Our cost comes from the server's own table, never the client (browsers don't know it): a client
+  // could otherwise report $0 and hide spend from the operator's views. Falls back to the reported
+  // value only for a model the table doesn't know.
+  const estimated = costUsdFor(b.modelUsed);
   const costUsd = estimated > 0 ? estimated : b.costUsd;
 
   try {

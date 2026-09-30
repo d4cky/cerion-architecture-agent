@@ -109,13 +109,14 @@ Sign up (Cerion /signup) ─┐                       ┌─ Hub "Add member" (A
 
 ## 4. Usage model
 
-**Unit:** estimated USD per UTC day, the figure the ledger already stores. Users see dollars plus
-a translation into renders ("≈ 3 drafts left"), because a dollar figure alone doesn't tell an
-architect what they can still do. Credits were considered and rejected: they would add a
-conversion layer on top of an already-honest number and a second figure for the Hub to reconcile.
+> **Since 0036 users see credits, never dollars** (§4.2). The table below describes the ledger
+> mechanics, which are unchanged: every run is still reserved, released or settled the same way.
+> Before 0036 the per-user limit was the daily dollar cap described here.
 
-**Limit:** `cap = min(tier_limits[tier], profile self-cap)`; admin = uncapped; plus the global
-backstop across all users. Resets at 00:00 UTC (shown in the user's local time).
+**Unit (before 0036):** estimated USD per UTC day, the figure the ledger stores.
+
+**Limit (before 0036):** `cap = min(tier_limits[tier], profile self-cap)`; admin = uncapped; plus
+the global backstop across all users. Resets at 00:00 UTC.
 
 **Charging points** (all server-side, all through SQL functions):
 
@@ -187,6 +188,47 @@ good: checking a render against its drawing, fixing one area, finishing at 4K.
 | Batch of 3 Structural Lines with 2 left | 2 included, 1 metered, and the estimate shows $0.05. |
 | Failed submit | `spend_release` frees the allowance slot the same way it frees budget. |
 | Tier changed mid-day | The new allowance applies from the next run; runs already used still count. |
+
+### 4.2 Credits and plans (0036)
+
+The product decision (30 Sept 2026): hide per-model prices and sell plans. Users see **credits**;
+dollars stay on the ledger for the operator.
+
+| Plan | Price | Credits | Included tool runs |
+|---|---|---|---|
+| Trial | Free | 500, once — never refill, never expire (≈ $5 of our cost) | 0 (precision tools take credits) |
+| Studio | $19 / month | 600 a month, refilled on the 1st (UTC); unused ones don't roll over | 3 a day |
+| Operator | — | unlimited | unlimited |
+
+All of these live in `tier_limits` (`credits`, `credit_period` = `month`/`once`,
+`price_usd_month`, `included_daily`) and are edited in Hub → Limits; the public pricing reads the
+same row.
+
+* **Credit prices** are per model in the registry (`credits`): Seedream 3, Ideogram 8, Nano Banana
+  Pro 15, structural models and Surgical Fill 5, 4K Enhance 12. They're set independently of our
+  cost so a vendor price change needn't reach users. **Our cost per model is server-only**
+  (`lib/engine/models/costs.ts`); a test fails if any browser-reachable module imports it.
+* **Booking:** `spend_reserve_credits(user, cost_usd, credits, …)` takes the day lock (the global
+  backstop is a daily dollar sum) and then a per-user lock (credits span days), checks
+  `used + credits ≤ grant` and inserts the row with `credits` and `plan`. Refusal:
+  `credits_exhausted` with used/limit/refill date; the 402 body carries credits only.
+* **Per plan:** rows record the plan they were charged to, so upgrading from the trial starts the
+  Studio month fresh instead of subtracting the trial's usage.
+* **Headless renders** reserve their worst case in credits and settle down to the models that
+  produced an image (`spend_settle_credits`, which can only lower a charge).
+* **Included tools** are unchanged (§4.1): free while the day's allowance lasts, then their credit
+  price.
+* **Removed:** the per-user daily dollar limit in Account (credits are prepaid and bounded). The
+  column stays; the credit path ignores it.
+* **Billing** isn't wired yet: an operator moves a user to Studio in the Hub. Stripe (or similar)
+  would set `profiles.tier` from its webhook and, ideally, anchor the monthly period to the billing
+  date instead of the 1st.
+
+**Economics at the defaults.** Studio's 600 credits cost us at most ~$6 of models; 3 included tool
+runs a day at most ~$11 a month (all 4K). A heavy user costs ~$17 of $19; a typical one far less.
+The trial's 500 credits equal ~$5 of our cost once. Watch the global backstop
+(`site_settings.daily_spend_cap_global_usd`, $10 by default): many trial sign-ups on one day reach
+it, and it then pauses everyone. Raise it in Hub → Limits as sign-ups grow.
 
 ---
 

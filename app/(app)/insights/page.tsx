@@ -14,7 +14,7 @@ async function fetchInsights(days: number | null): Promise<InsightsResponse> {
   return (await res.json()) as InsightsResponse;
 }
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
+const credits = (n: number) => Math.round(n).toLocaleString("en-US");
 const pct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
 
 const RANGES: { label: string; days: number | null }[] = [
@@ -30,20 +30,20 @@ export default function InsightsPage() {
     queryKey: ["insights", range],
     queryFn: () => fetchInsights(range),
   });
-  const [metric, setMetric] = useState<"renders" | "cost">("renders");
+  const [metric, setMetric] = useState<"renders" | "credits">("renders");
 
-  const maxBar = Math.max(1, ...(data?.daily.map((d) => (metric === "cost" ? d.cost : d.renders)) ?? [1]));
+  const maxBar = Math.max(1, ...(data?.daily.map((d) => (metric === "credits" ? d.credits : d.renders)) ?? [1]));
   const maxBucket = Math.max(1, ...(data?.qcBuckets.map((b) => b.count) ?? [1]));
 
   // Period-over-period deltas (only when a bounded range is selected).
   const renderDelta = data?.previous ? data.totals.renders - data.previous.renders : null;
-  const costDelta = data?.previous ? data.totals.totalCost - data.previous.totalCost : null;
+  const creditsDelta = data?.previous ? data.totals.totalCredits - data.previous.totalCredits : null;
 
   return (
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <PageHeader
         title="Render insights"
-        description="Track QC scores, costs and model performance over time."
+        description="Track QC scores, credits and model performance over time."
         actions={
           <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-sm dark:border-neutral-700 dark:bg-neutral-800">
             {RANGES.map((r) => (
@@ -80,8 +80,8 @@ export default function InsightsPage() {
           {/* KPI tiles */}
           <div className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Kpi label="Renders" value={data.totals.renders} delta={renderDelta} />
-            <Kpi label="Total spend" value={usd(data.totals.totalCost)} delta={costDelta} deltaFmt={usd} invert />
-            <Kpi label="Avg cost / render" value={usd(data.totals.avgCostPerRender)} />
+            <Kpi label="Credits used" value={credits(data.totals.totalCredits)} delta={creditsDelta} deltaFmt={credits} invert />
+            <Kpi label="Credits / render" value={credits(data.totals.avgCreditsPerRender)} hint="Included tools count 0" />
             <Kpi label="Avg QC score" value={pct(data.totals.avgQc)} />
             <Kpi label="QC pass rate" value={pct(data.totals.passRate)} hint="≥ 70%" />
           </div>
@@ -92,21 +92,21 @@ export default function InsightsPage() {
               <div className="mb-1 flex items-center justify-between">
                 <h2 className="text-sm font-semibold text-neutral-700">Daily activity</h2>
                 <div className="flex rounded-lg border border-neutral-200 bg-neutral-100 p-0.5 text-xs">
-                  {(["renders", "cost"] as const).map((m) => (
+                  {(["renders", "credits"] as const).map((m) => (
                     <button key={m} type="button" onClick={() => setMetric(m)} className={`min-h-[28px] rounded-md px-2.5 font-medium capitalize transition-colors ${metric === m ? "bg-white text-neutral-900 shadow-sm" : "text-neutral-500"}`}>
-                      {m === "cost" ? "Spend" : "Renders"}
+                      {m === "credits" ? "Credits" : "Renders"}
                     </button>
                   ))}
                 </div>
               </div>
               <div className="mt-5 flex items-end gap-1.5" style={{ height: 150 }}>
                 {data.daily.map((d) => {
-                  const v = metric === "cost" ? d.cost : d.renders;
+                  const v = metric === "credits" ? d.credits : d.renders;
                   return (
                     <div key={d.date} className="group relative flex h-full flex-1 flex-col items-center justify-end">
                       <div className="w-full rounded-t bg-neutral-800 transition-colors group-hover:bg-cerion-accent" style={{ height: `${Math.max(2, (v / maxBar) * 100)}%` }} />
                       <div className={`pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 hidden -translate-x-1/2 whitespace-nowrap group-hover:block ${USAGE_TIP_CARD}`}>
-                        <UsageTipContent date={fmtUsageDay(d.date)} renders={d.renders} cost={d.cost} />
+                        <UsageTipContent date={fmtUsageDay(d.date)} renders={d.renders} credits={d.credits} />
                       </div>
                     </div>
                   );
@@ -152,8 +152,8 @@ export default function InsightsPage() {
                     <th className="pb-2 text-right font-medium">Renders</th>
                     <th className="pb-2 text-right font-medium">Avg QC</th>
                     <th className="pb-2 text-right font-medium">Pass rate</th>
-                    <th className="pb-2 text-right font-medium">Total cost</th>
-                    <th className="pb-2 text-right font-medium">Cost / render</th>
+                    <th className="pb-2 text-right font-medium">Credits</th>
+                    <th className="pb-2 text-right font-medium">Credits / render</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -163,8 +163,8 @@ export default function InsightsPage() {
                       <td className="py-2.5 text-right tabular-nums text-neutral-600">{m.renders}</td>
                       <td className="py-2.5 text-right tabular-nums text-neutral-600">{pct(m.avgQc)}</td>
                       <td className="py-2.5 text-right tabular-nums text-neutral-600">{pct(m.passRate)}</td>
-                      <td className="py-2.5 text-right tabular-nums text-neutral-600">{usd(m.totalCost)}</td>
-                      <td className="py-2.5 text-right tabular-nums text-neutral-600">{usd(m.totalCost / m.renders)}</td>
+                      <td className="py-2.5 text-right tabular-nums text-neutral-600">{m.totalCredits === 0 ? "Included" : credits(m.totalCredits)}</td>
+                      <td className="py-2.5 text-right tabular-nums text-neutral-600">{m.totalCredits === 0 ? "—" : credits(m.totalCredits / m.renders)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -175,7 +175,7 @@ export default function InsightsPage() {
           {/* Per-project spend */}
           {data.perProject.length > 0 && (
             <section className="mt-8 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-              <h2 className="text-sm font-semibold text-neutral-700">Spend by project</h2>
+              <h2 className="text-sm font-semibold text-neutral-700">Credits by project</h2>
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -183,7 +183,7 @@ export default function InsightsPage() {
                       <th className="pb-2 font-medium">Project</th>
                       <th className="pb-2 text-right font-medium">Renders</th>
                       <th className="pb-2 text-right font-medium">Avg QC</th>
-                      <th className="pb-2 text-right font-medium">Total cost</th>
+                      <th className="pb-2 text-right font-medium">Credits</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -194,7 +194,7 @@ export default function InsightsPage() {
                         </td>
                         <td className="py-2.5 text-right tabular-nums text-neutral-600">{p.renders}</td>
                         <td className="py-2.5 text-right tabular-nums text-neutral-600">{pct(p.avgQc)}</td>
-                        <td className="py-2.5 text-right tabular-nums text-neutral-600">{usd(p.totalCost)}</td>
+                        <td className="py-2.5 text-right tabular-nums text-neutral-600">{credits(p.totalCredits)}</td>
                       </tr>
                     ))}
                   </tbody>

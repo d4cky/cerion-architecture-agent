@@ -5,18 +5,18 @@ import type { GeneratorSpec, CardUpdate } from "../runner";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
-// estimateLoopCost is imported inside runner; stub the module.
-vi.mock("@/lib/engine/adapters", () => ({
-  estimateLoopCost: ({ modelIds }: { modelIds: string[] }) => modelIds.length * 0.03,
-}));
-
 // Import AFTER stubs are in place.
 const { runBatch, BatchOverBudget } = await import("../runner");
 
-function spendOk(spentUsd = 0, capUsd: number | null = 2) {
+/** GET /api/spend: `used` of `limit` credits (null = unlimited), no included allowance. */
+function spendOk(used = 0, limit: number | null = 200) {
   mockFetch.mockResolvedValueOnce({
     ok: true,
-    json: async () => ({ spentUsd, capUsd }),
+    json: async () => ({
+      state: "ok",
+      credits: { used, limit, remaining: limit === null ? null : Math.max(0, limit - used), period: "month", resetsAt: null },
+      included: { used: 0, limit: 0, remaining: 0 },
+    }),
   });
 }
 
@@ -24,7 +24,7 @@ function makeSpec(id: string, modelCount = 1): GeneratorSpec {
   return {
     id,
     label: `Image ${id}`,
-    modelIds: Array.from({ length: modelCount }, (_, i) => `model-${i}`),
+    modelIds: Array.from({ length: modelCount }, () => "seedream-4.5"), // 3 credits each
     resolution: "draft",
   };
 }
@@ -33,7 +33,7 @@ beforeEach(() => mockFetch.mockReset());
 
 describe("runBatch", () => {
   it("runs all specs and emits queued → generating → done", async () => {
-    spendOk(0, 2);
+    spendOk(0, 200);
     const updates: CardUpdate[] = [];
     const ran: string[] = [];
 
@@ -51,7 +51,7 @@ describe("runBatch", () => {
   });
 
   it("throws BatchOverBudget when estimate exceeds cap", async () => {
-    spendOk(1.95, 2); // 1.95 spent, cap 2.00; 3×0.03=0.09 → 2.04 > 2.00
+    spendOk(195, 200); // 5 left; 3 cards × 3 credits = 9
     const specs = [makeSpec("a"), makeSpec("b"), makeSpec("c")];
 
     await expect(
@@ -60,8 +60,8 @@ describe("runBatch", () => {
   });
 
   it("BatchOverBudget names the over-budget card IDs", async () => {
-    spendOk(1.95, 2); // 0.05 remaining; each spec costs 0.03
-    // spec "a" fits (1.95+0.03=1.98 ≤ 2.00); spec "b" doesn't (1.98+0.03=2.01 > 2.00)
+    spendOk(195, 200); // 5 left; each card takes 3
+    // card "a" fits (195+3=198 ≤ 200); card "b" doesn't (198+3=201 > 200)
     const specs = [makeSpec("a"), makeSpec("b")];
 
     let err!: InstanceType<typeof BatchOverBudget>;
@@ -76,14 +76,14 @@ describe("runBatch", () => {
 
   it("never reports an uncapped (admin) batch as over budget", async () => {
     // Regression: cap was null for admins and `x > null` is `x > 0`, so every admin batch threw.
-    spendOk(50, null);
+    spendOk(5000, null);
     const ran: string[] = [];
     await runBatch([makeSpec("a", 3), makeSpec("b", 3)], async (s) => { ran.push(s.id); }, () => {});
     expect(ran.sort()).toEqual(["a", "b"]);
   });
 
   it("isolates a failing card — other cards still complete", async () => {
-    spendOk(0, 2);
+    spendOk(0, 200);
     const updates: CardUpdate[] = [];
 
     await runBatch(
@@ -105,7 +105,7 @@ describe("runBatch", () => {
   });
 
   it("respects concurrency limit (max 3 in flight)", async () => {
-    spendOk(0, 10);
+    spendOk(0, 100);
     let concurrent = 0;
     let maxConcurrent = 0;
 

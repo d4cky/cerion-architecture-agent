@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { availableYears, buildContributionGrid, buildYearGrid, levelFor } from "@/lib/usage/contribution";
 import type { UsageRow } from "@/lib/usage/aggregate";
 
-function row(date: string, cost = 0.1): UsageRow {
-  return { model_used: "m", cost_usd: cost, created_at: `${date}T12:00:00.000Z`, resolution: "draft" };
+function row(date: string, model = "nano-banana-pro"): UsageRow {
+  return { model_used: model, created_at: `${date}T12:00:00.000Z`, resolution: "draft" };
 }
 
 describe("levelFor", () => {
@@ -32,13 +32,13 @@ describe("buildContributionGrid", () => {
     expect(new Date(grid.weeks[0][0].date + "T00:00:00Z").getUTCDay()).toBe(0);
   });
 
-  it("counts renders/spend into the right day and totals", () => {
-    const grid = buildContributionGrid([row("2026-06-15"), row("2026-06-15"), row("2026-06-10", 0.25)], now, 53);
+  it("counts renders and credits into the right day and totals", () => {
+    const grid = buildContributionGrid([row("2026-06-15"), row("2026-06-15"), row("2026-06-10", "seedream-4.5")], now, 53);
     const all = grid.weeks.flat();
     const d15 = all.find((c) => c.date === "2026-06-15")!;
     expect(d15.renders).toBe(2);
     expect(grid.totalRenders).toBe(3);
-    expect(grid.totalCostUsd).toBeCloseTo(0.45, 5);
+    expect(grid.totalCredits).toBe(33);
     expect(grid.maxRenders).toBe(2);
   });
 

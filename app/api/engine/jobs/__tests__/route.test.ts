@@ -4,8 +4,8 @@ import { NextRequest } from "next/server";
 // Route-level tests for the engine gateway — the server chokepoint where every browser-started
 // generation is authenticated, rate-limited, approval-checked and reserved against the cap, and
 // the only place a provider is named. Real logic stays real (validation, catalog, tokens,
-// canUseApp); the ledger is an in-memory fake with spend_reserve's admission rule (0030), and the
-// provider is a fake behind the same interface the real one implements.
+// canUseApp, the refusal body); the ledger is an in-memory fake with spend_reserve_credits' admission
+// rule (0036), and the provider is a fake behind the same interface the real one implements.
 
 process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL = "https://cdn.example.com";
 process.env.ENGINE_JOB_SECRET = "test-secret";
@@ -13,9 +13,9 @@ process.env.ENGINE_JOB_SECRET = "test-secret";
 const state = vi.hoisted(() => ({
   user: null as { id: string; email?: string; email_confirmed_at?: string } | null,
   rateLimitOk: true,
-  cap: 0.5 as number | null,
+  limit: 50 as number | null, // credits: three 15-credit renders fit, a fourth doesn't
   access: { tier: "trial", profileCap: null as number | null, approved: true },
-  ledger: [] as { id: string; costUsd: number; released: boolean; requestId?: string | null; model?: string | null }[],
+  ledger: [] as { id: string; costUsd: number; credits: number; released: boolean; requestId?: string | null; model?: string | null }[],
   events: [] as { type: string; payload?: Record<string, unknown> }[],
   submits: [] as { endpoint: string; input: Record<string, unknown> }[],
   submitError: null as Error | null,
@@ -30,19 +30,23 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/lib/ratelimit", () => ({ consumeRateLimit: async () => state.rateLimitOk }));
 vi.mock("@/lib/usage/enforce", () => ({ readUserCapInputs: async () => state.access }));
-vi.mock("@/lib/usage/ledger", () => {
-  const spent = () => state.ledger.filter((r) => !r.released).reduce((s, r) => s + r.costUsd, 0);
+vi.mock("@/lib/usage/ledger", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/usage/ledger")>();
+  const { creditsFor } = await import("@/lib/engine/models/registry");
+  const used = () => state.ledger.filter((r) => !r.released).reduce((s, r) => s + r.credits, 0);
   return {
-    reserveRun: async (_sb: unknown, r: { costUsd: number; model?: string | null }) => {
-      const s = spent();
-      const cap = state.cap;
-      const resetsAt = "2026-10-01T00:00:00.000Z";
-      if (cap !== null && (s >= cap || s + r.costUsd > cap + 1e-9)) {
-        return { ok: false, reason: "spend_cap_exceeded_per_user", spentUsd: s, capUsd: cap, costUsd: r.costUsd, resetsAt };
+    refusalBody: real.refusalBody,
+    refusalEvent: real.refusalEvent,
+    reserveRun: async (_sb: unknown, r: { costUsd: number; model: string }) => {
+      const u = used();
+      const credits = creditsFor(r.model);
+      const limit = state.limit;
+      if (limit !== null && (u >= limit || u + credits > limit)) {
+        return { ok: false, reason: "credits_exhausted", credits, costUsd: r.costUsd, used: u, limit, resetsAt: "2026-10-01T00:00:00.000Z" };
       }
       const id = `res-${state.ledger.length + 1}`;
-      state.ledger.push({ id, costUsd: r.costUsd, released: false, model: r.model });
-      return { ok: true, id, spentUsd: s + r.costUsd, capUsd: cap, costUsd: r.costUsd, resetsAt };
+      state.ledger.push({ id, costUsd: r.costUsd, credits, released: false, model: r.model });
+      return { ok: true, id, credits, costUsd: r.costUsd };
     },
     releaseSpend: async (_sb: unknown, id: string) => {
       const row = state.ledger.find((r) => r.id === id);
@@ -106,7 +110,7 @@ const active = () => state.ledger.filter((r) => !r.released);
 beforeEach(() => {
   state.user = { ...verifiedUser };
   state.rateLimitOk = true;
-  state.cap = 0.5;
+  state.limit = 50;
   state.access = { tier: "trial", profileCap: null, approved: true };
   state.ledger = [];
   state.events = [];
@@ -185,20 +189,22 @@ describe("engine gateway: reservations and tokens", () => {
     expect(openJob(body.job, "u1")).toMatchObject({ k: "nano-banana-pro", r: "upstream-req-1" });
   });
 
-  it("402 with the refusal details once the next render won't fit", async () => {
-    state.cap = 0.2;
+  it("402 with the refusal in credits, never dollars, once the next render won't fit", async () => {
+    state.limit = 20;
     await submit(job());
     const res = await submit(job());
     expect(res.status).toBe(402);
-    expect(await res.json()).toMatchObject({ error: "spend_cap_exceeded_per_user", spent: 0.15, cap: 0.2, cost: 0.15 });
+    const body = await res.json();
+    expect(body).toMatchObject({ error: "credits_exhausted", used: 15, limit: 20, credits: 15 });
+    expect(JSON.stringify(body)).not.toMatch(/usd|spent|cap|cost/i);
     expect(state.events.map((e) => e.type)).toContain("spend_rejected");
   });
 
-  it("a Compare-style burst of parallel submits never books past the cap", async () => {
+  it("a Compare-style burst of parallel submits never books past the credits", async () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => submit(job())));
     expect(results.filter((r) => r.status === 202)).toHaveLength(3);
     expect(results.filter((r) => r.status === 402)).toHaveLength(3);
-    expect(active().reduce((s, r) => s + r.costUsd, 0)).toBeCloseTo(0.45);
+    expect(active().reduce((s, r) => s + r.credits, 0)).toBe(45);
   });
 
   it("a refused submit is released, logged, and answered with a code only", async () => {
@@ -212,8 +218,8 @@ describe("engine gateway: reservations and tokens", () => {
     expect(JSON.stringify(failed)).not.toMatch(/fal|https?:/i);
   });
 
-  it("an uncapped (admin) user is admitted without limit", async () => {
-    state.cap = null;
+  it("an unlimited (admin) user is admitted without limit", async () => {
+    state.limit = null;
     for (let i = 0; i < 8; i++) expect((await submit(job())).status).toBe(202);
     expect(active()).toHaveLength(8);
   });

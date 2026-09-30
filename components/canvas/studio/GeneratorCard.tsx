@@ -1,8 +1,7 @@
 "use client";
 
-import { estimateLoopCost } from "@/lib/engine/adapters";
-import { isIncludedTool } from "@/lib/engine/models/registry";
-import { includedPriceNote } from "@/lib/usage/status";
+import { creditsFor, isIncludedTool } from "@/lib/engine/models/registry";
+import { formatCredits, includedPriceNote } from "@/lib/usage/status";
 import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
 import { BRIEF_CHIP_GROUPS, composeBrief } from "@/lib/studio/briefChips";
 import { composeInstruction } from "@/lib/engine/composeInstruction";
@@ -141,10 +140,10 @@ export function GeneratorCard({
 }: GeneratorCardProps) {
   const effectiveModelId = modelIds[0];
   const comparing = modelIds.length > 1;
-  const generatorCost = estimateLoopCost({ modelIds, resolution: "draft" });
+  const generatorCredits = modelIds.reduce((sum, id) => sum + creditsFor(id), 0);
   // Structural models and masked fill run on the plan's included allowance while it lasts.
   const onPlan = modelIds.length > 0 && modelIds.every(isIncludedTool);
-  const priceLine = onPlan ? includedPriceNote(includedLeft, generatorCost) : `≈ $${generatorCost.toFixed(2)} per run`;
+  const priceLine = onPlan ? includedPriceNote(includedLeft, generatorCredits) : `${formatCredits(generatorCredits)} per run`;
   // Which secondary pickers this selection exposes comes from the model registry, not from
   // sniffing the id — so a new model brings its own controls with it.
   const controls = controlsFor(modelIds);

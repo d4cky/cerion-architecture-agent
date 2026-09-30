@@ -1,5 +1,5 @@
 import { ALL_ADAPTERS, type ModelAdapter } from "./adapters";
-import { MASKED_FILL_MODEL, specById } from "./models/registry";
+import { MASKED_FILL_MODEL, creditsFor, specById } from "./models/registry";
 import { gradeOutput } from "./qc";
 import { composeInstruction } from "./composeInstruction";
 import type {
@@ -15,7 +15,7 @@ import type {
 // land the ✓ on the best — we never silently regenerate ("make it again and again"). Set
 // MAX_RETRIES>0 only if you explicitly want auto-retry behavior back.
 const MAX_RETRIES = Number(process.env.MAX_RETRIES ?? 0);
-const QC_COST_USD = 0.002;
+export const QC_COST_USD = 0.002;
 
 // composeInstruction lives in its own dependency-free module so client components can preview
 // the exact text. Re-exported here to keep existing import sites (and tests) working.
@@ -27,7 +27,7 @@ export interface OrchestrateDeps {
   grade?: (outputUrl: string, instruction: string, sourceImageUrl?: string, inputType?: GenerationInput["inputType"]) => Promise<QcVerdict>;
 }
 
-function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
+export function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapter[] {
   const hasSource = !!input.sourceImageUrl;
   // Surgical delta loop: a painted mask means "regenerate only this region". Route straight to
   // the masked-fill model regardless of mode — it's the only adapter that honours the mask, and
@@ -56,7 +56,7 @@ function selectAdapters(input: GenerationInput, all: ModelAdapter[]): ModelAdapt
   const auto = preferred.filter((a) => specById(a.id)?.fanOut !== false);
   if (input.mode === "cost")
     return [...auto]
-      .sort((a, b) => a.estimateCostUsd(input.resolution) - b.estimateCostUsd(input.resolution))
+      .sort((a, b) => a.estimateCredits() - b.estimateCredits())
       .slice(0, 1);
   if (input.mode === "latency") return auto.slice(0, 2);
   return auto; // quality — fan out across the strong models, QC picks the winner
@@ -70,17 +70,18 @@ function refine(input: GenerationInput, reasons: string[]): GenerationInput {
   };
 }
 
+/** Attempts one orchestrate() call may make: the first, plus MAX_RETRIES. */
+export const MAX_ATTEMPTS = Math.max(0, MAX_RETRIES) + 1;
+
 /**
- * The most one orchestrate() call can spend: every model it will select, graded, on every allowed
- * attempt. Server routes that run the engine themselves (headless) reserve this up front and
- * settle to `totalCostUsd` afterwards, so the cap can't be crossed mid-render.
+ * The most credits one orchestrate() call can take: every model it will select, on every allowed
+ * attempt. Server routes that run the engine themselves (headless) reserve this up front and settle
+ * to what was used afterwards, so the plan can't be crossed mid-render. (The dollar worst case,
+ * for the backstop, is server-side: lib/engine/serverAdapters.ts worstCaseCostUsd.)
  */
-export function worstCaseCostUsd(input: GenerationInput, adapters: ModelAdapter[] = ALL_ADAPTERS): number {
-  const perAttempt = selectAdapters(input, adapters).reduce(
-    (sum, a) => sum + a.estimateCostUsd(input.resolution) + QC_COST_USD,
-    0,
-  );
-  return perAttempt * (Math.max(0, MAX_RETRIES) + 1);
+export function worstCaseCredits(input: GenerationInput, adapters: ModelAdapter[] = ALL_ADAPTERS): number {
+  const perAttempt = selectAdapters(input, adapters).reduce((sum, a) => sum + creditsFor(a.id), 0);
+  return perAttempt * MAX_ATTEMPTS;
 }
 
 export async function orchestrate(

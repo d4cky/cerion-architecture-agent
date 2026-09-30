@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   await logEvent(service, {
     userId: user.id,
     type: "upgrade_requested",
-    payload: { tier: status.tier, spent: status.spentUsd, cap: status.capUsd, state: status.state, note: note || null },
+    payload: { tier: status.tier, credits_used: status.credits.used, credits_limit: status.credits.limit, state: status.state, note: note || null },
   });
   return NextResponse.json({ ok: true, alreadyRequested: false });
 }

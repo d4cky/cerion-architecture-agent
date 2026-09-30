@@ -373,7 +373,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs">
-            {/* Today's budget lives in the app header's usage meter, shared by every page. */}
+            {/* Credits live in the app header's usage meter, shared by every page. */}
             <span
               className="hidden rounded-full border border-neutral-100 bg-neutral-50 px-2 py-1 font-mono text-[10px] text-neutral-400 lg:inline"
               title={`Build ${BUILD_SHA_SHORT}`}
@@ -543,7 +543,7 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
               </button>
             </div>
             {!isTrashed && usage && (
-              <p className="text-[11px] text-neutral-500">4K Enhance: {includedPriceNote(includedLeftNow(usage), ENHANCE_STEP.costUsd)}</p>
+              <p className="text-[11px] text-neutral-500">4K Enhance: {includedPriceNote(includedLeftNow(usage), ENHANCE_STEP.credits)}</p>
             )}
             {renderFinalError && (
               <p className="mt-2 text-xs text-red-600">4K render failed: {renderFinalError}</p>

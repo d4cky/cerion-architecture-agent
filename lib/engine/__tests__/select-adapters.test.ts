@@ -16,7 +16,7 @@ function countingAdapter(
     id,
     calls,
     supports: (t, hasSource) => supportsType(t, hasSource),
-    estimateCostUsd: () => cost,
+    estimateCredits: () => cost,
     generate: async (): Promise<ModelResult> => {
       calls.push(id);
       return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: cost };

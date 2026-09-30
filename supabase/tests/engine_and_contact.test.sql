@@ -1,4 +1,4 @@
--- Assertions for 0031–0035 (engine keys, contact inbox, Improve Cerion, hardening, included tools). Run by scripts/test-migrations.sh.
+-- Assertions for 0031–0036 (engine keys, contact inbox, Improve Cerion, hardening, included tools, credits). Run by scripts/test-migrations.sh.
 \set ON_ERROR_STOP 1
 
 CREATE OR REPLACE FUNCTION pg_temp.check(label text, ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -165,6 +165,8 @@ SELECT pg_temp.check('RLS helpers stay callable for policies',
   has_function_privilege('authenticated', 'is_project_owner(uuid)', 'EXECUTE'));
 
 -- ── 0035: plan-included tools ────────────────────────────────────────────────────────────────
+-- 0036 reseeds the trial's allowance to 0; these checks set it themselves and restore it after.
+UPDATE tier_limits SET included_daily = 3 WHERE tier = 'trial';
 INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000d1', 'd1@studio.com');
 SELECT pg_temp.check('the trial plan includes 3 tool runs a day; operators are unlimited',
   spend_included_limit('trial') = 3 AND spend_included_limit('admin') IS NULL
@@ -196,3 +198,86 @@ UPDATE site_settings SET daily_spend_cap_global_usd = 10;
 SELECT pg_temp.check('browsers cannot book included runs',
   NOT has_function_privilege('authenticated', 'spend_reserve_included(uuid,numeric,text,text,text)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'spend_reserve_included(uuid,numeric,text,text,text)', 'EXECUTE'));
+UPDATE tier_limits SET included_daily = 0 WHERE tier = 'trial';
+
+-- ── 0036: credits and plans ──────────────────────────────────────────────────────────────────
+SELECT pg_temp.check('the trial is seeded as 500 credits once, with no included runs; operators are unlimited',
+  (SELECT credits = 500 AND credit_period = 'once' AND price_usd_month = 0 AND included_daily = 0 FROM tier_limits WHERE tier = 'trial')
+  AND spend_credit_limit('admin') IS NULL);
+-- identity_and_usage.test.sql deleted the Studio row to prove the daily cap fails closed.
+SELECT pg_temp.check('a plan with no limits row gets 0 credits (fails closed)', spend_credit_limit('paid') = 0);
+INSERT INTO tier_limits (tier, daily_cap_usd, label, credits, credit_period, price_usd_month, included_daily)
+  VALUES ('paid', 5, 'Studio', 600, 'month', 19, 3);
+
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000b7', 'b7@studio.com');
+SELECT pg_temp.check('a new trial account has 500 credits that never refill',
+  (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_limit')::int = 500
+  AND (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_used')::int = 0
+  AND spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credit_period' = 'once'
+  AND spend_status('00000000-0000-0000-0000-0000000000b7') -> 'credits_resets_at' = 'null'::jsonb);
+SELECT pg_temp.check('a run books its credits',
+  (spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.15, 15, 'fal', 'nano-banana-pro') ->> 'used')::int = 15);
+SELECT pg_temp.check('the status reads the same credits',
+  (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_used')::int = 15);
+SELECT pg_temp.check('a run that would cross the grant is refused as credits_exhausted',
+  spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.03, 490, 'fal') ->> 'reason' = 'credits_exhausted');
+SELECT pg_temp.check('a run that lands exactly on the grant is admitted',
+  (spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.03, 485, 'fal') ->> 'ok')::boolean);
+SELECT pg_temp.check('with nothing left, even the smallest run is refused',
+  spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.03, 1, 'fal') ->> 'reason' = 'credits_exhausted');
+SELECT spend_release((SELECT id FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7' AND credits = 15));
+SELECT pg_temp.check('a released run gives its credits back',
+  (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_used')::int = 485
+  AND (spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.15, 15, 'fal') ->> 'ok')::boolean);
+SELECT pg_temp.check('rows record the plan they were charged to',
+  (SELECT bool_and(plan = 'trial') FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7'));
+
+UPDATE profiles SET tier = 'paid' WHERE id = '00000000-0000-0000-0000-0000000000b7';
+SELECT pg_temp.check('upgrading starts the Studio month fresh, refilling on the 1st',
+  (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_used')::int = 0
+  AND (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_limit')::int = 600
+  AND (spend_status('00000000-0000-0000-0000-0000000000b7') ->> 'credits_resets_at')::timestamptz
+      = date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' + interval '1 month');
+SELECT pg_temp.check('the user list reports this period''s credits',
+  (SELECT credits_used = 0 AND credits_limit = 600
+     FROM spend_status_many(ARRAY['00000000-0000-0000-0000-0000000000b7']::uuid[])));
+INSERT INTO spend_ledger (user_id, kind, cost_usd, credits, plan, created_at)
+  VALUES ('00000000-0000-0000-0000-0000000000b7', 'fal', 6, 600, 'paid',
+          date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' - interval '1 day');
+SELECT pg_temp.check('last month''s credits don''t count this month',
+  (spend_reserve_credits('00000000-0000-0000-0000-0000000000b7', 0.15, 15, 'fal') ->> 'used')::int = 15);
+
+SELECT pg_temp.check('a worst-case reservation can be settled', spend_settle_credits((SELECT id FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7'
+                          AND plan = 'paid' AND created_at >= spend_day_start() ORDER BY created_at DESC LIMIT 1), 5));
+SELECT pg_temp.check('… down to what the run used',
+  (SELECT credits = 5 FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7'
+     AND plan = 'paid' AND created_at >= spend_day_start() ORDER BY created_at DESC LIMIT 1));
+SELECT spend_settle_credits((SELECT id FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7'
+                          AND plan = 'paid' AND created_at >= spend_day_start() ORDER BY created_at DESC LIMIT 1), 500);
+SELECT pg_temp.check('settling can''t raise a charge',
+  (SELECT credits = 5 FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000b7'
+     AND plan = 'paid' AND created_at >= spend_day_start() ORDER BY created_at DESC LIMIT 1));
+
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000b8', 'b8@studio.com');
+UPDATE profiles SET tier = 'admin' WHERE id = '00000000-0000-0000-0000-0000000000b8';
+SELECT pg_temp.check('operators are unlimited',
+  (spend_reserve_credits('00000000-0000-0000-0000-0000000000b8', 0.15, 100000, 'fal') ->> 'ok')::boolean);
+
+UPDATE site_settings SET daily_spend_cap_global_usd =
+  (SELECT sum(cost_usd) FROM spend_ledger WHERE created_at >= spend_day_start() AND released_at IS NULL);
+SELECT pg_temp.check('the service-wide backstop stops credit runs too, operators included',
+  spend_reserve_credits('00000000-0000-0000-0000-0000000000b8', 0.03, 3, 'fal') ->> 'reason' = 'spend_cap_exceeded_global');
+UPDATE site_settings SET daily_spend_cap_global_usd = 10;
+
+DO $$ BEGIN
+  PERFORM spend_reserve_credits('00000000-0000-0000-0000-0000000000b8', 0.03, -1, 'fal');
+  RAISE EXCEPTION 'FAIL: accepted negative credits';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM LIKE 'FAIL:%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok  negative credits are refused';
+END $$;
+SELECT pg_temp.check('browsers cannot book or read credits',
+  NOT has_function_privilege('authenticated', 'spend_reserve_credits(uuid,numeric,integer,text,text,text)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'spend_reserve_credits(uuid,numeric,integer,text,text,text)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'spend_credits_used(uuid,user_tier,text)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'spend_settle_credits(uuid,integer)', 'EXECUTE'));

@@ -11,7 +11,8 @@ import { ProviderError } from "@/lib/engine/providers/types";
 import { sealJob } from "@/lib/engine/gateway/token";
 import { statusForCode } from "@/lib/engine/gateway/jobs";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
+import { costUsdFor } from "@/lib/engine/models/costs";
+import { refusalBody, refusalEvent, releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
@@ -59,18 +60,18 @@ export async function POST(
   }
   if (!source.image_url) return NextResponse.json({ error: "missing_image" }, { status: 400 });
 
-  // Same admission as every other paid call: approved account, then the price reserved against
-  // the daily cap before anything is queued.
+  // Same admission as every other paid call: approved account, then the run reserved against the
+  // plan before anything is queued.
   const access = await readUserCapInputs(supabase, user.id);
   if (!canUseApp({ email: user.email, tier: access.tier, approved: access.approved }))
     return NextResponse.json({ error: "not_approved" }, { status: 403 });
 
   const service = createServiceClient();
-  // 4K Enhance is plan-included: it uses the daily allowance first, then the budget.
+  // 4K Enhance is plan-included: it uses the daily allowance first, then credits.
   const reservation = await reserveRun(service, {
     userId: user.id,
     kind: "fal",
-    costUsd: ENHANCE_STEP.costUsd,
+    costUsd: costUsdFor(ENHANCE_STEP.id),
     model: ENHANCE_STEP.id,
     target: ENHANCE_ROUTE.endpoint,
   });
@@ -78,12 +79,9 @@ export async function POST(
     await logEvent(service, {
       userId: user.id,
       type: "spend_rejected",
-      payload: { reason: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, via: "enhance" },
+      payload: { ...refusalEvent(reservation), via: "enhance" },
     });
-    return NextResponse.json(
-      { error: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, resetsAt: reservation.resetsAt },
-      { status: 402 },
-    );
+    return NextResponse.json(refusalBody(reservation), { status: 402 });
   }
 
   const sourceUrl = publicUrl(source.image_url);

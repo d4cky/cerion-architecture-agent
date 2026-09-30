@@ -22,7 +22,7 @@ describe("orchestrate mode/resolution passthrough", () => {
           {
             id: "fake",
             supports: () => true,
-            estimateCostUsd: () => 0.1,
+            estimateCredits: () => 10,
             generate: async (input) => { seen.push(input); return fakeResult("fake"); },
           },
         ],
@@ -38,7 +38,7 @@ describe("orchestrate mode/resolution passthrough", () => {
     const makeAdapter = (id: string) => ({
       id,
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async () => { called.push(id); return fakeResult(id); },
     });
     await orchestrate(
@@ -59,9 +59,9 @@ describe("orchestrate mode/resolution passthrough", () => {
       {},
       {
         adapters: [
-          { id: "expensive", supports: () => true, estimateCostUsd: () => 0.5,
+          { id: "expensive", supports: () => true, estimateCredits: () => 50,
             generate: async () => { called.push("expensive"); return fakeResult("expensive"); } },
-          { id: "cheap", supports: () => true, estimateCostUsd: () => 0.01,
+          { id: "cheap", supports: () => true, estimateCredits: () => 1,
             generate: async () => { called.push("cheap"); return fakeResult("cheap"); } },
         ],
         grade: async () => passingGrade,

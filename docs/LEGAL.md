@@ -59,10 +59,12 @@ these are published. The contact form works with none of them set.
 5. **Age**: 18+ is stated. Fine for a B2B tool; keep sign-up copy consistent.
 6. **Liability cap** (greater of 12 months' fees or USD 100), **governing law**, consumer carve-outs
    — counsel to adjust per jurisdiction, especially if you sell to consumers in the EU/UK.
-7. **Billing terms** — the Terms describe paid plans generically; update when billing launches.
-   The Terms (§Budgets and fees) also describe the plan-included allowance for the precision tools.
-   It is a daily number of runs that doesn't carry over, while API renders are always priced. Keep
-   that wording in step with `tier_limits.included_daily` (docs/ACCOUNTS_AND_USAGE.md §4.1).
+7. **Plans, credits and billing** — the Terms (§Plans, credits and fees) now describe credits:
+   a one-off trial grant that doesn't expire, monthly Studio credits that refill on the 1st and
+   don't roll over, no cash value, one free trial per person or studio, and the daily included
+   tool runs. Keep the wording in step with `tier_limits` (docs/ACCOUNTS_AND_USAGE.md §4.2). When
+   billing launches, add the payment processor, renewal and cancellation terms, and check consumer
+   law on unused prepaid credits (some jurisdictions restrict expiry of paid-for credit).
 8. **Cookie list** (`/legal/cookies`) must track the code: auth session cookies, the Turnstile
    cookie when enabled, and the three localStorage/sessionStorage keys listed. Adding analytics or
    any non-essential cookie requires a consent banner first (ePrivacy/PECR).
