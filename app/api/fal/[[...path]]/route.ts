@@ -3,9 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isFalProxyTargetAllowed, isFalModelTarget } from "@/lib/fal/proxyAllowlist";
 import { consumeRateLimit } from "@/lib/ratelimit";
-import { recordLedgerSpend } from "@/lib/spend";
 import { estimateCostForFalTarget } from "@/lib/engine/adapters";
-import { checkSpendCap } from "@/lib/usage/spendCheck";
+import { readUserCapInputs } from "@/lib/usage/enforce";
+import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
@@ -35,6 +35,16 @@ function resolutionOk(body: unknown): boolean {
   return true;
 }
 
+/** fal's queue submit answers `{ request_id, ... }`; attach it to the reservation for audit. */
+function requestIdFrom(text: string): string | null {
+  try {
+    const id = (JSON.parse(text) as { request_id?: unknown }).request_id;
+    return typeof id === "string" && id.length > 0 && id.length <= 200 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 async function handler(req: NextRequest) {
   // 1. require auth + a verified email (no spend before email verification — blocks scripted
   //    signup-and-burn where 1000 throwaway addresses each torch the per-user cap)
@@ -57,29 +67,15 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "forbidden_target" }, { status: 403 });
   }
 
-  // 4. daily spend cap — checked on every generation (POST). Two ceilings: the user's
-  //    tier cap (lowered by any self-set cap) and the global all-users backstop. Rejections
-  //    are logged to events with the user_id so the operator can see who hit the wall.
+  // 4. invite-only: unapproved users can't submit anything, even by calling the API directly.
   if (req.method === "POST") {
-    const { decision, capInputs } = await checkSpendCap(service, supabase, user.id);
-    // Invite-only: unapproved users can't spend even if they call the API directly.
-    if (!canUseApp({ email: user.email, tier: capInputs.tier, approved: capInputs.approved })) {
+    const access = await readUserCapInputs(supabase, user.id);
+    if (!canUseApp({ email: user.email, tier: access.tier, approved: access.approved })) {
       return NextResponse.json({ error: "not_approved" }, { status: 403 });
-    }
-    if (!decision.ok) {
-      await logEvent(service, {
-        userId: user.id,
-        type: "spend_rejected",
-        payload: { reason: decision.reason, spent: decision.spent, cap: decision.cap },
-      });
-      return NextResponse.json(
-        { error: decision.reason, spent: decision.spent, cap: decision.cap },
-        { status: 402 },
-      );
     }
   }
 
-  // 5. resolution cap (free tier)
+  // 5. resolution cap (free tier) — before any money is reserved.
   let body: string | undefined;
   if (req.method !== "GET") {
     const json = await req.json().catch(() => ({}));
@@ -88,7 +84,39 @@ async function handler(req: NextRequest) {
     body = JSON.stringify(json);
   }
 
-  // 6. inject key + forward; pass through fal-specific control headers from the SDK
+  // 6. reserve the model's cost BEFORE forwarding. spend_reserve checks `spent + cost <= cap` and
+  //    books it in one critical section, so a Compare run's parallel submits can't all squeeze
+  //    through on the same pre-run total. Only billable model submits reserve — REST plumbing
+  //    (token, storage upload) and status polls cost nothing.
+  let reservationId: string | null = null;
+  if (req.method === "POST" && isFalModelTarget(target)) {
+    const reservation = await reserveSpend(service, {
+      userId: user.id,
+      kind: "fal",
+      costUsd: estimateCostForFalTarget(target),
+      target,
+    });
+    if (!reservation.ok) {
+      await logEvent(service, {
+        userId: user.id,
+        type: "spend_rejected",
+        payload: { reason: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd },
+      });
+      return NextResponse.json(
+        {
+          error: reservation.reason,
+          spent: reservation.spentUsd,
+          cap: reservation.capUsd,
+          cost: reservation.costUsd,
+          resetsAt: reservation.resetsAt,
+        },
+        { status: 402 },
+      );
+    }
+    reservationId = reservation.id;
+  }
+
+  // 7. inject key + forward; pass through fal-specific control headers from the SDK
   const FAL_PASSTHROUGH_HEADERS = [
     "x-fal-request-timeout",
     "x-fal-request-timeout-type",
@@ -101,29 +129,35 @@ async function handler(req: NextRequest) {
     const v = req.headers.get(h);
     if (v) extraHeaders[h] = v;
   }
-  const falRes = await fetch(target, {
-    method: req.method,
-    headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json", ...extraHeaders },
-    body,
-  });
 
-  const text = await falRes.text();
-
-  // A. Authoritative spend recording. The proxy is the ONLY server chokepoint that sees every
-  //    fal call, so it — not the client's voluntary /api/versions call — is where spend is booked.
-  //    Record on a successful MODEL submit (POST to a model path, not a token/storage REST call,
-  //    not a GET status poll). This is what the daily cap reads, so a client that skips
-  //    /api/versions or tampers with render_versions can no longer generate for free.
-  if (falRes.ok && req.method === "POST" && isFalModelTarget(target)) {
-    await recordLedgerSpend(service, {
+  let falRes: Response;
+  let text: string;
+  try {
+    falRes = await fetch(target, {
+      method: req.method,
+      headers: { Authorization: `Key ${process.env.FAL_KEY}`, "Content-Type": "application/json", ...extraHeaders },
+      body,
+    });
+    text = await falRes.text();
+  } catch (e) {
+    // Network interruption between us and fal: the job never started, so nothing is owed.
+    if (reservationId) await releaseSpend(service, reservationId);
+    await logEvent(service, {
       userId: user.id,
-      kind: "fal",
-      costUsd: estimateCostForFalTarget(target!),
-      target,
-    }).catch((e) => console.error("[fal-proxy] ledger write failed:", e instanceof Error ? e.message : e));
+      type: "generate_failed",
+      payload: { provider: "fal", cost_usd: 0, status: 0, failure_reason: e instanceof Error ? e.message : "fetch_failed", target },
+    });
+    return NextResponse.json({ error: "upstream_unreachable" }, { status: 502 });
   }
 
-  // C. Guaranteed failure audit. Browser-side generation never calls /api/versions on
+  // A. Settle the reservation. fal accepted → it stands (with fal's request id for audit and
+  //    reconciliation); fal refused → release it, the user isn't charged for a job that never ran.
+  if (reservationId) {
+    if (falRes.ok) await settleSpend(service, reservationId, { requestId: requestIdFrom(text) });
+    else await releaseSpend(service, reservationId);
+  }
+
+  // B. Guaranteed failure audit. Browser-side generation never calls /api/versions on
   //    failure, so a failed fal call would otherwise leave no row AND no event. The proxy
   //    is the only server chokepoint that sees every fal call, so log non-2xx here with
   //    cost_usd=0 + a failure_reason. (Pending/IN_PROGRESS polls return 200 and are skipped.)

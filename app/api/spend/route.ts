@@ -1,34 +1,27 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { sumLedgerTodayUsd } from "@/lib/spend";
-import { readUserCapInputs } from "@/lib/usage/enforce";
-import { effectiveUserCap } from "@/lib/usage/limits";
+import { getUsageStatus } from "@/lib/usage/ledger";
 
-export interface SpendStatus {
-  todaySpend: number;
-  /** Effective daily cap in USD, or null when uncapped (admin). */
-  cap: number | null;
-  /** Remaining budget today in USD, or null when uncapped. */
-  remaining: number | null;
-  tier: "trial" | "paid" | "admin";
-}
+export type { UsageStatus } from "@/lib/usage/status";
+/** @deprecated use UsageStatus — kept so existing imports keep compiling. */
+export type { UsageStatus as SpendStatus } from "@/lib/usage/status";
 
-// Live spend status for the calling user — today's spend vs their tier cap. Drives the header
-// budget badge and matches exactly what the fal proxy enforces (lib/usage/enforce).
+export const dynamic = "force-dynamic";
+
+// The calling user's usage for today: plan, spent, cap, remaining, reset time, state. Computed by
+// the same SQL (spend_status) the fal proxy's reservations are checked against, so the meter can
+// never disagree with when generation is actually refused. Every usage surface reads this.
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
-  // Read from the same authoritative ledger the fal proxy enforces against, so the badge the
-  // user sees matches exactly when generation will be blocked.
-  const todaySpend = await sumLedgerTodayUsd(createServiceClient(), user.id);
-  const { tier, profileCap } = await readUserCapInputs(supabase, user.id);
-  const effective = effectiveUserCap(tier, profileCap);
-  const cap = Number.isFinite(effective) ? effective : null;
-  const remaining = cap === null ? null : Math.max(0, cap - todaySpend);
-
-  const body: SpendStatus = { todaySpend, cap, remaining, tier };
-  return NextResponse.json(body);
+  try {
+    const status = await getUsageStatus(createServiceClient(), user.id);
+    return NextResponse.json(status, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[spend] status failed:", e instanceof Error ? e.message : e);
+    return NextResponse.json({ error: "usage_unavailable" }, { status: 503 });
+  }
 }

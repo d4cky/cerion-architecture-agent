@@ -54,3 +54,22 @@ describe("estimateCostForFalTarget (proxy ledger pricing)", () => {
     expect(estimateCostForFalTarget("https://queue.fal.run/fal-ai/something-new")).toBeCloseTo(0.15);
   });
 });
+
+describe("worstCaseCostUsd", () => {
+  it("sums every model the orchestrator would select, plus QC, for one attempt", async () => {
+    const { worstCaseCostUsd } = await import("@/lib/engine/orchestrator");
+    const stub = (id: string, cost: number) => ({
+      id,
+      supports: () => true,
+      estimateCostUsd: () => cost,
+      generate: async () => {
+        throw new Error("not called");
+      },
+    });
+    const adapters = [stub("fal-ai/nano-banana-pro/edit", 0.15), stub("fal-ai/bytedance/seedream/v4.5/edit", 0.03)];
+    const input = { instruction: "x", inputType: "photoreal_edit" as const, resolution: "draft" as const, sourceImageUrl: "s" };
+    // quality mode fans out across both; cost mode picks the single cheapest.
+    expect(worstCaseCostUsd({ ...input, mode: "quality" }, adapters)).toBeCloseTo(0.15 + 0.03 + 2 * 0.002);
+    expect(worstCaseCostUsd({ ...input, mode: "cost" }, adapters)).toBeCloseTo(0.03 + 0.002);
+  });
+});

@@ -45,6 +45,10 @@ export async function recordLedgerSpend(
  * Sum today's (UTC) spend from the ledger. Pass `userId` for a per-user total (the tier cap);
  * omit it for the global all-users total (the backstop). Requires a service-role client because
  * the ledger has no RLS policy for the browser roles.
+ *
+ * Pre-0030 only: it doesn't know about released reservations. Enforcement and display go through
+ * lib/usage/ledger.ts (spend_status / spend_reserve), which falls back to this when the SQL
+ * functions aren't deployed.
  */
 export async function sumLedgerTodayUsd(service: SupabaseClient, userId?: string): Promise<number> {
   const since = todayStartIso();

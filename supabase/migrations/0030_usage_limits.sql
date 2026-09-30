@@ -90,6 +90,7 @@ DECLARE
   v_self     numeric;
   v_approved boolean;
   v_tier_cap numeric;
+  v_label    text;
   v_cap      numeric;
   v_spent    numeric;
   v_gcap     numeric;
@@ -102,6 +103,7 @@ BEGIN
 
   SELECT CASE WHEN v_tier = 'admin' THEN NULL ELSE coalesce((SELECT daily_cap_usd FROM tier_limits WHERE tier = v_tier), 0) END
     INTO v_tier_cap;
+  SELECT label INTO v_label FROM tier_limits WHERE tier = v_tier;
   v_cap := spend_effective_cap(v_tier, v_self);
 
   SELECT coalesce(sum(cost_usd), 0) INTO v_spent
@@ -112,6 +114,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'tier', v_tier,
+    'label', v_label,
     'approved', coalesce(v_approved, false),
     'tier_cap', v_tier_cap,
     'self_cap', v_self,

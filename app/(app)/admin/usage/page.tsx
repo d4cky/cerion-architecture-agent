@@ -94,8 +94,8 @@ export default function AdminUsagePage() {
             <Stat label="AI calls" value={usd(data.today.aiCost)} />
             <Stat
               label="Global cap"
-              value={`${usd(data.today.total)} / ${usd(data.today.globalCap)}`}
-              tone={data.today.total >= data.today.globalCap ? "red" : data.today.total >= 0.8 * data.today.globalCap ? "orange" : "default"}
+              value={data.today.globalCap === null ? `${usd(data.today.total)} · no backstop` : `${usd(data.today.total)} / ${usd(data.today.globalCap)}`}
+              tone={data.today.globalCap === null ? "default" : data.today.total >= data.today.globalCap ? "red" : data.today.total >= 0.8 * data.today.globalCap ? "orange" : "default"}
             />
           </section>
 

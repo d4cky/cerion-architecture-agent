@@ -21,7 +21,7 @@ export async function GET() {
     .select("model_used, cost_usd, created_at, resolution");
   if (error) return NextResponse.json({ error: "server_error" }, { status: 500 });
 
-  const summary = aggregateUsage((data ?? []) as UsageRow[]);
-  const dailyCap = Number(process.env.DAILY_SPEND_CAP_USD ?? 2);
-  return NextResponse.json({ ...summary, dailyCap });
+  // History only. Today's limit and remaining budget come from GET /api/spend (the ledger) — this
+  // used to return a `dailyCap` from a legacy env var that disagreed with what was enforced.
+  return NextResponse.json(aggregateUsage((data ?? []) as UsageRow[]));
 }

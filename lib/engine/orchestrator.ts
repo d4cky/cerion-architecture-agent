@@ -69,6 +69,19 @@ function refine(input: GenerationInput, reasons: string[]): GenerationInput {
   };
 }
 
+/**
+ * The most one orchestrate() call can spend: every model it will select, graded, on every allowed
+ * attempt. Server routes that run the engine themselves (headless) reserve this up front and
+ * settle to `totalCostUsd` afterwards, so the cap can't be crossed mid-render.
+ */
+export function worstCaseCostUsd(input: GenerationInput, adapters: ModelAdapter[] = ALL_ADAPTERS): number {
+  const perAttempt = selectAdapters(input, adapters).reduce(
+    (sum, a) => sum + a.estimateCostUsd(input.resolution) + QC_COST_USD,
+    0,
+  );
+  return perAttempt * (Math.max(0, MAX_RETRIES) + 1);
+}
+
 export async function orchestrate(
   input: GenerationInput,
   cb: OrchestrateCallbacks = {},

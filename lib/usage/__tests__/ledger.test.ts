@@ -1,0 +1,199 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  getUsageStatus,
+  isMissingFunction,
+  legacyAdmit,
+  releaseSpend,
+  reserveSpend,
+  settleSpend,
+} from "@/lib/usage/ledger";
+
+// The SQL functions themselves are tested against Postgres (scripts/test-migrations.sh). These
+// tests cover the TypeScript side: mapping RPC results, and falling back to the pre-0030
+// behaviour when the functions aren't deployed yet.
+
+const MISSING = { code: "PGRST202", message: "Could not find the function public.spend_reserve" };
+
+type Rpc = (fn: string, args: Record<string, unknown>) => { data: unknown; error: unknown };
+
+/** Minimal client: an rpc stub plus a from() that serves `profiles` + `spend_ledger` for the legacy path. */
+function client(rpc: Rpc, legacy: { profile?: Record<string, unknown>; ledger?: { cost_usd: number; user_id: string }[] } = {}) {
+  const calls: { table: string; op: string; payload?: unknown }[] = [];
+  const from = (table: string) => {
+    const filters: Record<string, unknown> = {};
+    const chain: Record<string, unknown> = {};
+    const self = () => chain;
+    chain.select = self;
+    chain.gte = self;
+    chain.eq = (col: string, v: unknown) => {
+      filters[col] = v;
+      return chain;
+    };
+    chain.maybeSingle = async () => ({ data: table === "profiles" ? legacy.profile ?? null : null });
+    chain.insert = (payload: unknown) => {
+      calls.push({ table, op: "insert", payload });
+      return { select: () => ({ single: async () => ({ data: { id: "legacy-1" }, error: null }) }) };
+    };
+    chain.delete = () => {
+      calls.push({ table, op: "delete" });
+      return chain;
+    };
+    chain.update = (payload: unknown) => {
+      calls.push({ table, op: "update", payload });
+      return chain;
+    };
+    // Awaiting the chain (legacy sum) resolves to today's ledger rows, filtered by user if asked.
+    chain.then = (resolve: (v: unknown) => void) =>
+      resolve({
+        data: (legacy.ledger ?? []).filter((r) => !filters.user_id || r.user_id === filters.user_id),
+      });
+    return chain;
+  };
+  const sb = { rpc: async (fn: string, args: Record<string, unknown>) => rpc(fn, args), from } as unknown as SupabaseClient;
+  return { sb, calls };
+}
+
+const ENV = { ...process.env };
+afterEach(() => {
+  process.env = { ...ENV };
+  vi.restoreAllMocks();
+});
+
+describe("isMissingFunction", () => {
+  it("recognises PostgREST and Postgres 'no such function' errors only", () => {
+    expect(isMissingFunction(MISSING)).toBe(true);
+    expect(isMissingFunction({ code: "42883", message: "function spend_status(uuid) does not exist" })).toBe(true);
+    expect(isMissingFunction({ code: "42501", message: "permission denied" })).toBe(false);
+    expect(isMissingFunction(null)).toBe(false);
+  });
+});
+
+describe("getUsageStatus", () => {
+  it("maps spend_status (numerics arrive as strings from PostgREST)", async () => {
+    const { sb } = client(() => ({
+      data: {
+        tier: "paid", label: "Studio", approved: true, tier_cap: "5.00", self_cap: null, cap: "5.00",
+        spent: "1.20000", global_cap: "10.00", global_spent: "3", resets_at: "2026-10-01T00:00:00+00:00",
+      },
+      error: null,
+    }));
+    const s = await getUsageStatus(sb, "u1");
+    expect(s).toMatchObject({
+      tier: "paid", planLabel: "Studio", spentUsd: 1.2, capUsd: 5, remainingUsd: 3.8, state: "ok", source: "ledger",
+      resetsAt: "2026-10-01T00:00:00.000Z",
+    });
+  });
+
+  it("maps an uncapped admin (null cap)", async () => {
+    const { sb } = client(() => ({
+      data: { tier: "admin", label: "Operator", approved: true, tier_cap: null, self_cap: null, cap: null, spent: 9, global_cap: null, global_spent: 9, resets_at: "2026-10-01T00:00:00Z" },
+      error: null,
+    }));
+    expect((await getUsageStatus(sb, "u1")).state).toBe("uncapped");
+  });
+
+  it("falls back to env caps + ledger sum when the functions aren't deployed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
+    process.env.DAILY_SPEND_CAP_GLOBAL_USD = "10";
+    const { sb } = client(() => ({ data: null, error: MISSING }), {
+      profile: { tier: "trial", daily_spend_cap_usd: null, approved: true },
+      ledger: [{ user_id: "u1", cost_usd: 0.15 }, { user_id: "u2", cost_usd: 1 }],
+    });
+    const s = await getUsageStatus(sb, "u1");
+    expect(s).toMatchObject({ source: "legacy", spentUsd: 0.15, capUsd: 0.5, remainingUsd: 0.35 });
+  });
+
+  it("throws on any other database error rather than guessing", async () => {
+    const { sb } = client(() => ({ data: null, error: { code: "57014", message: "statement timeout" } }));
+    await expect(getUsageStatus(sb, "u1")).rejects.toThrow(/statement timeout/);
+  });
+});
+
+describe("reserveSpend", () => {
+  it("passes the rounded cost to spend_reserve and maps an admission", async () => {
+    let args: Record<string, unknown> = {};
+    const { sb } = client((_fn, a) => {
+      args = a;
+      return { data: { ok: true, id: "r1", spent: "0.15", cap: "0.50", resets_at: "2026-10-01T00:00:00Z" }, error: null };
+    });
+    const r = await reserveSpend(sb, { userId: "u1", costUsd: 0.1 + 0.05, kind: "fal", target: "t" });
+    expect(args).toMatchObject({ p_user: "u1", p_cost: 0.15, p_kind: "fal", p_target: "t" });
+    expect(r).toMatchObject({ ok: true, id: "r1", spentUsd: 0.15, capUsd: 0.5 });
+  });
+
+  it("maps a refusal", async () => {
+    const { sb } = client(() => ({
+      data: { ok: false, reason: "spend_cap_exceeded_global", spent: 10, cap: 10, resets_at: "2026-10-01T00:00:00Z" },
+      error: null,
+    }));
+    expect(await reserveSpend(sb, { userId: "u1", costUsd: 0.03, kind: "fal" })).toMatchObject({
+      ok: false, reason: "spend_cap_exceeded_global", spentUsd: 10, capUsd: 10,
+    });
+  });
+
+  it("legacy fallback: admits and inserts a ledger row up front", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
+    process.env.DAILY_SPEND_CAP_GLOBAL_USD = "10";
+    const { sb, calls } = client(() => ({ data: null, error: MISSING }), {
+      profile: { tier: "trial", approved: true },
+      ledger: [{ user_id: "u1", cost_usd: 0.3 }],
+    });
+    const r = await reserveSpend(sb, { userId: "u1", costUsd: 0.15, kind: "fal" });
+    expect(r).toMatchObject({ ok: true, id: "legacy-1", spentUsd: 0.45 });
+    expect(calls).toContainEqual(expect.objectContaining({ table: "spend_ledger", op: "insert" }));
+  });
+
+  it("legacy fallback: refuses without inserting when the request would cross the cap", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
+    const { sb, calls } = client(() => ({ data: null, error: MISSING }), {
+      profile: { tier: "trial", approved: true },
+      ledger: [{ user_id: "u1", cost_usd: 0.4 }],
+    });
+    expect((await reserveSpend(sb, { userId: "u1", costUsd: 0.15, kind: "fal" })).ok).toBe(false);
+    expect(calls.filter((c) => c.op === "insert")).toHaveLength(0);
+  });
+});
+
+describe("releaseSpend / settleSpend", () => {
+  it("never throw, even when the database does", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { sb } = client(() => ({ data: null, error: { code: "08006", message: "connection lost" } }));
+    await expect(releaseSpend(sb, "r1")).resolves.toBeUndefined();
+    await expect(settleSpend(sb, "r1", { costUsd: 0.1 })).resolves.toBeUndefined();
+  });
+
+  it("legacy release deletes the row (there is no released_at column yet)", async () => {
+    const { sb, calls } = client(() => ({ data: null, error: MISSING }));
+    await releaseSpend(sb, "r1");
+    expect(calls).toContainEqual(expect.objectContaining({ table: "spend_ledger", op: "delete" }));
+  });
+});
+
+describe("legacyAdmit (the same rule as spend_reserve, on env-var caps)", () => {
+  it("admits under both caps and exactly at the cap", () => {
+    process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
+    process.env.DAILY_SPEND_CAP_GLOBAL_USD = "10";
+    expect(legacyAdmit({ tier: "trial", profileCap: null, spent: 0.2, globalSpent: 1, costUsd: 0.15 }).ok).toBe(true);
+    expect(legacyAdmit({ tier: "trial", profileCap: null, spent: 0.35, globalSpent: 1, costUsd: 0.15 }).ok).toBe(true);
+  });
+
+  it("refuses a request that would cross the per-user cap", () => {
+    process.env.DAILY_SPEND_CAP_PER_USER_USD = "0.5";
+    process.env.DAILY_SPEND_CAP_GLOBAL_USD = "10";
+    const d = legacyAdmit({ tier: "trial", profileCap: null, spent: 0.4, globalSpent: 1, costUsd: 0.15 });
+    expect(d).toMatchObject({ ok: false, reason: "spend_cap_exceeded_per_user", spentUsd: 0.4, capUsd: 0.5 });
+  });
+
+  it("checks the global backstop first, and applies it to admins", () => {
+    process.env.DAILY_SPEND_CAP_GLOBAL_USD = "10";
+    expect(legacyAdmit({ tier: "trial", profileCap: null, spent: 5, globalSpent: 11, costUsd: 0 })).toMatchObject({
+      ok: false, reason: "spend_cap_exceeded_global",
+    });
+    expect(legacyAdmit({ tier: "admin", profileCap: null, spent: 9999, globalSpent: 1, costUsd: 1 }).ok).toBe(true);
+    expect(legacyAdmit({ tier: "admin", profileCap: null, spent: 0, globalSpent: 10, costUsd: 0 }).ok).toBe(false);
+  });
+});
