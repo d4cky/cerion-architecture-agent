@@ -14,7 +14,6 @@ export interface SessionRender {
   prompt: string;
   /** The part of the prompt typed on screen (long prompts are excerpted, marked with …). */
   typed: string;
-  model: string;
   modelLabel: string;
   /** null = the product recorded no QC score for this candidate. */
   qc: number | null;
@@ -64,7 +63,6 @@ export const SESSION = {
         "Modern minimalist house exterior, clean geometric concrete and glass facade, flat roof, surrounded by small green landscaping and a quiet concrete pathway. Bright daylight, minimalist architecture style, high-end architectural rendering, ultra-realistic",
       typed:
         "Modern minimalist house exterior, clean geometric concrete and glass facade, flat roof, surrounded by small green landscaping and a quiet concrete pathway. Bright daylight.",
-      model: "fal-ai/nano-banana-pro",
       modelLabel: "Nano Banana Pro",
       qc: 0.93,
       costUsd: 0.234,
@@ -78,7 +76,6 @@ export const SESSION = {
       prompt:
         "Photorealistic eye-level architectural render of Swedish-style housing, showcasing a minimalist facade of exposed concrete contrasted with warm natural oak timber accents. The scene is bathed in the soft, glowing light of golden hour…",
       typed: "Exposed concrete contrasted with warm natural oak timber accents. Golden hour, biophilic greenery spilling from the balconies…",
-      model: "fal-ai/nano-banana-pro/edit",
       modelLabel: "Nano Banana Pro",
       qc: 0.97,
       costUsd: 0.15,
@@ -91,7 +88,6 @@ export const SESSION = {
       title: "Concrete Oasis Aerial",
       prompt: "Direct top-down orthographic aerial view of the modern minimalist concrete house…",
       typed: "Top-down aerial view of the house — gravel paths, agave, ferns, lush landscaping.",
-      model: "fal-ai/nano-banana-pro/edit",
       modelLabel: "Nano Banana Pro",
       qc: null,
       costUsd: 0.15,
@@ -105,7 +101,6 @@ export const SESSION = {
       title: "Concrete Oasis Aerial",
       prompt: "Direct top-down orthographic aerial view of the modern minimalist concrete house…",
       typed: "",
-      model: "fal-ai/bytedance/seedream/v4.5/edit",
       modelLabel: "Seedream 4.5",
       qc: null,
       costUsd: 0.03,
@@ -120,7 +115,6 @@ export const SESSION = {
       prompt:
         "Wide-angle eye-level architectural shot of a modern house defined by board-formed exposed concrete, nestled within lush, vibrant tropical landscaping. Captured at golden hour, the warm, low-angled sunlight rakes across the concrete surfaces…",
       typed: "Eye-level, board-formed concrete in lush tropical planting. Golden hour light raking across the concrete.",
-      model: "fal-ai/bytedance/seedream/v4.5/edit",
       modelLabel: "Seedream 4.5",
       qc: 0.9,
       costUsd: 0.03,
@@ -134,7 +128,6 @@ export const SESSION = {
       title: "Concrete Oasis at Dusk",
       prompt: "Wide-angle eye-level architectural shot of a modern house defined by board-formed exposed concrete…",
       typed: "",
-      model: "fal-ai/nano-banana-pro/edit",
       modelLabel: "Nano Banana Pro",
       qc: null,
       costUsd: 0.15,

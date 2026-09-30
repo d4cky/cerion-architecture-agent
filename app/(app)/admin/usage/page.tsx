@@ -90,7 +90,7 @@ export default function AdminUsagePage() {
         <div className="space-y-8">
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Stat label="Total today" value={usd(data.today.total)} />
-            <Stat label="fal renders" value={usd(data.today.falCost)} />
+            <Stat label="Image renders" value={usd(data.today.falCost)} />
             <Stat label="AI calls" value={usd(data.today.aiCost)} />
             <Stat
               label="Global cap"

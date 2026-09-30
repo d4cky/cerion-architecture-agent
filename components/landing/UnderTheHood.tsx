@@ -1,11 +1,12 @@
-import { TRACE, qcWeightsByWorkflow, QC_DIMENSIONS } from "@/lib/landing/tech";
+import { TRACE, QC_DIMENSIONS } from "@/lib/landing/tech";
+import { qcWeightsByWorkflow } from "@/lib/landing/facts";
 import { TraceWaterfall } from "./tech/TraceWaterfall";
 import { LedgerRace } from "./tech/LedgerRace";
 
 /**
- * How it works, for the people who ask. Three pieces, each built from the product's own code and
- * tests rather than a diagram of intentions: a trace of one real revision, a replay of the
- * concurrency test that guards the budget, and the grader's actual weights.
+ * How it works, for the people who ask — in Cerion's own terms, never its suppliers'. Three pieces
+ * built from the product's own code and tests: a trace of one real revision, a replay of the
+ * concurrency test that guards the budget, and the grader's actual weights; then the guarantees.
  */
 const DIM_TONE: Record<(typeof QC_DIMENSIONS)[number]["key"], string> = {
   adherence: "#ff5722",
@@ -15,19 +16,20 @@ const DIM_TONE: Record<(typeof QC_DIMENSIONS)[number]["key"], string> = {
   format: "#6b7280",
 };
 
-const STACK = [
-  { name: "Next.js", role: "The studio, its API and this page." },
-  { name: "Supabase Postgres", role: "Accounts, row-level security, and the spend ledger with its locks." },
-  { name: "fal", role: "The GPU queue behind every image model." },
-  { name: "Gemini", role: "Prompt compiler, quality grader, version titles." },
-  { name: "Cloudflare R2", role: "Every render and thumbnail, served from a CDN." },
-  { name: "Three.js", role: "The building at the top of this page — procedural, no model files." },
+// What a studio handing Cerion client work needs to know — benefits, not vendors.
+const TRUST = [
+  { title: "Keys stay on our servers", body: "No credentials for any rendering service ever reach your browser." },
+  { title: "Your projects are yours", body: "Projects and renders are locked to your account at the database level, not just in the app." },
+  { title: "Links nobody can guess", body: "Renders live at random, unguessable addresses. Share links are read-only." },
+  { title: "Spend checked server-side", body: "The budget is enforced where it can't be edited — before any job runs." },
+  { title: "Two-factor sign-in", body: "Accounts with an authenticator must pass it on every new session." },
+  { title: "Nothing is thrown away", body: "Every version, instruction and score is kept, so a decision can always be traced." },
 ];
 
 export function UnderTheHood() {
   const workflows = qcWeightsByWorkflow();
   return (
-    <section id="tech" className="scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
+    <section id="tech" className="cv-section scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
         <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Under the hood</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">
@@ -49,8 +51,7 @@ export function UnderTheHood() {
             </h3>
             <p className="mt-4 text-base leading-relaxed text-white/60">
               A compare run fires several models in the same instant. If each one checks the budget and then writes its charge, they all read the same
-              starting total — and all get through. Cerion reserves the cost and checks the cap in one locked step inside Postgres, before any model
-              runs.
+              starting total — and all get through. Cerion reserves the cost and checks the cap in one locked step, before any model runs.
             </p>
           </div>
           <LedgerRace />
@@ -98,12 +99,12 @@ export function UnderTheHood() {
         </div>
 
         <div className="mt-24">
-          <p className="font-display text-xs uppercase tracking-[0.2em] text-white/45">Built on</p>
+          <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Built for client work</p>
           <ul className="mt-5 grid gap-px overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.07] sm:grid-cols-2 lg:grid-cols-3">
-            {STACK.map((s) => (
-              <li key={s.name} className="bg-cerion-stage p-6">
-                <p className="font-display text-sm text-cerion-paper">{s.name}</p>
-                <p className="mt-1.5 text-sm text-white/55">{s.role}</p>
+            {TRUST.map((t) => (
+              <li key={t.title} className="bg-cerion-stage p-6">
+                <p className="text-sm font-semibold text-cerion-paper">{t.title}</p>
+                <p className="mt-1.5 text-sm text-white/55">{t.body}</p>
               </li>
             ))}
           </ul>

@@ -36,12 +36,18 @@ export default async function LandingPage() {
       <link rel="preload" as="image" href={`${heroStillPath("sketch")}.avif`} type="image/avif" fetchPriority="high" media="(min-aspect-ratio: 1/1)" />
       <link rel="preload" as="image" href={`${heroStillPath("sketch", true)}.avif`} type="image/avif" fetchPriority="high" media="(max-aspect-ratio: 1/1)" />
       <LandingLoader />
+      <a
+        href="#main"
+        className="sr-only z-[110] rounded-md bg-cerion-paper px-4 py-2 text-sm font-semibold text-cerion-stage focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to content
+      </a>
       <SiteNav signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
-      <main>
+      <main id="main">
         <Hero signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
         <Showcase />
         <StatsBand />
-        <Features />
+        <Features data={data} />
         <UnderTheHood />
         <TryStudio />
         <Workflows />

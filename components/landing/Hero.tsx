@@ -33,11 +33,22 @@ import { useSignedInHint } from "./SiteNav";
 type Mode = "pending" | "live" | "stills" | "static";
 
 function canRunLive(): boolean {
-  if (window.innerWidth < 1024 || window.matchMedia("(pointer: coarse)").matches) return false;
-  const nav = navigator as Navigator & { deviceMemory?: number };
-  if ((nav.deviceMemory ?? 8) < 4 || (nav.hardwareConcurrency ?? 8) < 4) return false;
+  // ?hero=live / ?hero=stills force a mode (testing, and a way out if a device misbehaves).
+  const forced = new URLSearchParams(window.location.search).get("hero");
+  if (forced === "stills") return false;
+  if (forced !== "live") {
+    if (window.innerWidth < 1024 || window.matchMedia("(pointer: coarse)").matches) return false;
+    const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+    if ((nav.deviceMemory ?? 8) < 4 || (nav.hardwareConcurrency ?? 8) < 4 || nav.connection?.saveData) return false;
+  }
   try {
-    return !!document.createElement("canvas").getContext("webgl2");
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return false;
+    // A software rasteriser (no GPU, or a blocklisted one) would crawl: show the stills instead.
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return forced === "live" || !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
   } catch {
     return false;
   }
@@ -94,17 +105,17 @@ export function Hero({ signupLabel }: { signupLabel: string }) {
 
         {/* Headline: centred over the drawing, then out of the way. */}
         <div
-          className="absolute inset-x-0 top-[15svh] flex flex-col items-center px-5 text-center sm:top-[17svh]"
+          className="absolute inset-x-0 top-[15svh] flex flex-col items-center px-5 text-center sm:top-[17svh] short:top-[4.75rem]"
           style={{ opacity: intro, transform: `translateY(${(1 - intro) * -28}px)`, visibility: intro < 0.01 ? "hidden" : "visible" }}
         >
           <p className="font-display text-xs uppercase tracking-[0.28em] text-cerion-accent">AI rendering for architects</p>
-          <h1 className="mt-4 max-w-4xl text-balance text-[2.5rem] font-semibold leading-[1.02] tracking-[-0.025em] text-cerion-paper sm:text-6xl lg:text-7xl">
+          <h1 className="mt-4 max-w-4xl text-balance text-[2.5rem] font-semibold leading-[1.02] tracking-[-0.025em] text-cerion-paper sm:text-6xl lg:text-7xl short:mt-2 short:text-4xl">
             From sketch to finished render.
           </h1>
-          <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-white/60 sm:text-lg">
+          <p className="mt-5 max-w-xl text-pretty text-base leading-relaxed text-white/60 sm:text-lg short:hidden">
             Cerion turns a sketch, a massing model or a brief into an architectural render — then lets you revise it in words and keeps every version.
           </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3 short:mt-4">
             {signedIn ? (
               <Link href="/dashboard" className="inline-flex h-11 items-center rounded-md bg-cerion-accent px-6 text-sm font-semibold text-white transition-colors hover:bg-cerion-accent-dark">
                 Open studio
@@ -124,7 +135,7 @@ export function Hero({ signupLabel }: { signupLabel: string }) {
         {scrubbed && (
           <div
             aria-hidden={outro < 0.5}
-            className="pointer-events-none absolute inset-x-0 top-[16svh] px-5 text-center [text-shadow:0_2px_28px_rgba(0,0,0,0.75)]"
+            className="pointer-events-none absolute inset-x-0 top-[16svh] px-5 text-center [text-shadow:0_2px_28px_rgba(0,0,0,0.75)] short:top-[13svh]"
             style={{ opacity: outro, transform: `translateY(${(1 - outro) * 16}px)` }}
           >
             <p className="text-balance text-3xl font-semibold tracking-[-0.02em] text-cerion-paper sm:text-5xl">That&apos;s one render.</p>
@@ -282,7 +293,7 @@ function ScanLine({ x }: { x: number | null }) {
 
 function StageRail({ p, active, animated }: { p: number; active: number; animated: boolean }) {
   return (
-    <ol aria-label="Stages" className="absolute inset-x-0 bottom-7 flex justify-center gap-2 px-4 sm:bottom-9 sm:gap-3">
+    <ol aria-label="Stages" className="absolute inset-x-0 bottom-7 flex justify-center gap-2 px-4 sm:bottom-9 sm:gap-3 short:bottom-3">
       {HERO_STAGES.map((s, i) => {
         // Within the render stage, the bar follows the sweep rather than the stage's full span.
         const [a, b] = s.id === "render" ? [SWEEP_START, SWEEP_END] : [s.start, s.end];

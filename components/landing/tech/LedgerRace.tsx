@@ -11,7 +11,7 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 /**
  * Twenty clicks against one budget, replayed. "Check, then write" is how spend used to be checked
  * (every request reads the same starting total); "reserve atomically" is spend_reserve. The atomic
- * outcome — exactly 3 of 20 — is what scripts/test-migrations.sh asserts against real Postgres.
+ * outcome — exactly 3 of 20 — is what scripts/test-migrations.sh asserts against a real database.
  */
 export function LedgerRace() {
   const ref = useRef<HTMLDivElement>(null);
@@ -114,7 +114,7 @@ export function LedgerRace() {
         {!done
           ? "…"
           : mode === "atomic"
-            ? `Exactly ${admitted} admitted for ${usd(result.spentUsd)}. The other ${RACE.requests - admitted} were refused before anything ran, so they cost nothing. This is the assertion our migration tests make against Postgres with ${RACE.requests} parallel sessions.`
+            ? `Exactly ${admitted} admitted for ${usd(result.spentUsd)}. The other ${RACE.requests - admitted} were refused before anything ran, so they cost nothing. Our test suite runs this exact race against the real database, with ${RACE.requests} parallel sessions, on every change.`
             : `Every request read the same starting total and passed. Worst case: ${usd(result.spentUsd)} against a ${usd(RACE.capUsd)} budget — which is why the check and the write are now one locked step.`}
       </p>
     </div>

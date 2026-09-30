@@ -200,3 +200,7 @@ textarea:focus-visible,
 /* The stage page: native smooth anchor scrolling, but never for reduced motion. */
 html:has(.stage-page) { scroll-behavior: smooth; background: #0b0d10; }
 @media (prefers-reduced-motion: reduce) { html:has(.stage-page) { scroll-behavior: auto; } }
+
+/* Long landing sections below the fold: the browser may skip rendering them until they're near the
+   viewport. `auto` remembers each section's real height once seen, so anchors stay accurate. */
+.cv-section { content-visibility: auto; contain-intrinsic-size: auto 1400px; }

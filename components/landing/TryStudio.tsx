@@ -56,7 +56,7 @@ export function TryStudio() {
   };
 
   return (
-    <section id="try" className="relative scroll-mt-16 px-5 py-28 sm:px-8 sm:py-36">
+    <section id="try" className="cv-section relative scroll-mt-16 px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
         <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Try it</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">Now you drive.</h2>

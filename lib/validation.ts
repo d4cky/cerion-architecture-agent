@@ -26,7 +26,7 @@ export const recordVersionSchema = z.object({
   qcScore: z.number().min(0).max(1),
   // Host-restricted to fal domains: the server fetches this URL to persist the image,
   // so an unrestricted URL would be an SSRF vector.
-  falImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be a fal asset URL" }),
+  falImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be an uploaded asset URL" }),
   costUsd: z.number().min(0),
   passedThreshold: z.boolean(),
   resolution: resolutionSchema.default("draft"),
@@ -163,7 +163,7 @@ export const headlessRenderSchema = z
     instruction: z.string().trim().min(1).max(2000),
     // Either an inline viewport capture (uploaded server-side) or an already-hosted fal URL.
     sourceImageB64: z.string().min(1).max(MAX_HEADLESS_B64_LEN).optional(),
-    sourceImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be a fal asset URL" }).optional(),
+    sourceImageUrl: z.string().url().refine(isFalAssetUrl, { message: "must be an uploaded asset URL" }).optional(),
     inputKind: inputKindSchema.default("photoreal_edit"),
     aspectRatio: z.string().max(12).optional(),
     mode: modeSchema.default("cost"),

@@ -10,6 +10,11 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        // Phones on their side (and any short, wide window): pinned sections switch to a
+        // side-by-side layout, because stacking would push content off the bottom of the screen.
+        short: { raw: "(orientation: landscape) and (max-height: 540px)" },
+      },
       fontFamily: {
         // Body / UI — Saira via next/font CSS var, with a clean sans fallback chain.
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "-apple-system", "Segoe UI", "Roboto", "Helvetica", "Arial", "sans-serif"],

@@ -1,20 +1,17 @@
-// The landing page's "under the hood" section, as data. Everything here describes what the product
-// actually does — the steps are the real code path (hooks/useGenerateLoop.ts → lib/engine →
-// app/api/fal → spend_reserve → /api/qc → title → version), the weights are the QC grader's own,
-// and the concurrency numbers are the ones scripts/test-migrations.sh asserts. Pure, so it's tested.
-import { MODEL_SPECS } from "@/lib/engine/models/registry";
-import { MODE_WEIGHTS } from "@/lib/engine/qc";
-import { WORKFLOW_MODES, WORKFLOW_ORDER } from "@/lib/studio/modeConfig";
+// The landing page's "how it works" section, as data. Client-safe: no model registry, no vendor or
+// infrastructure names — the page explains what Cerion does, not whose machines it runs on. The
+// steps are the real generation path, the concurrency figures are what the test suite asserts.
+// Build-time facts that need the model registry live in ./facts.ts (server components only).
 import { V1, V2 } from "@/lib/landing/session";
 
 // ── One revision, traced ─────────────────────────────────────────────────────────────────────────
 
-export type SpanLayer = "studio" | "edge" | "postgres" | "gemini" | "fal" | "storage";
+export type SpanLayer = "studio" | "compiler" | "budget" | "engine" | "vault" | "critic";
 
 export interface TraceSpan {
   id: string;
   layer: SpanLayer;
-  /** What the span is called in the code. */
+  /** Stage name as the trace shows it. */
   name: string;
   title: string;
   detail: string;
@@ -31,71 +28,71 @@ export const TRACE: readonly TraceSpan[] = [
   {
     id: "compose",
     layer: "studio",
-    name: "composeInstruction()",
+    name: "studio.brief",
     title: "Your words, plus the version you're on",
-    detail: "The instruction is composed in the browser, so you can read exactly what will be sent before you press Generate. The same instruction on the same version is served from cache: not re-rendered, not charged.",
+    detail: "The instruction is composed in the studio, so you can read exactly what will run before you press Generate. The same instruction on the same version comes back from cache — not re-rendered, not charged.",
     start: 0,
     end: 0.03,
   },
   {
     id: "compile",
-    layer: "gemini",
-    name: "POST /api/prompt/compile",
+    layer: "compiler",
+    name: "compiler.structure",
     title: "Compiled into a structured brief",
-    detail: "Informal words become discrete blocks — structure, materials, light, foliage, camera — plus one dense prompt for the model. Geometry stays locked. If the compiler is unavailable, the raw instruction goes through unchanged.",
+    detail: "Informal words become structure, materials, light, planting and camera, matched against an architectural vocabulary. The building's geometry stays locked unless you unlock it. If the compiler is busy, your words go through unchanged.",
     start: 0.03,
     end: 0.12,
     optional: true,
   },
   {
     id: "route",
-    layer: "studio",
-    name: "selectAdapters()",
+    layer: "compiler",
+    name: "router.pick",
     title: `Routed to ${V2.modelLabel}`,
-    detail: "Revising a render leads with Nano Banana Pro; line drawings go to Seedream; a painted mask goes to Surgical Fill, the only model that honours it. Compare runs fan out to several models at once.",
+    detail: "Every workflow has a lead model: revisions go to the one that best keeps the building, line drawings to the one that best keeps the lines, a painted mask to a fill model that touches nothing else. Compare runs fan out to several at once.",
     start: 0.12,
     end: 0.14,
   },
   {
     id: "reserve",
-    layer: "postgres",
-    name: "spend_reserve()",
+    layer: "budget",
+    name: "budget.reserve",
     title: `${cost(V2.costUsd)} reserved before anything runs`,
-    detail: "One transaction-scoped lock per UTC day; today's total plus this render is checked against your cap and the reservation is written in the same critical section. Over the cap, the request stops here and costs nothing.",
+    detail: "Today's total plus this render is checked against your cap and the reservation is written in the same locked step, so simultaneous clicks can't overspend. Over the cap, the request stops here and costs nothing.",
     start: 0.14,
     end: 0.16,
   },
   {
     id: "generate",
-    layer: "fal",
-    name: "fal queue",
-    title: "Generated",
-    detail: "The job runs on fal's GPU queue behind Cerion's proxy — the key never reaches the browser. If fal rejects the submit, the reservation is released.",
+    layer: "engine",
+    name: "engine.render",
+    title: "Rendered",
+    detail: "The job runs on dedicated GPU capacity behind Cerion's gateway; credentials never reach the browser. If the job is rejected, the reservation is released.",
     start: 0.16,
     end: 0.74,
   },
   {
     id: "persist",
-    layer: "storage",
-    name: "persistRenderWithThumb()",
+    layer: "vault",
+    name: "vault.store",
     title: "Stored, with a thumbnail",
-    detail: "The full image and a 512 px thumbnail go to Cloudflare R2 behind a CDN, under unguessable paths. Grids load the thumbnail; the viewer loads the full render.",
+    detail: "The full image and a 512 px thumbnail go to a global CDN under unguessable addresses. Grids load the thumbnail; the viewer loads the full render.",
     start: 0.74,
     end: 0.8,
   },
   {
     id: "qc",
-    layer: "gemini",
-    name: "POST /api/qc",
+    layer: "critic",
+    name: "critic.grade",
     title: `Graded ${V2.qc?.toFixed(2) ?? "—"} on five dimensions`,
-    detail: "A vision model compares before and after for adherence, consistency, realism, artefacts and format, weighted by workflow. It ranks results; it never silently regenerates one.",
+    detail: "A vision critic compares before and after for adherence, consistency, realism, artefacts and format, weighted for the workflow. It ranks results; it never quietly re-runs one on your budget.",
     start: 0.8,
     end: 0.92,
   },
   {
     id: "title",
-    layer: "gemini",
-    name: "POST /api/versions/:id/title",
+    layer: "critic",
+    name: "critic.title",
     title: `Titled “${V2.title}”`,
     detail: "Every version gets a short descriptive title, so a history of twelve revisions is still readable.",
     start: 0.92,
@@ -103,8 +100,8 @@ export const TRACE: readonly TraceSpan[] = [
   },
   {
     id: "version",
-    layer: "postgres",
-    name: "render_versions",
+    layer: "studio",
+    name: "graph.commit",
     title: `${V2.label}, branched from ${V1.label}`,
     detail: "Nothing is overwritten. Every revision keeps its parent, instruction, model, score and cost.",
     start: 0.97,
@@ -114,11 +111,11 @@ export const TRACE: readonly TraceSpan[] = [
 
 export const LAYER_LABEL: Record<SpanLayer, string> = {
   studio: "Studio",
-  edge: "Edge",
-  postgres: "Postgres",
-  gemini: "Gemini",
-  fal: "fal",
-  storage: "R2",
+  compiler: "Compiler",
+  budget: "Budget guard",
+  engine: "Render engine",
+  vault: "Vault",
+  critic: "Critic",
 };
 
 // ── The ledger race ──────────────────────────────────────────────────────────────────────────────
@@ -162,23 +159,3 @@ export const QC_DIMENSIONS = [
   { key: "artifact_free", label: "No artefacts" },
   { key: "format", label: "Right format" },
 ] as const;
-
-export function qcWeightsByWorkflow() {
-  return WORKFLOW_ORDER.map((k) => ({
-    workflow: k,
-    label: WORKFLOW_MODES[k].label,
-    weights: QC_DIMENSIONS.map((d) => ({ key: d.key, label: d.label, weight: MODE_WEIGHTS[k][d.key] })),
-  }));
-}
-
-// ── Facts for the stats band ─────────────────────────────────────────────────────────────────────
-
-export function productFacts() {
-  const models = MODEL_SPECS.filter((m) => m.status !== "retired");
-  return {
-    models: models.length,
-    workflows: WORKFLOW_ORDER.length,
-    qcDimensions: QC_DIMENSIONS.length,
-    cheapestUsd: Math.min(...models.map((m) => m.costUsd)),
-  };
-}

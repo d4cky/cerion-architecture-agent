@@ -1,10 +1,11 @@
-import Link from "next/link";
 import { CerionMark } from "@/components/brand/CerionMark";
 import { WORKFLOW_MODES, WORKFLOW_ORDER } from "@/lib/studio/modeConfig";
 import { MODEL_SPECS } from "@/lib/engine/models/registry";
 import type { PublicSiteData } from "@/lib/landing/publicData";
 
-// Server-rendered sections after the scroll story. No client JS.
+// Server-rendered sections after the scroll story. No client JS — plain anchors rather than
+// next/link on purpose: a next/link reference from a server component made Next attach the signed-in
+// app's layout chunks to this page (model registry included), a lot of JS for a public page.
 
 const LOCKED: Record<string, string> = {
   photoreal_edit: "Keeps the building. Changes materials, light, details.",
@@ -15,7 +16,7 @@ const LOCKED: Record<string, string> = {
 
 export function Workflows() {
   return (
-    <section id="workflows" className="scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
+    <section id="workflows" className="cv-section scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
         <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Four ways in</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">
@@ -45,7 +46,7 @@ export function Pricing({ data }: { data: PublicSiteData }) {
   const cheapest = Math.min(...active.map((m) => m.costUsd));
   const priciest = Math.max(...active.map((m) => m.costUsd));
   return (
-    <section id="pricing" className="scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
+    <section id="pricing" className="cv-section scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
         <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Usage</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">
@@ -87,7 +88,7 @@ export function Pricing({ data }: { data: PublicSiteData }) {
 export function FinalCta({ data }: { data: PublicSiteData }) {
   const waitlist = !data.autoApprove;
   return (
-    <section className="relative overflow-hidden border-t border-white/[0.06] px-5 py-32 sm:px-8 sm:py-44">
+    <section className="cv-section relative overflow-hidden border-t border-white/[0.06] px-5 py-32 sm:px-8 sm:py-44">
       <div className="mx-auto flex max-w-[1200px] flex-col items-start gap-8">
         <CerionMark size={56} tone="dark" />
         <h2 className="max-w-4xl text-balance text-5xl font-semibold leading-[1.02] tracking-[-0.025em] text-cerion-paper sm:text-7xl">
@@ -95,20 +96,20 @@ export function FinalCta({ data }: { data: PublicSiteData }) {
         </h2>
         {data.signupsOpen ? (
           <div className="flex flex-wrap items-center gap-3">
-            <Link href="/signup" className="inline-flex h-12 items-center rounded-md bg-cerion-accent px-6 text-base font-semibold text-white transition-colors hover:bg-cerion-accent-dark">
+            <a href="/signup" className="inline-flex h-12 items-center rounded-md bg-cerion-accent px-6 text-base font-semibold text-white transition-colors hover:bg-cerion-accent-dark">
               {waitlist ? "Request access" : "Create your studio"}
-            </Link>
-            <Link href="/login" className="inline-flex h-12 items-center rounded-md border border-white/15 px-6 text-base font-semibold text-cerion-paper transition-colors hover:bg-white/[0.05]">
+            </a>
+            <a href="/login" className="inline-flex h-12 items-center rounded-md border border-white/15 px-6 text-base font-semibold text-cerion-paper transition-colors hover:bg-white/[0.05]">
               Log in
-            </Link>
+            </a>
             {waitlist && <p className="w-full text-sm text-white/45">We&apos;re letting studios in gradually — your account is created now and opened as soon as it&apos;s approved.</p>}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-base text-white/60">New sign-ups are paused for now.</p>
-            <Link href="/login" className="inline-flex h-12 items-center rounded-md border border-white/15 px-6 text-base font-semibold text-cerion-paper hover:bg-white/[0.05]">
+            <a href="/login" className="inline-flex h-12 items-center rounded-md border border-white/15 px-6 text-base font-semibold text-cerion-paper hover:bg-white/[0.05]">
               Members log in
-            </Link>
+            </a>
           </div>
         )}
       </div>
@@ -129,10 +130,10 @@ export function SiteFooter() {
           <a href="#features" className="hover:text-white/80">Features</a>
           <a href="#tech" className="hover:text-white/80">How it works</a>
           <a href="#pricing" className="hover:text-white/80">Pricing</a>
-          <Link href="/login" className="hover:text-white/80">Log in</Link>
-          <Link href="/signup" className="hover:text-white/80">Sign up</Link>
-          <Link href="/terms" className="hover:text-white/80">Terms</Link>
-          <Link href="/privacy" className="hover:text-white/80">Privacy</Link>
+          <a href="/login" className="hover:text-white/80">Log in</a>
+          <a href="/signup" className="hover:text-white/80">Sign up</a>
+          <a href="/terms" className="hover:text-white/80">Terms</a>
+          <a href="/privacy" className="hover:text-white/80">Privacy</a>
         </nav>
         <p>© {new Date().getFullYear()} Cerion</p>
       </div>

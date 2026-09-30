@@ -46,6 +46,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { HeroLook } from "./story";
 import { TILE_M, type PavilionMaps, type SurfaceMaps } from "./textures";
+import { buildFurnishings, mergeBucket, type Buckets } from "./furniture";
 
 export interface CameraSpec {
   position: [number, number, number];
@@ -172,7 +173,12 @@ const P = {
   glass: new Color("#0d171c"),
   mullion: new Color("#1c1f22"),
   floor: new Color("#a88964"),
-  furniture: new Color("#2a2622"),
+  fabric: new Color("#b4a996"),
+  accent: new Color("#9a4e32"),
+  rug: new Color("#8a7d6b"),
+  oak: new Color("#a3744a"),
+  books: new Color("#ffffff"),
+  fire: new Color("#ff8a3d"),
   grass: new Color("#2a3124"),
   hill: new Color("#1d2030"),
   canopy: new Color("#18201a"),
@@ -355,7 +361,11 @@ export function buildPavilion(
     glass: new MeshStandardMaterial({ color: P.clay.clone(), roughness: 0.9, metalness: 0, transparent: true, opacity: 1, clippingPlanes: clip }),
     mullion: std(0.4, 0.6),
     floor: withSurface(std(0.9), maps.deck, surface),
-    furniture: std(0.9),
+    fabric: std(1),
+    accent: std(1),
+    rug: std(1),
+    oak: withSurface(std(1), maps.timber, surface),
+    books: new MeshStandardMaterial({ color: P.clay.clone(), roughness: 0.8, vertexColors: true, clippingPlanes: clip, clipShadows: true }),
   };
   const FINISH: Record<keyof typeof M, Color> = {
     concrete: P.concrete,
@@ -365,13 +375,20 @@ export function buildPavilion(
     glass: P.glass,
     mullion: P.mullion,
     floor: P.floor,
-    furniture: P.furniture,
+    fabric: P.fabric,
+    accent: P.accent,
+    rug: P.rug,
+    oak: P.oak,
+    books: P.books,
   };
   // Self-lit rooms. In the finished render they are HDR (brighter than white) so the bloom picks
   // them up; vertex colours shade each from a dimmer floor to a bright ceiling (see `lit`).
   const rooms = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip, vertexColors: true, map: maps.timber.map });
   const ceiling = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
   const lamps = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
+  const fire = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
+  // Outdoor lighting (lanterns, bollards, the pool strip) is dimmer than the lamps indoors.
+  const garden = new MeshBasicMaterial({ color: P.roomOff.clone(), clippingPlanes: clip });
   // The lawn plane is 6 km across; repeat the 8 m tile over it (mipmaps average it out far away).
   maps.grass.map.repeat.set(6000 / TILE_M.grass, 6000 / TILE_M.grass);
   const world = {
@@ -423,6 +440,7 @@ export function buildPavilion(
   coping.receiveShadow = wall.receiveShadow = wall.castShadow = true;
   site.add(coping, wall);
   scene.add(site);
+  // (Garden lighting and path are added to `site` once the furnishings are built, below.)
   const stones: B[] = [];
   for (let i = 0; i < 7; i++) {
     const z = pz0 + 1.6 + i * 3.4;
@@ -437,11 +455,37 @@ export function buildPavilion(
   roomPanels.push([GLASS[0] + 0.4, GLASS[0] + 0.6, 0.62, 3.9, GLASS[4] + 0.5, GLASS[5] - 0.5]);
   add(boxUV(lit(merged(roomPanels), 0.62, 3.9), TILE_M.timber), rooms, { cast: false, edges: false, interior: true });
   add(box([GLASS[0] + 0.2, GLASS[1] - 0.2, 3.95, 4.05, GLASS[4] + 0.2, GLASS[5] - 0.2]), ceiling, { cast: false, edges: false, interior: true });
-  add(
-    merged([[-16, -11.5, 0.62, 1.35, -3.2, -1.2], [-6, -1.5, 0.62, 1.4, -2, 1], [3, 7.5, 0.62, 1.05, -4.5, -2.5], [9, 12.5, 0.62, 2.4, 0.5, 1.4]]),
-    M.furniture,
-    { edges: false, interior: true },
-  );
+  // Furniture and dressing (./furniture.ts), merged per material. Interior pieces appear once the
+  // model has materials; deck pieces are part of the model and drawn in the sketch; garden lighting
+  // belongs to the finished world.
+  const furn = buildFurnishings();
+  const dress = (b: Buckets, o: { interior?: boolean; edges?: boolean; into?: Group; glow?: MeshBasicMaterial }) => {
+    const put = (list: BufferGeometry[], mat: MeshStandardMaterial | MeshBasicMaterial, extra: { uv?: number; edges?: boolean; cast?: boolean } = {}) => {
+      const g = mergeBucket(list);
+      if (!g) return;
+      if (extra.uv) boxUV(g, extra.uv);
+      if (o.into) {
+        const mesh = new Mesh(g, mat);
+        mesh.castShadow = extra.cast ?? true;
+        mesh.receiveShadow = true;
+        o.into.add(mesh);
+        return;
+      }
+      add(g, mat, { interior: o.interior, edges: (o.edges ?? false) && (extra.edges ?? true), cast: extra.cast });
+    };
+    put(b.fabric, M.fabric);
+    put(b.accent, M.accent);
+    put(b.rug, M.rug, { edges: false, cast: false });
+    put(b.wood, M.oak, { uv: TILE_M.timber });
+    put(b.metal, M.mullion, { edges: false });
+    put(b.stone, M.concrete, { uv: TILE_M.concrete });
+    put(b.books, M.books, { edges: false });
+    put(b.glow, o.glow ?? lamps, { edges: false, cast: false });
+    put(b.fire, fire, { edges: false, cast: false });
+  };
+  dress(furn.interior, { interior: true });
+  dress(furn.exterior, { edges: true, glow: garden });
+  dress(furn.site, { into: site, glow: garden });
   const glassMesh = add(box(GLASS), M.glass, { cast: false });
   glassMesh.renderOrder = 2;
   const mullions: B[] = [];
@@ -455,11 +499,11 @@ export function buildPavilion(
   add(boxUV(box(ROOF), TILE_M.concrete), M.concrete);
   add(boxUV(box(CORE), TILE_M.stone), M.core);
 
-  // Pendant lamps over the long table and the kitchen island, and a warm light inside that
-  // actually lights the floor and furniture (0 on the stage; see `spill` for why it's always there).
-  const pendants = [-13.8, -12.2, -4.6, -2.9, 4.4, 6.1].map((x) => {
-    const g = new SphereGeometry(0.22, 16, 10);
-    g.translate(x, 2.75, x < 0 ? -2.2 : -3.5);
+  // Globe pendants over the dining table and the kitchen island (the interior point lights below
+  // do the actual lighting; 0 on the stage — see `spill` for why they're always there).
+  const pendants = furn.pendants.map(({ x, y, z }) => {
+    const g = new SphereGeometry(0.2, 16, 10);
+    g.translate(x, y, z);
     return g;
   });
   add(mergeGeometries(pendants) as BufferGeometry, lamps, { cast: false, edges: false, interior: true });
@@ -495,6 +539,8 @@ export function buildPavilion(
   const treeDefs: [x: number, z: number, scale: number][] = [
     [-38, -34, 0.8], [-27, -44, 0.95], [-14, -40, 0.75], [2, -50, 0.9], [18, -42, 0.8], [33, -52, 0.95], [-48, -14, 0.7], [46, -26, 0.75], [60, -40, 0.85],
     [-60, -30, 1], [74, -58, 1.05], [-8, -62, 1.1],
+    // A courtyard tree at the east end of the deck, and one by the garden path.
+    [23.8, -8.8, 0.55], [-40, -4, 0.7],
   ];
   const shrubDefs: [x: number, z: number, scale: number][] = [
     [-25, -12.5, 1], [-20.5, -13.2, 0.8], [-9, -13, 0.9], [7, -12.8, 0.85], [22, -12.4, 1], [27.5, -6, 0.9], [28, 2, 0.8], [-29, 3.5, 0.9], [-30, -5, 1.1],
@@ -508,6 +554,7 @@ export function buildPavilion(
     crowns.push({ x, y: 9.2 * s, z, rx: 4.2 * s, ry: 3.6 * s, rz: 4.2 * s, cards: 150, card: 2.6 * s });
   });
   shrubDefs.forEach(([x, z, s]) => crowns.push({ x, y: 0.9 * s, z, rx: 1.6 * s, ry: 0.9 * s, rz: 1.3 * s, cards: 26, card: 1.3 * s }));
+  crowns.push(...furn.plants);
   const cardCount = crowns.reduce((n, c) => n + c.cards, 0);
   const foliage = new InstancedMesh(new PlaneGeometry(1, 1), world.foliage, cardCount);
   const dummy = new Object3D();
@@ -612,6 +659,8 @@ export function buildPavilion(
     rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 2.2 : 1);
     ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(1.4), glow);
     lamps.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(9), glow);
+    fire.color.copy(P.roomOff).lerp(tmp.copy(P.fire).multiplyScalar(7), glow);
+    garden.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(2.2), glow);
     for (const l of interior) l.intensity = w ? 90 : 0;
     scene.traverse((o) => {
       if ((o as Mesh).userData?.interior) o.visible = solid > 0.02 && m > 0.05;

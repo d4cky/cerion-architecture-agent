@@ -62,6 +62,8 @@ const LensShader = {
 export interface FrameRenderer {
   pavilion: Pavilion;
   setSize(width: number, height: number, pixelRatio: number): void;
+  /** 0 = full (AO at full samples), 1 = lighter AO, 2 = no AO. Bloom and the lens stay on. */
+  setQuality(tier: 0 | 1 | 2): void;
   /** `sweep` = the render line's position (0..1 of the width), or null for a single world. */
   render(look: HeroLook, world: 0 | 1, sweep: number | null): void;
   dispose(): void;
@@ -90,6 +92,10 @@ export async function createFrameRenderer(
 
   return {
     pavilion: pav,
+    setQuality(tier) {
+      ao.enabled = tier < 2;
+      if (tier === 1) ao.updateGtaoMaterial({ samples: Math.min(8, opts.aoSamples) });
+    },
     setSize(w, h, dpr) {
       width = Math.max(1, w);
       height = Math.max(1, h);
@@ -135,7 +141,19 @@ export function createHeroScene(
   renderer.setClearColor(0x0b0d10, 1);
   // Built in warmup(): the textures are painted a few at a time (see paintPavilionMaps).
   let frames: FrameRenderer | null = null;
-  const dpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
+  // Adaptive quality: if the frames we actually get while animating are slow, step down — lighter
+  // AO at 1× pixels, then no AO. Never steps back up within a visit (no oscillation).
+  let tier: 0 | 1 | 2 = 0;
+  let slowFrames = 0;
+  let sampled = 0;
+  const dpr = () => (tier === 0 ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
+  const degrade = () => {
+    if (tier === 2 || !frames) return;
+    tier = (tier + 1) as 1 | 2;
+    frames.setQuality(tier);
+    frames.setSize(width, height, dpr());
+    slowFrames = sampled = 0;
+  };
 
   let width = 1;
   let height = 1;
@@ -165,6 +183,15 @@ export function createHeroScene(
     if (disposed) return;
     // dt is capped generously so a slow GPU still converges in a few frames rather than crawling.
     const dt = last ? Math.min(0.2, (now - last) / 1000) : 1 / 60;
+    if (last) {
+      // Sustained frames slower than ~30 fps while the scene is animating → lower the quality.
+      sampled += 1;
+      if (dt > 1 / 30) slowFrames += 1;
+      if (sampled >= 24) {
+        if (slowFrames > sampled * 0.5) degrade();
+        slowFrames = sampled = 0;
+      }
+    }
     last = now;
     current += (target - current) * (1 - Math.exp(-8 * dt));
     if (Math.abs(target - current) < 0.0002) current = target;

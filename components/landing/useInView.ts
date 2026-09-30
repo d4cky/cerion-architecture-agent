@@ -2,8 +2,11 @@
 
 import { useEffect, useState, type RefObject } from "react";
 
-/** True once the element has scrolled into view (and stays true): starts one-shot animations. */
-export function useInView(ref: RefObject<Element | null>, threshold = 0.35): boolean {
+/**
+ * True once the element has scrolled into view (and stays true): starts one-shot animations. A
+ * `rootMargin` such as "100% 0px" fires early instead — for preloading what's about to be needed.
+ */
+export function useInView(ref: RefObject<Element | null>, threshold = 0.35, rootMargin = "0px"): boolean {
   const [seen, setSeen] = useState(false);
   useEffect(() => {
     const el = ref.current;
@@ -20,10 +23,10 @@ export function useInView(ref: RefObject<Element | null>, threshold = 0.35): boo
           io.disconnect();
         }
       },
-      { threshold },
+      { threshold, rootMargin },
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [ref, seen, threshold]);
+  }, [ref, seen, threshold, rootMargin]);
   return seen;
 }

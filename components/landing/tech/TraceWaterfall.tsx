@@ -11,11 +11,11 @@ import { useInView } from "@/components/landing/useInView";
  */
 const LAYER_TONE: Record<SpanLayer, string> = {
   studio: "#bdbdbd",
-  edge: "#fbbf24",
-  postgres: "#34d399",
-  gemini: "#60a5fa",
-  fal: "#ff5722",
-  storage: "#a78bfa",
+  compiler: "#60a5fa",
+  budget: "#34d399",
+  engine: "#ff5722",
+  vault: "#a78bfa",
+  critic: "#fbbf24",
 };
 
 export function TraceWaterfall() {

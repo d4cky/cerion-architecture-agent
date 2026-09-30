@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { RACE, TRACE, productFacts, qcWeightsByWorkflow, race } from "@/lib/landing/tech";
+import { RACE, TRACE, race } from "@/lib/landing/tech";
+import { modelPrices, productFacts, qcWeightsByWorkflow } from "@/lib/landing/facts";
 
 describe("the ledger race", () => {
   it("admits exactly what fits when reservations are atomic (the migration test's assertion)", () => {
@@ -48,5 +49,14 @@ describe("facts", () => {
     expect(f.models).toBeGreaterThan(0);
     expect(f.workflows).toBe(4);
     expect(f.cheapestUsd).toBeGreaterThan(0);
+  });
+
+  it("price the planner by display name, never by provider id", () => {
+    const prices = modelPrices();
+    expect(prices.length).toBeGreaterThan(0);
+    for (const p of prices) {
+      expect(p.label).not.toMatch(/\//);
+      expect(p.costUsd).toBeGreaterThan(0);
+    }
   });
 });
