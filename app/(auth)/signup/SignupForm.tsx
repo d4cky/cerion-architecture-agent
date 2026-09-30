@@ -35,8 +35,8 @@ const STRENGTH: Record<PasswordStrength, { label: string; lit: number; cls: stri
  */
 export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: boolean; next: string; initialEmail: string }) {
   const router = useRouter();
-  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
-  const [supabase] = useState(() => createClient());
+  // The browser client (a singleton) is only ever created in handlers, never during render: this
+  // page is prerendered at build time, where there is no Supabase config to read.
 
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState(initialEmail);
@@ -68,7 +68,7 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
     setError(null);
     setBusy(true);
     try {
-      const { data, error: err } = await supabase.auth.signUp({
+      const { data, error: err } = await createClient().auth.signUp({
         email: normalizeEmail(email),
         password,
         options: { emailRedirectTo: authCallbackUrl(next), captchaToken: captchaToken || undefined },
@@ -111,7 +111,7 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
     if (cooldown > 0) return;
     setResendNote(null);
     setError(null);
-    const { error: err } = await supabase.auth.resend({
+    const { error: err } = await createClient().auth.resend({
       type: "signup",
       email: normalizeEmail(email),
       options: { emailRedirectTo: authCallbackUrl(next) },

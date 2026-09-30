@@ -32,8 +32,8 @@ export function LoginForm({
   startInReset: boolean;
 }) {
   const router = useRouter();
-  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
-  const [supabase] = useState(() => createClient());
+  // The browser client (a singleton) is only ever created in handlers and effects, never during
+  // render: this page is prerendered at build time, where there is no Supabase config to read.
 
   const [step, setStep] = useState<Step>(startInReset ? "reset" : "credentials");
   const [email, setEmail] = useState(initialEmail);
@@ -59,15 +59,15 @@ export function LoginForm({
 
   /** After a password sign-in (or on ?mfa=1): route to TOTP if the account has a verified factor. */
   const continueAfterPassword = useCallback(async (): Promise<boolean> => {
-    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    const { data: aal } = await createClient().auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
-      const { data: factors } = await supabase.auth.mfa.listFactors();
+      const { data: factors } = await createClient().auth.mfa.listFactors();
       const totp = factors?.totp?.[0];
       if (!totp) {
         setError("This account requires two-factor authentication but has no verified authenticator. Contact support.");
         return true;
       }
-      const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId: totp.id });
+      const { data: challenge, error: challengeErr } = await createClient().auth.mfa.challenge({ factorId: totp.id });
       if (challengeErr || !challenge) {
         setError(friendlyAuthError(challengeErr?.message, "mfa"));
         return true;
@@ -78,20 +78,20 @@ export function LoginForm({
       return true;
     }
     return false;
-  }, [supabase]);
+  }, []);
 
   // Resume the TOTP step for a session that signed in with a password but hasn't finished MFA.
   useEffect(() => {
     if (!resumeMfa) return;
     void (async () => {
-      const { data } = await supabase.auth.getSession();
+      const { data } = await createClient().auth.getSession();
       if (!data.session) {
         setError("Your sign-in expired. Log in again.");
         return;
       }
       await continueAfterPassword();
     })();
-  }, [resumeMfa, supabase, continueAfterPassword]);
+  }, [resumeMfa, continueAfterPassword]);
 
   useEffect(() => {
     if (step === "mfa") codeRef.current?.focus();
@@ -104,7 +104,7 @@ export function LoginForm({
     setError(null);
     setBusy("password");
     try {
-      const { error: err } = await supabase.auth.signInWithPassword({
+      const { error: err } = await createClient().auth.signInWithPassword({
         email: normalizeEmail(email),
         password,
         options: { captchaToken: captchaToken || undefined },
@@ -128,7 +128,7 @@ export function LoginForm({
     setError(null);
     setBusy("magic");
     try {
-      const { error: err } = await supabase.auth.signInWithOtp({
+      const { error: err } = await createClient().auth.signInWithOtp({
         email: normalizeEmail(email),
         options: {
           emailRedirectTo: authCallbackUrl(next),
@@ -154,7 +154,7 @@ export function LoginForm({
     setError(null);
     setBusy("reset");
     try {
-      const { error: err } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email), {
+      const { error: err } = await createClient().auth.resetPasswordForEmail(normalizeEmail(email), {
         redirectTo: authCallbackUrl("/update-password"),
         captchaToken: captchaToken || undefined,
       });
@@ -175,12 +175,12 @@ export function LoginForm({
     setError(null);
     setBusy("mfa");
     try {
-      const { error: err } = await supabase.auth.mfa.verify({ factorId, challengeId, code });
+      const { error: err } = await createClient().auth.mfa.verify({ factorId, challengeId, code });
       if (err) {
         setError(friendlyAuthError(err.message, "mfa"));
         setCode("");
         // A challenge is single-use; issue a fresh one so the next code can be checked.
-        const { data: challenge } = await supabase.auth.mfa.challenge({ factorId });
+        const { data: challenge } = await createClient().auth.mfa.challenge({ factorId });
         if (challenge) setChallengeId(challenge.id);
         return;
       }
@@ -191,7 +191,7 @@ export function LoginForm({
   }
 
   async function useDifferentAccount() {
-    await supabase.auth.signOut();
+    await createClient().auth.signOut();
     setStep("credentials");
     setCode("");
     setPassword("");

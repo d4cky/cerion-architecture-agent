@@ -9,8 +9,6 @@ import { FormNotice, PasswordField, SubmitButton } from "@/components/auth/field
 
 export function UpdatePasswordForm() {
   const router = useRouter();
-  // One browser client for the life of the form (a lazy initializer, not a ref read in render).
-  const [supabase] = useState(() => createClient());
   const [session, setSession] = useState<"checking" | "ok" | "missing">("checking");
   const [email, setEmail] = useState<string | undefined>();
   const [password, setPassword] = useState("");
@@ -19,12 +17,16 @@ export function UpdatePasswordForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The browser client is created in the effect and the handler, never during render: the page is
+  // prerendered at build time, where there is no Supabase config (and no session) to read.
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data }) => {
-      setSession(data.user ? "ok" : "missing");
-      setEmail(data.user?.email);
-    });
-  }, [supabase]);
+    void createClient()
+      .auth.getUser()
+      .then(({ data }) => {
+        setSession(data.user ? "ok" : "missing");
+        setEmail(data.user?.email);
+      });
+  }, []);
 
   const problem = passwordProblem(password, email);
   const mismatch = confirm.length > 0 && confirm !== password;
@@ -36,7 +38,7 @@ export function UpdatePasswordForm() {
     setBusy(true);
     setError(null);
     try {
-      const { error: err } = await supabase.auth.updateUser({ password });
+      const { error: err } = await createClient().auth.updateUser({ password });
       if (err) {
         setError(friendlyAuthError(err.message, "update"));
         return;
