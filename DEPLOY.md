@@ -10,12 +10,9 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
    All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
 
-   > **Production status (30 Sept 2026):** everything through 0034 is applied, 0031 included
-   > (the engine gateway is live). **0035_included_tools is pending.** It adds the plan-included
-   > allowance (docs/ACCOUNTS_AND_USAGE.md §4.1). It is backward-compatible both ways. The code
-   > meters the included tools normally until it's applied, and the old code ignores the new
-   > column. Apply it with or right after the deploy that ships it, then check Hub → Limits shows
-   > "included runs / day".
+   > **Production status (30 Sept 2026):** everything through 0035 is applied. 0035_included_tools
+   > (the plan-included allowance, docs/ACCOUNTS_AND_USAGE.md §4.1) was seeded with Trial 3,
+   > Studio 25 and admin unlimited; operators change it in Hub → Limits.
    >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
