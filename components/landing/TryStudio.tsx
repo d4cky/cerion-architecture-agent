@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EXAMPLE_NOTE, SESSION, TIMELINE, byId, type SessionRender } from "@/lib/landing/session";
 import { RenderImage } from "@/components/landing/studio/RenderImage";
+import { revealAt } from "@/lib/landing/reveal";
 
 /**
  * "Now you drive": the example project, interactive. Switch versions (each resolves through the
@@ -22,7 +23,7 @@ function useReveal(key: string): number {
     let raf = 0;
     const start = performance.now();
     const tick = (t: number) => {
-      const r = Math.min(1, (t - start) / 520);
+      const r = revealAt(t, start, 520);
       setReveal(r);
       if (r < 1) raf = requestAnimationFrame(tick);
     };

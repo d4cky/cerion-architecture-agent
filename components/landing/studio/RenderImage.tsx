@@ -2,14 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { imageFor } from "@/lib/landing/session";
+import { revealPass } from "@/lib/landing/reveal";
 
 /**
  * A render from the example project, as <picture> (AVIF → WebP). With `reveal` < 1 a canvas
  * shows it at a coarse pixel size that sharpens in discrete passes as `reveal` rises — the
  * "rendering" moment, driven by scroll instead of time. Only redraws when the pass changes.
  */
-const PASSES = [72, 48, 32, 22, 14, 9, 6, 4, 2];
-
 export function RenderImage({
   id,
   alt,
@@ -33,8 +32,8 @@ export function RenderImage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const revealing = reveal < 0.999;
-  const pass = revealing ? PASSES[Math.min(PASSES.length - 1, Math.floor(reveal * PASSES.length))] : 1;
+  const pass = revealPass(reveal);
+  const revealing = pass > 1;
 
   useEffect(() => {
     const img = imgRef.current;
