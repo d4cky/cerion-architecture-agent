@@ -87,6 +87,20 @@ export async function r2List(prefix: string): Promise<string[]> {
   return keys;
 }
 
+/** Keys under a prefix last written before `before` (paginated). Used by the nightly purge. */
+export async function r2ListOlderThan(prefix: string, before: Date): Promise<string[]> {
+  const keys: string[] = [];
+  let token: string | undefined;
+  do {
+    const res = await r2Client().send(
+      new ListObjectsV2Command({ Bucket: R2_BUCKET, Prefix: prefix, ContinuationToken: token }),
+    );
+    for (const o of res.Contents ?? []) if (o.Key && o.LastModified && o.LastModified < before) keys.push(o.Key);
+    token = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (token);
+  return keys;
+}
+
 /**
  * Presigned PUT URL so the browser uploads straight to R2 (keeps big files off the function).
  * The signature is in the query string; the secret key never leaves the server.

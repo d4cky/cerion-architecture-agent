@@ -30,11 +30,14 @@ const EXT_FOR_TYPE: Record<string, string> = {
 };
 
 /**
- * Render candidates live under one top-level prefix (not the user's own) so a single storage
- * lifecycle rule can expire the ones nobody kept — a kept render is copied to its version key by
- * /api/versions. Account deletion sweeps `outputs/<userId>/` as well as `<userId>/`.
+ * Render candidates live under one top-level prefix (not the user's own) so one nightly purge
+ * (/api/cron/purge-outputs) can expire the ones nobody kept — a kept render is copied to its
+ * version key by /api/versions. Account deletion sweeps `outputs/<userId>/` as well as `<userId>/`.
  */
 export const OUTPUTS_PREFIX = "outputs/";
+
+/** Candidates older than this are deleted — the Privacy Policy's "purged within 30 days". */
+export const OUTPUT_RETENTION_DAYS = 30;
 
 /**
  * Copy a finished output from the provider to our storage and return its public CDN URL.

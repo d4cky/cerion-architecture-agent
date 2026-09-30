@@ -160,14 +160,16 @@ production traffic. (Keep the Supabase bucket until you've confirmed — rollbac
 | `MAX_RESOLUTION` | `draft` | Server-only |
 | `CERION_LEGAL_ENTITY`, `CERION_LEGAL_ADDRESS`, `CERION_COMPANY_NUMBER`, `CERION_GOVERNING_LAW` | Company details shown on the legal pages | Server-only |
 | `CERION_CONTACT_EMAIL`, `CERION_PRIVACY_EMAIL`, `CERION_SECURITY_EMAIL` | Optional **role** inboxes (never a personal address) | Server-only |
+| `CRON_SECRET` | Long random string. Vercel Cron sends it; without it the nightly jobs (outputs purge, house-style training) answer 401 and never run | **Server-only** |
 | `TURNSTILE_SECRET_KEY`, `CONTACT_WEBHOOK_URL` | Optional contact-form bot check and new-message ping | Server-only |
 
 > **Critical**: `SUPABASE_SERVICE_ROLE_KEY`, `FAL_KEY`, `ENGINE_JOB_SECRET` and `GEMINI_API_KEY` must NOT be prefixed with `NEXT_PUBLIC_`. They must never reach the browser.
 
-> **Storage lifecycle**: in the R2 bucket settings, add an object lifecycle rule that deletes objects
-> under the prefix `outputs/` after **30 days**. That is where the engine drops render candidates;
-> every render a user keeps is copied to its own version key, and the Privacy Policy promises the rest
-> are purged.
+> **Storage purge**: render candidates land under `outputs/` in R2; every render a user keeps is
+> copied to its own version key. `/api/cron/purge-outputs` runs nightly and deletes whatever under
+> `outputs/` is older than 30 days, which is what the Privacy Policy promises. It needs
+> `CRON_SECRET` (below). Optionally, add an R2 lifecycle rule on the `outputs/` prefix (30 days)
+> as a second line; both can run together.
 
 5. Under **Settings → Functions → Region**, pick the region closest to your users (e.g. `iad1` for US East, `cdg1` for Europe).
 6. Click **Deploy**.

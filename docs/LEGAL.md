@@ -51,7 +51,8 @@ these are published. The contact form works with none of them set.
 3. **Transfers.** Confirm each provider's transfer mechanism (SCCs / UK IDTA / DPF) and keep
    copies — the policy offers them on request.
 4. **Retention promises** and what enforces them:
-   - Render candidates purged within 30 days → the R2 lifecycle rule on `outputs/` (DEPLOY.md).
+   - Render candidates purged within 30 days → the nightly `/api/cron/purge-outputs` job (needs
+     `CRON_SECRET`; see DEPLOY.md). Check its `cron_purge_outputs` event appears daily.
    - Security logs ≤ 12 months, contact messages ≤ 24 months → **no automatic purge exists yet**;
      add a scheduled job (or purge manually) before relying on these statements.
    - Backups ≤ 30 days → check your database plan's backup retention.
