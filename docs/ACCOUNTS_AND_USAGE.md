@@ -1,0 +1,168 @@
+# Accounts, Cerion Hub sync, and usage — the model
+
+Written 2026-09-30, before the structural changes it describes, from a read of both repositories
+(`architect-loop` = the Cerion product, `cerion-hub` = the operator console). It is the reference
+for *who owns which piece of data* and *how usage is charged*; the code comments point back here.
+
+---
+
+## 1. What exists today (audit)
+
+### Two apps, one customer database
+
+| | Cerion (this repo) | Cerion Hub |
+|---|---|---|
+| Role | The product architects use | Operator console (monitoring + Product → Control) |
+| Customer data | Supabase project (Postgres + Auth) | **None of its own.** Reaches the product Supabase with the service-role key (`lib/product-db.ts`) |
+| Own data | — | Turso/Prisma: operators, checks, issues, events, digests |
+| Accounts | Supabase Auth end users | Hub *operators* (separate by design: operators are not customers) |
+
+There is no replication between two customer stores. "Sync" between Cerion and the Hub therefore
+means: **both apps read and write the same rows, and the database must keep the invariants.**
+Today it doesn't, in several places:
+
+| # | Finding | Where | Consequence |
+|---|---|---|---|
+| A1 | No `auth.users → profiles` trigger. The profile row is created lazily by an upsert in `app/(app)/layout.tsx` on every app page render. | layout | A user who signs up but hasn't opened the app has no profile. The Hub papers over it: its **GET** `/api/control/users` *writes* missing profiles and rewrites emails (`reconcileProfiles`). Read path with side effects; two writers racing on the same rows. |
+| A2 | Hub looks users up by listing **every** auth user (10 × 1000 pages) and filtering in memory. | `cerion-hub/lib/product-users.ts` | O(n) per request, silently truncates past 10k users; a concurrent create for the same email is not handled (second `createUser` errors out). |
+| A3 | Profile email is copied once and never follows an email change. | layout upsert | Hub search and metrics show stale emails until the Hub's read path "repairs" them. |
+| A4 | Two overlapping "subscription" fields: `profiles.plan` (`studio`, display only) and `profiles.tier` (`trial`/`paid`/`admin`, drives caps). | 0012, 0023 | The account menu shows **"Studio plan" to a trial user**. The Hub edits `tier` only. |
+| A5 | Tier caps live only in the product's env vars. | `lib/usage/limits.ts` | The Hub can change a tier but can't show what that tier allows or what a user has left. Changing a cap needs a redeploy. |
+
+### Usage / limits
+
+The server-side foundation is good: `spend_ledger` (0027) is service-role-only, written at trusted
+chokepoints, and is what the cap reads. The problems are around it:
+
+| # | Finding | Where | Consequence |
+|---|---|---|---|
+| U1 | **Check-then-act race.** The proxy sums the ledger, decides, forwards to fal, and only *then* inserts the ledger row. | `app/api/fal/[[...path]]` | A "Compare" run fans out 2–4 model submits in parallel; each sees the same pre-run total and all pass. With $0.45 of $0.50 spent, three $0.15 submits all go through → $0.90. |
+| U2 | Admission rule is `spent >= cap → block`, ignoring the cost of the request being admitted. | `lib/usage/enforce.ts` | $0.49 spent of $0.50 still admits a $0.15 render. Overshoot on every boundary. |
+| U3 | `GET /api/limits` resolves the cap against `DAILY_SPEND_CAP_USD` (legacy, default **$2**) while enforcement uses the tier cap (trial **$0.50**). `PUT` accepts up to $1000 and reports "Saved — limit is now $1000/day". | `app/api/limits`, account page | The account page tells a trial user their limit is $2 (or $1000) while generation is blocked at $0.50. |
+| U4 | `GET /api/usage` returns `dailyCap` from the same legacy env. | `app/api/usage` | A third, different cap figure. |
+| U5 | Board preflight does `todaySpend + estimate > cap` with `cap = null` for admins; `x > null` is `x > 0`. | `lib/board/runner.ts` | **Admins can never run a board batch** (always "over budget"). |
+| U6 | The budget badge only exists on the project page; the dashboard types `cap` as `number` (it is nullable); nothing refetches after a generation. | UI | Usage shown in one place, updated on a 30 s timer, stale right after the action that changed it. |
+| U7 | Headless (CAD) route checks the cap, runs a multi-model render, then records the total. | `app/api/headless/render` | Same race as U1, over a larger amount. |
+
+Things that are fine and are kept: the ledger itself, the global backstop, the profiles privilege
+guard (0026), the email-verified gate on spend, the rate limiter, the fal target allowlist.
+
+---
+
+## 2. Source of truth, per piece of data
+
+| Data | Source of truth | Written by | Read by |
+|---|---|---|---|
+| Identity: id, email, password, email confirmation, MFA | `auth.users` (Supabase Auth, product project) | Supabase Auth (sign-up/in), Hub via Auth admin API | everything |
+| Profile row existence + email mirror | `profiles`, **maintained by DB triggers** from `auth.users` | triggers only | product, Hub |
+| Access: `approved`, `tier` | `profiles` | service role only (Hub; product admin routes). Browser writes are pinned by the guard trigger. | product gates, Hub |
+| Plan label shown to the user | **derived from `tier`** | — | UI (`profiles.plan` is deprecated; kept, no longer read) |
+| Self-imposed daily limit | `profiles.daily_spend_cap_usd` | the user (`PUT /api/limits`), clamped to the tier ceiling | enforcement |
+| Tier ceilings | `tier_limits` table | Hub (Control → Limits) | enforcement (SQL), product UI, Hub, landing page |
+| Global daily backstop | `site_settings.daily_spend_cap_global_usd` | Hub | enforcement (SQL) |
+| Auto-approve new sign-ups | `site_settings.auto_approve_signups` | Hub | the sign-up trigger |
+| Spend (usage) | `spend_ledger` (append-only, service role only) | **only** the `spend_*` SQL functions | `spend_status()` → product + Hub |
+| Usage history for charts | `render_versions.cost_usd`, `events` | product | insights/heatmap only — never for enforcement |
+| Operators | Hub's own DB | Hub | Hub |
+
+Cross-system identifier: **`auth.users.id`**, everywhere. Email is an attribute (unique in Auth,
+mirrored to `profiles.email` with a case-insensitive index so the Hub can find a user by email
+without scanning Auth).
+
+Env vars (`DAILY_SPEND_CAP_*`) remain only as the fallback used when the new functions aren't
+deployed yet, so the app keeps enforcing during a rollout.
+
+---
+
+## 3. Identity lifecycle
+
+```
+Sign up (Cerion /signup) ─┐                       ┌─ Hub "Add member" (Auth admin API)
+                          ▼                       ▼
+                   INSERT auth.users  ── trigger ──▶ INSERT profiles (tier=trial,
+                                                      approved = site_settings.auto_approve_signups)
+                          │
+      email confirmed ────┤  (spend requires a confirmed email — unchanged)
+      email changed   ────┴── trigger ──▶ UPDATE profiles.email
+```
+
+* **New account** — the trigger runs in the same transaction as the Auth insert: either both rows
+  exist or neither does. There is no "account without profile" state left to reconcile.
+  `ON CONFLICT DO NOTHING` makes it idempotent with the Hub's own upsert.
+* **Hub creates a member** — `createUser` (trigger makes the profile) → service-role upsert of
+  tier/approved. If the second step fails the account exists with safe defaults (trial,
+  unapproved) and re-running "Add member" converges (lookup by email is idempotent). A concurrent
+  create for the same email gets "already registered" and falls through to the sync path.
+* **Existing login** — nothing to sync: the app reads `profiles` on each request. The layout no
+  longer writes on every render; it only inserts if the row is somehow missing (belt and braces
+  for projects where the migration hasn't been applied).
+* **Approval / tier change in the Hub** — takes effect on the user's next request (gates read the
+  row per request, no caching). The waitlist page polls and lets the user in as soon as they're
+  approved; the usage meter refetches on focus and after every generation.
+* **Revocation mid-generation** — already-admitted model submits finish; the next submit is
+  refused with `not_approved`.
+* **Deletion** — Auth delete cascades to `profiles`, projects, ledger.
+* **Drift detection** — the Hub's user list is now a pure read. It flags anything the invariants
+  should make impossible (`profile_missing`, `auth_missing`); "Repair" is an explicit POST.
+
+---
+
+## 4. Usage model
+
+**Unit:** estimated USD per UTC day, the figure the ledger already stores. Users see dollars plus
+a translation into renders ("≈ 3 drafts left"), because a dollar figure alone doesn't tell an
+architect what they can still do. Credits were considered and rejected: they would add a
+conversion layer on top of an already-honest number and a second figure for the Hub to reconcile.
+
+**Limit:** `cap = min(tier_limits[tier], profile self-cap)`; admin = uncapped; plus the global
+backstop across all users. Resets at 00:00 UTC (shown in the user's local time).
+
+**Charging points** (all server-side, all through SQL functions):
+
+| Event | Function | Behaviour |
+|---|---|---|
+| Browser submits a model job through `/api/fal` | `spend_reserve(user, cost)` **before** forwarding | Serialised per day by an advisory lock: `spent + cost ≤ cap` is checked and the row inserted atomically. |
+| fal rejects the submit / is unreachable | `spend_release(id)` | The reservation stops counting (row kept, `released_at` set, for audit). |
+| fal accepts | — | Reservation stands; fal's `request_id` is attached for reconciliation. |
+| Headless CAD render | `spend_reserve(worst case)` → render → `spend_settle(id, actual)` or `spend_release(id)` | Never overshoots, charges what was actually spent. |
+| Gemini call (QC, compile, enhance, title) | `spend_record(user, cost)` after the call | Cost is only known afterwards; sub-cent; counts toward the cap. |
+
+**Admission rule:** allowed iff `spent + cost ≤ cap`. So:
+
+| Edge case | Result |
+|---|---|
+| Remaining exactly $0 | Blocked (`exhausted`), even for a $0.03 model. |
+| Remaining > 0 but below this model's cost | Blocked with the model's cost and the remaining figure, so the UI can say which cheaper option still fits. |
+| Remaining below zero | Impossible through reservations. Can arise from post-hoc Gemini records or an operator lowering a tier mid-day; displayed as $0 left / `exhausted`, never negative. |
+| N concurrent submits | Serialised; exactly as many admitted as fit. (Tested against Postgres with parallel sessions.) |
+| Failed generation | Submit rejected → released, costs nothing. Accepted by fal then failed in its queue → stays charged (fal may bill it; conservative for the operator, bounded by one model cost). |
+| Cancelled / timed-out on the client | The browser stops waiting; fal's `startTimeout` expires queued jobs. The accepted submit stays charged, same reasoning. |
+| Retried generation | A retry is a new submit and a new charge — fal bills it too. The studio's cache avoids re-running an identical instruction on the same parent. |
+| Partially completed compare run | Each model is its own reservation; only the ones fal accepted count. |
+| Refresh / network drop during a generation | Charges are booked server-side at submit, so the meter is correct after reload. A reservation whose function died before it could release stays counted (fail-safe), is visible in the ledger without a `request_id`, and ages out at the daily reset. |
+| Sync delay | There is none to hide: the meter reads the same ledger the gate writes, and refetches right after each run. |
+| Frontend tampering | The browser can neither read nor write the ledger, `tier`, or `approved`; the cap is evaluated in SQL on every submit. The UI state is a projection, never the gate. |
+
+**What the user sees** — one `UsageStatus` object from `GET /api/spend`, used everywhere
+(header meter, dashboard, project page, account page, board preflight):
+
+| State | Shown | Next action offered |
+|---|---|---|
+| `ok` | spent / cap, ≈ renders left, reset time | — |
+| `low` (< 20% left) | meter turns amber | "Use a cheaper model" hint |
+| `exhausted` | meter red, Generate disabled with the reason | wait for reset (local time), raise own limit if it's below the plan ceiling, or request more (logs an `upgrade_requested` event the Hub shows next to the user) |
+| `paused` | self-set limit is $0 | "Resume" → Account → Usage |
+| `global_paused` | service-wide backstop reached | honest message, reset time |
+| `uncapped` | spent today only | — |
+
+---
+
+## 5. Scale-up notes
+
+* The advisory lock serialises reservations for one UTC day across all users (the global cap
+  needs a consistent total). Each critical section is one indexed `SUM` + one insert, well under
+  a millisecond at current volume. If that ever becomes the bottleneck, replace the `SUM` with a
+  `spend_daily(user_id, day, spent)` counter row updated conditionally — the function signatures
+  don't change.
+* Hub user search now goes through `profiles` (indexed). Auth metadata (last sign-in, confirmation)
+  is fetched only for the users on the page.
