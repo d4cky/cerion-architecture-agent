@@ -155,6 +155,39 @@ backstop across all users. Resets at 00:00 UTC (shown in the user's local time).
 | `global_paused` | service-wide backstop reached | honest message, reset time |
 | `uncapped` | spent today only | — |
 
+### 4.1 Plan-included tools (0035)
+
+Four tools are **included in the plan** instead of drawing on the daily budget: Structural
+Lines, Structural Depth, Surgical Fill and 4K Enhance (`includedInPlan` in
+lib/engine/models/registry.ts). They are the precision steps architects repeat most, and they
+cost us $0.05–0.12 a run. Charging for them discourages the behaviour that makes the product
+good: checking a render against its drawing, fixing one area, finishing at 4K.
+
+* **Allowance:** `tier_limits.included_daily` runs per UTC day. Trial 3, Studio 25, admin NULL
+  (unlimited). Operators change it in the Hub → Limits. It doesn't carry over.
+* **Booking:** `spend_reserve_included(user, cost, …)` runs under the same advisory lock as
+  `spend_reserve`. It checks the **global backstop first**, because included runs still cost us
+  money. It then counts today's `included = true` rows against the allowance and inserts one
+  more, with the real cost.
+* **When the allowance is used up** (`included_exhausted`), `reserveRun` (lib/usage/ledger.ts)
+  falls back to `spend_reserve` and the run is metered at its normal price. The same happens
+  before 0035 is applied (the function is missing), so the code can ship first.
+* **Accounting:** `spend_status`, `spend_status_many` and `spend_reserve` leave `included` rows
+  out of the user's `spent`. The global total includes them. `spend_status` adds
+  `included_used` / `included_limit`. Release and settle work unchanged.
+* **Not included:** headless CAD renders and API runs are always metered. So are the other
+  models, even when an included tool runs in the same batch. The studio prices a mixed batch the
+  way the server books it (`meteredCost` in lib/usage/status.ts).
+
+| Edge case | Result |
+|---|---|
+| Budget exhausted, allowance left | Included tools still run (`canRunIncluded`); every other model is blocked. |
+| Allowance used up, budget left | The tool runs and is charged at its normal price. The card says "$0.05 — today's included runs are used". |
+| Global backstop reached | Everything stops, included tools too. |
+| Batch of 3 Structural Lines with 2 left | 2 included, 1 metered, and the estimate shows $0.05. |
+| Failed submit | `spend_release` frees the allowance slot the same way it frees budget. |
+| Tier changed mid-day | The new allowance applies from the next run; runs already used still count. |
+
 ---
 
 ## 5. Scale-up notes

@@ -185,23 +185,95 @@ const P = {
   textile: new Color("#ffffff"),
   paleBark: new Color("#b9b2a6"),
   fire: new Color("#ff8a3d"),
-  grass: new Color("#2a3124"),
   hill: new Color("#1d2030"),
   canopy: new Color("#18201a"),
   trunk: new Color("#261f1a"),
   roomOff: new Color("#2a2826"),
   roomOn: new Color("#ffcf96"),
-  skyTop: new Color("#0b1433"),
-  skyMid: new Color("#34406f"),
-  skyHorizon: new Color("#e3895c"),
-  skyBelow: new Color("#1d1c22"),
-  sunGlow: new Color("#ffb070"),
-  fog: new Color("#4a4862"),
   deckLight: new Color("#ffb66e"),
 };
 
 // Low sun just below the horizon behind the building, left: the glow the whole dusk is lit from.
 const SUN_DIR = new Vector3(-0.62, 0.05, -0.78).normalize();
+
+/**
+ * The finished render's light. "dusk" is the hero's; the others are the landing's example project
+ * (lib/landing/session.ts) — the same building and camera under a different sky, like a revision.
+ */
+export type PavilionMood = "dusk" | "day" | "golden" | "blueHour" | "overcast";
+
+interface MoodSpec {
+  sky: { top: string; mid: string; horizon: string; below: string; glow: string };
+  sunDir: Vector3;
+  sun: { color: string; intensity: number };
+  hemi: { sky: string; ground: string; intensity: number };
+  fog: string;
+  /** Lawn, distant ridges and tree canopy — the landscape reads darker the lower the light. */
+  land: { grass: string; hill: string; canopy: string };
+  /** 0..1: how lit the interior, the lamps and the deck lights are. */
+  interior: number;
+  exposure: number;
+  /** Image-based light from the sky onto the materials. */
+  ibl: number;
+}
+
+const MOODS: Record<PavilionMood, MoodSpec> = {
+  dusk: {
+    sky: { top: "#0b1433", mid: "#34406f", horizon: "#e3895c", below: "#1d1c22", glow: "#ffb070" },
+    sunDir: SUN_DIR,
+    sun: { color: "#ffae78", intensity: 0.9 },
+    hemi: { sky: "#7d8cc4", ground: "#2a2522", intensity: 0.55 },
+    fog: "#4a4862",
+    land: { grass: "#2a3124", hill: "#1d2030", canopy: "#18201a" },
+    interior: 1,
+    exposure: 1.05,
+    ibl: 0.9,
+  },
+  day: {
+    sky: { top: "#2f6db8", mid: "#76a9e0", horizon: "#d9e7f1", below: "#9aa2a3", glow: "#fff6e0" },
+    sunDir: new Vector3(0.5, 0.78, 0.38).normalize(),
+    sun: { color: "#fff4e2", intensity: 3.1 },
+    hemi: { sky: "#b9d2f2", ground: "#3b3a30", intensity: 0.85 },
+    fog: "#b7c6d4",
+    land: { grass: "#5d6c44", hill: "#7d8b99", canopy: "#3f5c35" },
+    interior: 0.08,
+    exposure: 0.92,
+    ibl: 0.8,
+  },
+  golden: {
+    sky: { top: "#2c5596", mid: "#8aa6cc", horizon: "#ffc890", below: "#5d5146", glow: "#ffb25e" },
+    sunDir: new Vector3(0.86, 0.13, 0.49).normalize(),
+    sun: { color: "#ffbf7e", intensity: 2.6 },
+    hemi: { sky: "#9db1d6", ground: "#3a2f26", intensity: 0.6 },
+    fog: "#c7a58a",
+    land: { grass: "#58623c", hill: "#8a7a80", canopy: "#3d522d" },
+    interior: 0.45,
+    exposure: 1.0,
+    ibl: 0.85,
+  },
+  blueHour: {
+    sky: { top: "#040a1e", mid: "#1b2656", horizon: "#6b6ea4", below: "#141522", glow: "#8f86c2" },
+    sunDir: SUN_DIR,
+    sun: { color: "#9aa4ff", intensity: 0.35 },
+    hemi: { sky: "#5b6aa6", ground: "#1d1c24", intensity: 0.45 },
+    fog: "#2b3050",
+    land: { grass: "#1e251f", hill: "#161b2e", canopy: "#121812" },
+    interior: 1.25,
+    exposure: 1.18,
+    ibl: 0.8,
+  },
+  overcast: {
+    sky: { top: "#8c969f", mid: "#a9b1b8", horizon: "#cdd1d3", below: "#7f8588", glow: "#dfe2e3" },
+    sunDir: new Vector3(0.2, 0.9, 0.35).normalize(),
+    sun: { color: "#e8ecf0", intensity: 0.7 },
+    hemi: { sky: "#d6dce2", ground: "#4a4a44", intensity: 1.15 },
+    fog: "#b1b6ba",
+    land: { grass: "#505c42", hill: "#8f979e", canopy: "#35462f" },
+    interior: 0.3,
+    exposure: 0.98,
+    ibl: 0.95,
+  },
+};
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -247,16 +319,16 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-function skyMaterial(world: number) {
+function skyMaterial(world: number, mood: MoodSpec = MOODS.dusk) {
   return new ShaderMaterial({
     uniforms: {
-      uTop: { value: P.skyTop.clone() },
-      uMid: { value: P.skyMid.clone() },
-      uHorizon: { value: P.skyHorizon.clone() },
-      uBelow: { value: P.skyBelow.clone() },
+      uTop: { value: new Color(mood.sky.top) },
+      uMid: { value: new Color(mood.sky.mid) },
+      uHorizon: { value: new Color(mood.sky.horizon) },
+      uBelow: { value: new Color(mood.sky.below) },
       uStage: { value: P.stage.clone() },
-      uGlow: { value: P.sunGlow.clone() },
-      uSun: { value: SUN_DIR.clone() },
+      uGlow: { value: new Color(mood.sky.glow) },
+      uSun: { value: mood.sunDir.clone() },
       uWorld: { value: world },
     },
     vertexShader: SKY_VERT,
@@ -303,6 +375,10 @@ export interface Pavilion {
   camera: PerspectiveCamera;
   /** `world` 0 = the model on the dark stage (sketch / massing / materials), 1 = the finished render. */
   apply(look: HeroLook, world: 0 | 1): void;
+  /** The finished render's light (default "dusk"); takes effect on the next apply(). */
+  setMood(mood: PavilionMood): void;
+  /** Recolour the timber cladding (a material revision), or null for the timber. Next apply(). */
+  setCladding(color: string | null): void;
   setCamera(c: CameraSpec, aspect: number): void;
   dispose(): void;
 }
@@ -322,14 +398,23 @@ export function buildPavilion(
   const camera = new PerspectiveCamera(34, 16 / 9, 0.5, 4000);
   const pmrem = new PMREMGenerator(renderer);
   const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  const duskEnv: Texture = (() => {
-    const s = new Scene();
-    const m = skyMaterial(1);
-    s.add(new Mesh(new SphereGeometry(10, 48, 24), m));
-    const tex = pmrem.fromScene(s, 0).texture;
-    m.dispose();
+  // The sky as image-based light, one per mood, built the first time that mood is used.
+  const skyEnvs = new Map<PavilionMood, Texture>();
+  const skyEnv = (mood: PavilionMood): Texture => {
+    let tex = skyEnvs.get(mood);
+    if (!tex) {
+      const s = new Scene();
+      const m = skyMaterial(1, MOODS[mood]);
+      s.add(new Mesh(new SphereGeometry(10, 48, 24), m));
+      tex = pmrem.fromScene(s, 0).texture;
+      m.dispose();
+      skyEnvs.set(mood, tex);
+    }
     return tex;
-  })();
+  };
+  let mood: PavilionMood = "dusk";
+  let cladding: Color | null = null;
+  skyEnv(mood);
 
   // ── Lights, sky, fog ───────────────────────────────────────────────────────────────────────────
   const hemi = new HemisphereLight(0xffffff, 0x444444, 0.6);
@@ -698,25 +783,26 @@ export function buildPavilion(
   const tmp = new Color();
   let camDist = 70;
   function apply(look: HeroLook, w: 0 | 1) {
+    const mo = MOODS[mood];
     const m = w ? 1 : look.materials;
     riser.constant = w ? BUILDING_TOP + 1 : -0.6 + (BUILDING_TOP + 1.6) * look.solid;
     const solid = w ? 1 : look.solid;
 
-    for (const k of Object.keys(M) as (keyof typeof M)[]) M[k].color.copy(P.clay).lerp(FINISH[k], m);
+    for (const k of Object.keys(M) as (keyof typeof M)[]) M[k].color.copy(P.clay).lerp(k === "cladding" && cladding ? cladding : FINISH[k], m);
     surface.value = m;
     // Clay models are matte; finishes get their own roughness from the maps.
     for (const k of ["concrete", "deck", "core", "cladding", "floor"] as const) M[k].roughness = 1;
     M.glass.roughness = 0.9 - 0.86 * m;
     M.glass.metalness = w ? 0.1 : 0.4 * m;
     M.glass.opacity = 1 - (w ? 0.72 : 0.35 * m);
-    const glow = w ? 1 : 0;
+    const glow = w ? Math.min(1, mo.interior) : 0;
     // Bright enough to glow through the glass from afar, not so bright the furniture drowns in it.
-    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 1.8 : 1);
+    rooms.color.copy(P.roomOff).lerp(P.roomOn, glow).multiplyScalar(w ? 1.8 * Math.max(1, mo.interior) : 1);
     ceiling.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(0.95), glow);
     lamps.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(9), glow);
     fire.color.copy(P.roomOff).lerp(tmp.copy(P.fire).multiplyScalar(4), glow);
     garden.color.copy(P.roomOff).lerp(tmp.copy(P.roomOn).multiplyScalar(2.2), glow);
-    interior.forEach((l, i) => (l.intensity = w ? (i === 2 ? 30 : 75) : 0));
+    interior.forEach((l, i) => (l.intensity = w ? (i === 2 ? 30 : 75) * mo.interior : 0));
     scene.traverse((o) => {
       if ((o as Mesh).userData?.interior) o.visible = solid > 0.02 && m > 0.05;
     });
@@ -730,36 +816,41 @@ export function buildPavilion(
     // World: the dark stage, or the finished dusk render.
     hills.visible = trees.visible = water.visible = site.visible = !!w;
     skyMat.uniforms.uWorld.value = w;
-    world.ground.color.copy(w ? P.grass : P.stageFloor);
+    world.ground.color.set(w ? mo.land.grass : P.stageFloor);
+    world.hill.color.set(mo.land.hill);
+    world.foliage.color.set(mo.land.canopy);
     if (!!world.ground.map !== !!w) {
       world.ground.map = w ? maps.grass.map : null;
       world.ground.needsUpdate = true;
     }
-    fog.color.copy(w ? P.fog : P.stage);
+    fog.color.copy(w ? tmp.set(mo.fog) : P.stage);
     // Fog scales with the camera distance, so the building reads the same on a phone (where the
     // camera stands further back) as on a wide screen.
     fog.near = w ? camDist * 0.35 : camDist + 25;
     fog.far = w ? 1100 + camDist * 3 : camDist * 2.6 + 130;
-    scene.environment = w ? duskEnv : studioEnv;
-    const ibl = w ? 0.9 : 0.35;
+    scene.environment = w ? skyEnv(mood) : studioEnv;
+    const ibl = w ? mo.ibl : 0.35;
     for (const x of Object.values(M)) x.envMapIntensity = ibl;
-    for (const l of spill) l.intensity = w ? 55 : 0;
+    for (const l of spill) l.intensity = w ? 55 * mo.interior : 0;
 
     // Studio key from the right (the left façade falls into shade, the model reads as form). Dusk:
     // the sun has just set behind-left — a faint warm rim, cool skylight, warm light from inside.
-    if (w) sun.position.copy(SUN_DIR).multiplyScalar(300).setY(40);
+    if (w) {
+      sun.position.copy(mo.sunDir).multiplyScalar(300);
+      sun.position.y = Math.max(40, sun.position.y);
+    }
     else {
       const el = (42 * Math.PI) / 180;
       const az = (38 * Math.PI) / 180;
       sun.position.set(Math.sin(az) * Math.cos(el) * 300, Math.sin(el) * 300, Math.cos(az) * Math.cos(el) * 300);
     }
     sun.target.position.set(0, 2, 2);
-    sun.color.set(w ? "#ffae78" : "#ffffff");
-    sun.intensity = w ? 0.9 : 2.4;
-    hemi.color.set(w ? "#7d8cc4" : "#ffffff");
-    hemi.groundColor.set(w ? "#2a2522" : "#2a2c30");
-    hemi.intensity = w ? 0.55 : 0.35;
-    renderer.toneMappingExposure = w ? 1.05 : 1.0;
+    sun.color.set(w ? mo.sun.color : "#ffffff");
+    sun.intensity = w ? mo.sun.intensity : 2.4;
+    hemi.color.set(w ? mo.hemi.sky : "#ffffff");
+    hemi.groundColor.set(w ? mo.hemi.ground : "#2a2c30");
+    hemi.intensity = w ? mo.hemi.intensity : 0.35;
+    renderer.toneMappingExposure = w ? mo.exposure : 1.0;
   }
 
   return {
@@ -767,6 +858,21 @@ export function buildPavilion(
     aoScene,
     camera,
     apply,
+    setMood(next) {
+      if (next === mood) return;
+      mood = next;
+      const spec = MOODS[next];
+      const u = skyMat.uniforms;
+      (u.uTop.value as Color).set(spec.sky.top);
+      (u.uMid.value as Color).set(spec.sky.mid);
+      (u.uHorizon.value as Color).set(spec.sky.horizon);
+      (u.uBelow.value as Color).set(spec.sky.below);
+      (u.uGlow.value as Color).set(spec.sky.glow);
+      (u.uSun.value as Vector3).copy(spec.sunDir);
+    },
+    setCladding(color) {
+      cladding = color ? new Color(color) : null;
+    },
     setCamera(c, aspect) {
       camera.position.set(...c.position);
       camera.fov = c.fov;
@@ -793,7 +899,7 @@ export function buildPavilion(
       }
       world.foliage.map?.dispose();
       studioEnv.dispose();
-      duskEnv.dispose();
+      for (const t of skyEnvs.values()) t.dispose();
       pmrem.dispose();
       water.dispose();
     },

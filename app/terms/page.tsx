@@ -73,6 +73,12 @@ function sections(): LegalSection[] {
             You can set a lower personal limit, or pause spending, at any time.
           </p>
           <p>
+            Each plan also includes a daily allowance of included tool runs — the structural models, masked edits and 4K enhancement, as listed on the{" "}
+            <a href="/legal/ai#models">AI page</a>. While the day&apos;s allowance lasts they don&apos;t count against your budget; after that they are priced like
+            any other render. Allowances are for your own use in the studio (API renders are always priced), don&apos;t carry over, and are subject to the
+            same fair-use and acceptable-use rules as everything else.
+          </p>
+          <p>
             Paid plans, prices and billing terms are shown before you incur any charge. Fees are exclusive of taxes unless stated. Renders already run are
             not refundable, except where the law requires or where the Service failed to deliver because of us. We may change prices for future periods
             with at least 30 days&apos; notice; you can cancel before the change takes effect.

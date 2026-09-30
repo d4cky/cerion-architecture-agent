@@ -31,6 +31,9 @@ import { shouldRefetchOnImageError } from "@/lib/imageRefetch";
 import { fetchVersionTitle } from "@/lib/title/fetchVersionTitle";
 import type { Project, RenderVersion } from "@/lib/db/types";
 import type { InputType } from "@/lib/engine/types";
+import { ENHANCE_STEP } from "@/lib/engine/models/registry";
+import { useUsageStatus } from "@/hooks/useUsageStatus";
+import { includedLeftNow, includedPriceNote } from "@/lib/usage/status";
 
 type ProjectRole = "owner" | "editor" | "viewer";
 async function fetchProject(id: string): Promise<{ project: Project; versions: RenderVersion[]; myRole?: ProjectRole }> {
@@ -90,6 +93,8 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
   const [approving, setApproving] = useState(false);
   const [renderingFinal, setRenderingFinal] = useState(false);
   const [renderFinalError, setRenderFinalError] = useState<string | null>(null);
+  // Shared, cached status (the header meter reads the same query): prices the 4K button.
+  const { data: usage } = useUsageStatus();
   const [qcWarnVersionId, setQcWarnVersionId] = useState<string | null>(null);
   const [projectActionBusy, setProjectActionBusy] = useState(false);
   const [projectActionError, setProjectActionError] = useState<string | null>(null);
@@ -537,6 +542,9 @@ export default function ProjectPage({ params }: { params: Promise<{ projectId: s
                 {renderingFinal ? "Rendering 4K… (up to a few min)" : "Enhance to 4K"}
               </button>
             </div>
+            {!isTrashed && usage && (
+              <p className="text-[11px] text-neutral-500">4K Enhance: {includedPriceNote(includedLeftNow(usage), ENHANCE_STEP.costUsd)}</p>
+            )}
             {renderFinalError && (
               <p className="mt-2 text-xs text-red-600">4K render failed: {renderFinalError}</p>
             )}

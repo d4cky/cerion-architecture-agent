@@ -1,5 +1,5 @@
 // The product demo as data: scroll progress p ∈ [0, 1] through the demo section → the complete state
-// of the studio replica — which chapter is showing, what's typed in the prompt, which real render is
+// of the studio replica — which chapter is showing, what's typed in the prompt, which render is
 // resolving in the viewport, where the cursor is and whether it's clicking, and what the usage meter
 // reads. Pure (no DOM) so the choreography is tested and every screen size and reduced motion show
 // the same story.
@@ -108,6 +108,50 @@ export const TARGETS = {
   usage: { x: 1150, y: 27 },
   rest: { x: 1210, y: 724 },
 } as const;
+
+// ── Phones: follow the action ───────────────────────────────────────────────────────────────────
+// The whole 1280-wide window on a 360-wide screen is unreadable, so small frames zoom into the part
+// of the UI the step is about and pan as it moves — like a screen recording that follows the cursor.
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The regions a step can be about, in replica coordinates (StudioReplica lays out to these). */
+export const FOCUS = {
+  aside: { x: 852, y: 106, w: 424, h: 512 },
+  viewport: { x: 24, y: 175, w: 816, h: 466 },
+  usage: { x: 900, y: 0, w: 376, h: 372 },
+} as const satisfies Record<string, Rect>;
+
+/** Which region to show: the usage popover, the render in progress, or wherever the cursor works. */
+export function focusFor(s: ShowcaseState): Rect {
+  if (s.usageOpen) return FOCUS.usage;
+  const rendering = s.running || (s.nextId !== null && s.reveal < 1) || s.candidates > 0.001 || s.compare !== null;
+  if (rendering) return FOCUS.viewport;
+  if (s.cursor.visible && s.cursor.x >= FOCUS.aside.x - 24) return FOCUS.aside;
+  return FOCUS.viewport;
+}
+
+/**
+ * Scale and offset that fit `focus` in a frame of `frameW`×`frameH`, centred, without showing past
+ * the window's edges where the window is bigger than the frame. The replica's transform (origin
+ * top-left).
+ */
+export function fitFocus(focus: Rect, frameW: number, frameH: number): { scale: number; x: number; y: number } {
+  const scale = Math.min(frameW / focus.w, frameH / focus.h);
+  // Centre on the region; keep the window's edges outside the frame, or centre the window where it
+  // is smaller than the frame.
+  const place = (frame: number, size: number, from: number, span: number) => {
+    const scaled = size * scale;
+    if (scaled <= frame) return (frame - scaled) / 2;
+    return Math.min(0, Math.max(frame - scaled, frame / 2 - (from + span / 2) * scale));
+  };
+  return { scale, x: place(frameW, WINDOW.width, focus.x, focus.w), y: place(frameH, WINDOW.height, focus.y, focus.h) };
+}
 
 export interface ShowcaseState {
   chapter: ChapterId;

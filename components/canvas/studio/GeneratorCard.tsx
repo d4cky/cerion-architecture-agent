@@ -1,6 +1,8 @@
 "use client";
 
 import { estimateLoopCost } from "@/lib/engine/adapters";
+import { isIncludedTool } from "@/lib/engine/models/registry";
+import { includedPriceNote } from "@/lib/usage/status";
 import { OUTPUT_PRESETS, activeOutputPresetId } from "@/lib/studio/outputPresets";
 import { BRIEF_CHIP_GROUPS, composeBrief } from "@/lib/studio/briefChips";
 import { composeInstruction } from "@/lib/engine/composeInstruction";
@@ -61,6 +63,8 @@ export interface GeneratorCardProps {
   isBusy: boolean;
   /** Today's budget can't admit a run (server-computed usage). Only the Generate action is disabled. */
   runBlocked?: boolean;
+  /** Plan-included runs left today (null = unlimited, 0 = none/unknown). */
+  includedLeft?: number | null;
   canDelete: boolean;
   showGeometryLock: boolean;
   geometryLock: boolean;
@@ -111,6 +115,7 @@ export function GeneratorCard({
   bestOf,
   briefOpen,
   keywordDraft,
+  includedLeft = 0,
   enhancing,
   enhanceNote,
   uploadingRef,
@@ -137,6 +142,9 @@ export function GeneratorCard({
   const effectiveModelId = modelIds[0];
   const comparing = modelIds.length > 1;
   const generatorCost = estimateLoopCost({ modelIds, resolution: "draft" });
+  // Structural models and masked fill run on the plan's included allowance while it lasts.
+  const onPlan = modelIds.length > 0 && modelIds.every(isIncludedTool);
+  const priceLine = onPlan ? includedPriceNote(includedLeft, generatorCost) : `≈ $${generatorCost.toFixed(2)} per run`;
   // Which secondary pickers this selection exposes comes from the model registry, not from
   // sniffing the id — so a new model brings its own controls with it.
   const controls = controlsFor(modelIds);
@@ -153,7 +161,7 @@ export function GeneratorCard({
       <div className="flex items-center justify-between gap-3 border-b border-neutral-100 bg-neutral-50 px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-neutral-900">{generator.name}</p>
-          <p className="text-[11px] text-neutral-500">≈ ${generatorCost.toFixed(2)} per run</p>
+          <p className="text-[11px] text-neutral-500">{priceLine}</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-[10px] font-medium ring-1 ring-inset ${badge.cls}`}>
           {badge.label}

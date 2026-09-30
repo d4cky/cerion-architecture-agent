@@ -1,12 +1,13 @@
 import { TRACE, QC_DIMENSIONS } from "@/lib/landing/tech";
 import { qcWeightsByWorkflow } from "@/lib/landing/facts";
+import { MIN_TRAINING_IMAGES } from "@/lib/flywheel/cohorts";
 import { TraceWaterfall } from "./tech/TraceWaterfall";
-import { LedgerRace } from "./tech/LedgerRace";
+import { HouseStyle } from "./tech/HouseStyle";
 
 /**
  * How it works, for the people who ask — in Cerion's own terms, never its suppliers'. Three pieces
- * built from the product's own code and tests: a trace of one real revision, a replay of the
- * concurrency test that guards the budget, and the grader's actual weights; then the guarantees.
+ * built from the product's own code: the path one revision takes through the stack, the house-style
+ * loop (its real threshold and schedule), and the grader's actual weights; then the guarantees.
  */
 const DIM_TONE: Record<(typeof QC_DIMENSIONS)[number]["key"], string> = {
   adherence: "#ff5722",
@@ -45,16 +46,16 @@ export function UnderTheHood() {
 
         <div className="mt-24 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center">
           <div>
-            <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">The budget can&apos;t be raced</p>
+            <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">House style</p>
             <h3 className="mt-3 text-balance text-3xl font-semibold leading-tight tracking-[-0.01em] text-cerion-paper sm:text-4xl">
-              Twenty clicks at once. One daily budget.
+              The studio learns your taste.
             </h3>
             <p className="mt-4 text-base leading-relaxed text-white/60">
-              A compare run fires several models in the same instant. If each one checks the budget and then writes its charge, they all read the same
-              starting total — and all get through. Cerion reserves the cost and checks the cap in one locked step, before any model runs.
+              Approve a render or take it to 4K and it counts as endorsed. Once your studio has endorsed {MIN_TRAINING_IMAGES}, a style model trains
+              overnight on those renders alone — no dataset to curate, nothing shared with other studios — and new drafts start from your look.
             </p>
           </div>
-          <LedgerRace />
+          <HouseStyle needed={MIN_TRAINING_IMAGES} />
         </div>
 
         <div className="mt-24 grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center">

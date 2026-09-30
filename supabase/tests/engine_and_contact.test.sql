@@ -1,4 +1,4 @@
--- Assertions for 0031–0034 (engine keys, contact inbox, Improve Cerion, hardening). Run by scripts/test-migrations.sh.
+-- Assertions for 0031–0035 (engine keys, contact inbox, Improve Cerion, hardening, included tools). Run by scripts/test-migrations.sh.
 \set ON_ERROR_STOP 1
 
 CREATE OR REPLACE FUNCTION pg_temp.check(label text, ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -163,3 +163,36 @@ SELECT pg_temp.check('the superseded operator-defaults function is gone',
   NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'profiles_operator_defaults'));
 SELECT pg_temp.check('RLS helpers stay callable for policies',
   has_function_privilege('authenticated', 'is_project_owner(uuid)', 'EXECUTE'));
+
+-- ── 0035: plan-included tools ────────────────────────────────────────────────────────────────
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000d1', 'd1@studio.com');
+SELECT pg_temp.check('the trial plan includes 3 tool runs a day; operators are unlimited',
+  spend_included_limit('trial') = 3 AND spend_included_limit('admin') IS NULL
+  AND (spend_status('00000000-0000-0000-0000-0000000000d1') ->> 'included_limit')::int = 3);
+SELECT pg_temp.check('included run 1', (spend_reserve_included('00000000-0000-0000-0000-0000000000d1', 0.05, 'fal', 'structural-lines') ->> 'ok')::boolean);
+SELECT pg_temp.check('included run 2', (spend_reserve_included('00000000-0000-0000-0000-0000000000d1', 0.05, 'fal', 'surgical-fill') ->> 'ok')::boolean);
+SELECT pg_temp.check('included run 3', (spend_reserve_included('00000000-0000-0000-0000-0000000000d1', 0.12, 'fal', 'enhance-4k') ->> 'ok')::boolean);
+SELECT pg_temp.check('past the allowance an included run is refused as exhausted (the app then meters it)',
+  spend_reserve_included('00000000-0000-0000-0000-0000000000d1', 0.05, 'fal') ->> 'reason' = 'included_exhausted');
+SELECT pg_temp.check('included runs never count toward the user''s spend',
+  (spend_status('00000000-0000-0000-0000-0000000000d1') ->> 'spent')::numeric = 0
+  AND (spend_status('00000000-0000-0000-0000-0000000000d1') ->> 'included_used')::int = 3);
+SELECT pg_temp.check('the whole daily budget is still there for metered models',
+  (spend_reserve('00000000-0000-0000-0000-0000000000d1', 0.5, 'fal') ->> 'ok')::boolean);
+SELECT pg_temp.check('the user list agrees: metered spend only',
+  (SELECT spent FROM spend_status_many(ARRAY['00000000-0000-0000-0000-0000000000d1']::uuid[])) = 0.5);
+SELECT pg_temp.check('included runs still count toward the global backstop',
+  (SELECT sum(cost_usd) FROM spend_ledger WHERE created_at >= spend_day_start() AND released_at IS NULL)
+    = (spend_status('00000000-0000-0000-0000-0000000000d1') ->> 'global_spent')::numeric
+  AND EXISTS (SELECT 1 FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000d1' AND included));
+SELECT spend_release((SELECT id FROM spend_ledger WHERE user_id = '00000000-0000-0000-0000-0000000000d1' AND included ORDER BY created_at LIMIT 1));
+SELECT pg_temp.check('a released included run gives its allowance back',
+  (spend_reserve_included('00000000-0000-0000-0000-0000000000d1', 0.05, 'fal') ->> 'ok')::boolean);
+UPDATE site_settings SET daily_spend_cap_global_usd =
+  (SELECT sum(cost_usd) FROM spend_ledger WHERE created_at >= spend_day_start() AND released_at IS NULL);
+SELECT pg_temp.check('the global backstop stops included runs too',
+  spend_reserve_included('00000000-0000-0000-0000-0000000000ff', 0.05, 'fal') ->> 'reason' = 'spend_cap_exceeded_global');
+UPDATE site_settings SET daily_spend_cap_global_usd = 10;
+SELECT pg_temp.check('browsers cannot book included runs',
+  NOT has_function_privilege('authenticated', 'spend_reserve_included(uuid,numeric,text,text,text)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'spend_reserve_included(uuid,numeric,text,text,text)', 'EXECUTE'));

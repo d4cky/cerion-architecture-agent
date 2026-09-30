@@ -11,7 +11,7 @@ import { ProviderError } from "@/lib/engine/providers/types";
 import { sealJob } from "@/lib/engine/gateway/token";
 import { statusForCode } from "@/lib/engine/gateway/jobs";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
+import { releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 
@@ -66,7 +66,8 @@ export async function POST(
     return NextResponse.json({ error: "not_approved" }, { status: 403 });
 
   const service = createServiceClient();
-  const reservation = await reserveSpend(service, {
+  // 4K Enhance is plan-included: it uses the daily allowance first, then the budget.
+  const reservation = await reserveRun(service, {
     userId: user.id,
     kind: "fal",
     costUsd: ENHANCE_STEP.costUsd,

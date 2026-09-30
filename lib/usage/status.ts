@@ -2,7 +2,7 @@
 // board preflight — and the shape the 402 from the engine gateway carries. Pure and client-safe; the
 // server builds it from the ledger (lib/usage/ledger.ts), the browser only ever displays it.
 // See docs/ACCOUNTS_AND_USAGE.md §4.
-import { MODEL_SPECS } from "@/lib/engine/models/registry";
+import { MODEL_SPECS, isIncludedTool } from "@/lib/engine/models/registry";
 import type { UserTier } from "@/lib/usage/limits";
 
 export type UsageState = "ok" | "low" | "exhausted" | "paused" | "global_paused" | "uncapped";
@@ -29,6 +29,11 @@ export interface UsageStatus {
   cheapestRenderUsd: number;
   /** How many cheapest-model renders still fit today; null = uncapped. */
   rendersLeft: number | null;
+  /**
+   * Plan-included tool runs today (Structural Lines/Depth, Surgical Fill, 4K Enhance): they don't
+   * touch the budget until the allowance is used up. limit/remaining null = unlimited; limit 0 = none.
+   */
+  included: { used: number; limit: number | null; remaining: number | null };
   /** "ledger" normally; "legacy" while the 0030 migration isn't applied (env-var caps). */
   source: "ledger" | "legacy";
 
@@ -74,6 +79,9 @@ export interface UsageInputs {
   resetsAt: string;
   globalCapUsd: number | null;
   globalSpentUsd: number;
+  /** Included tool runs booked today, and the plan's allowance (null = unlimited). Default: none. */
+  includedUsed?: number;
+  includedLimit?: number | null;
   source: UsageStatus["source"];
 }
 
@@ -125,11 +133,58 @@ export function buildUsageStatus(i: UsageInputs, cheapestRenderUsd = CHEAPEST_RE
     state,
     cheapestRenderUsd,
     rendersLeft,
+    included: includedAllowance(i.includedUsed ?? 0, i.includedLimit === undefined ? 0 : i.includedLimit),
     source: i.source,
     todaySpend: spentUsd,
     cap: capUsd,
     remaining: remainingUsd,
   };
+}
+
+function includedAllowance(used: number, limit: number | null): UsageStatus["included"] {
+  const u = Math.max(0, Math.floor(Number.isFinite(used) ? used : 0));
+  const l = limit === null || !Number.isFinite(limit) ? null : Math.max(0, Math.floor(limit));
+  return { used: u, limit: l, remaining: l === null ? null : Math.max(0, l - u) };
+}
+
+/**
+ * Can an included tool run now without touching the budget? Only the service-wide backstop stops
+ * it — a self-set spending limit is about the user's money, which an included run doesn't use.
+ */
+export function canRunIncluded(status: Pick<UsageStatus, "state" | "included">): boolean {
+  if (status.state === "global_paused") return false;
+  return status.included.remaining === null || status.included.remaining > 0;
+}
+
+/**
+ * What a batch of runs will take from the budget: plan-included tools are free while today's
+ * allowance lasts (`includedLeft`; null = unlimited), then priced like any model — the same order
+ * the server books them in (reserveRun).
+ */
+export function meteredCost(modelIds: readonly string[], includedLeft: number | null, costOf: (id: string) => number): number {
+  let left = includedLeft;
+  let sum = 0;
+  for (const id of modelIds) {
+    if (isIncludedTool(id) && (left === null || left > 0)) {
+      if (left !== null) left -= 1;
+      continue;
+    }
+    sum += costOf(id);
+  }
+  return roundUsd(sum);
+}
+
+/** How the studio prices a plan-included tool for this user right now. */
+export function includedPriceNote(includedLeft: number | null, costUsd: number): string {
+  if (includedLeft === null) return "Included in your plan";
+  if (includedLeft > 0) return `Included in your plan · ${includedLeft} left today`;
+  return `${formatUsd(costUsd)} — today's included runs are used`;
+}
+
+/** Today's allowance of included runs as the studio should count it (0 when it can't be used). */
+export function includedLeftNow(status: Pick<UsageStatus, "state" | "included"> | undefined): number | null {
+  if (!status || !canRunIncluded(status)) return 0;
+  return status.included.remaining;
 }
 
 /** Can a request of this estimated cost go through right now? Mirrors spend_reserve's rule. */

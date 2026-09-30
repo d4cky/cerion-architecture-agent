@@ -38,6 +38,11 @@ export interface ModelSpec {
   defaultFor?: InputType[];
   /** Applies the project's trained house style, when one exists. */
   usesHouseStyle?: boolean;
+  /**
+   * Runs on the plan's daily allowance of included tool runs rather than the budget (0035); once
+   * the allowance is used up it's charged `costUsd` like any other model.
+   */
+  includedInPlan?: boolean;
   /** Version links, for the upgrade runbook and saved-style migration. */
   supersedes?: string;
   supersededBy?: string;
@@ -90,6 +95,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     fanOut: false,
     defaultFor: ["lineart_render"],
     usesHouseStyle: true,
+    includedInPlan: true,
   },
   {
     // Depth gives a little freedom to interpret massing into materials/lighting without
@@ -104,6 +110,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     fanOut: false,
     defaultFor: ["massing_render"],
     usesHouseStyle: true,
+    includedInPlan: true,
   },
   {
     // Surgical delta loop: masked inpainting that keeps everything outside the mask
@@ -117,6 +124,7 @@ export const MODEL_SPECS: ModelSpec[] = [
     controls: [],
     fanOut: false,
     usesHouseStyle: true,
+    includedInPlan: true,
   },
 ];
 
@@ -127,11 +135,19 @@ export const MASKED_FILL_MODEL = "surgical-fill";
  * Pipeline steps that produce a version but aren't pickable models. Kept apart from MODEL_SPECS
  * so they never show up in pickers, fan-outs or model counts — only in labels and prices.
  */
-export const ENHANCE_STEP = { id: "enhance-4k", label: "4K Enhance", costUsd: 0.12 } as const;
+export const ENHANCE_STEP = { id: "enhance-4k", label: "4K Enhance", costUsd: 0.12, includedInPlan: true } as const;
 
 // ── Derived lookups ───────────────────────────────────────────────────────────
 
 const BY_ID = new Map<string, ModelSpec>(MODEL_SPECS.map((s) => [s.id, s] as const));
+
+/** Models and steps that run on the plan's included allowance (see ModelSpec.includedInPlan). */
+export const INCLUDED_TOOL_IDS: readonly string[] = [
+  ...MODEL_SPECS.filter((s) => s.includedInPlan).map((s) => s.id),
+  ...(ENHANCE_STEP.includedInPlan ? [ENHANCE_STEP.id] : []),
+];
+
+export const isIncludedTool = (id: string | null | undefined): boolean => !!id && INCLUDED_TOOL_IDS.includes(id);
 
 /** Exact-id lookup — never a substring match, so a new version can't resolve to this one. */
 export function specById(id: string | null | undefined): ModelSpec | undefined {

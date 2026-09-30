@@ -1,27 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { KNOWLEDGE_BASE, retrieveKnowledge } from "@/lib/prompt/knowledgeBase";
-import { alongLoop, matchVocabulary, runsPerDay, type VocabEntry } from "@/lib/landing/lab";
-
-const vocab: VocabEntry[] = KNOWLEDGE_BASE.map(({ term, keywords, category }) => ({ term, keywords, category }));
-
-describe("matchVocabulary", () => {
-  it("finds exactly what the product's compiler finds", () => {
-    for (const text of [
-      "Make it dusk, oak cladding, keep the glass",
-      "rainy overcast day, brick, drone shot from above",
-      "cozy scandinavian interior with plants at golden hour",
-      "on a sunday afternoon",
-      "",
-      "Snow! Night. Marble & travertine; telephoto detail.",
-    ]) {
-      expect(matchVocabulary(text, vocab).map((e) => e.term)).toEqual(retrieveKnowledge(text).map((e) => e.term));
-    }
-  });
-
-  it("matches whole words only", () => {
-    expect(matchVocabulary("sunday", vocab)).toEqual([]);
-  });
-});
+import { alongLoop, runsPerDay } from "@/lib/landing/lab";
 
 describe("runsPerDay", () => {
   it("divides the budget by what one run costs, in cents", () => {

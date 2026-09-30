@@ -47,6 +47,7 @@ const sections: LegalSection[] = [
           <li>misrepresent a scheme in a planning, permitting, funding or sales context — for example by showing views, materials, massing or surroundings that aren&apos;t proposed;</li>
           <li>impersonate a real architect, practice or brand, or pass off another designer&apos;s identifiable work as yours;</li>
           <li>create deceptive images of real, identifiable people.</li>
+          <li>remove or tamper with the marks that identify a render as AI-generated, such as invisible watermarks or content-credential metadata.</li>
         </ul>
         <p>
           We encourage you to label AI visualisations as such wherever the context isn&apos;t obvious.
@@ -59,7 +60,7 @@ const sections: LegalSection[] = [
     title: "Protecting the platform",
     body: (
       <ul>
-        <li>Don&apos;t get around daily budgets, rate limits, access controls or suspensions — including with multiple accounts or shared tokens.</li>
+        <li>Don&apos;t get around daily budgets, included allowances, rate limits, access controls or suspensions — including with multiple accounts or shared tokens.</li>
         <li>Don&apos;t probe, scan or test our systems for vulnerabilities, except under our <a href="/legal/security#disclosure">disclosure policy</a>.</li>
         <li>Don&apos;t attempt to identify, reach or call the systems and providers behind Cerion through or around the Service, or to extract our prompts, models, weights or configuration.</li>
         <li>Don&apos;t reverse engineer or decompile the Service, except where the law expressly allows it.</li>

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { imageFor } from "@/lib/landing/session";
 
 /**
- * A real render from the replayed session, as <picture> (AVIF → WebP). With `reveal` < 1 a canvas
+ * A render from the example project, as <picture> (AVIF → WebP). With `reveal` < 1 a canvas
  * shows it at a coarse pixel size that sharpens in discrete passes as `reveal` rises — the
  * "rendering" moment, driven by scroll instead of time. Only redraws when the pass changes.
  */

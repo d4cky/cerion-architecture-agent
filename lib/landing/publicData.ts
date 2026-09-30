@@ -11,6 +11,8 @@ export interface PlanInfo {
   label: string;
   /** null = no daily limit. */
   dailyCapUsd: number | null;
+  /** Plan-included tool runs a day (structural models, masked fill, 4K); null = unlimited. */
+  includedDaily: number | null;
   description: string | null;
 }
 
@@ -23,8 +25,8 @@ export interface PublicSiteData {
 
 const FALLBACK: PublicSiteData = {
   plans: [
-    { tier: "trial", label: "Trial", dailyCapUsd: 0.5, description: "Try every workflow at draft resolution." },
-    { tier: "paid", label: "Studio", dailyCapUsd: 5, description: "Daily headroom for real project work." },
+    { tier: "trial", label: "Trial", dailyCapUsd: 0.5, includedDaily: 3, description: "Try every workflow at draft resolution." },
+    { tier: "paid", label: "Studio", dailyCapUsd: 5, includedDaily: 25, description: "Daily headroom for real project work." },
   ],
   signupsOpen: true,
   autoApprove: false,
@@ -37,16 +39,27 @@ export async function getPublicSiteData(): Promise<PublicSiteData> {
   try {
     const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const [plansRes, siteRes] = await Promise.all([
-      sb.from("tier_limits").select("tier, daily_cap_usd, label, description"),
+      // "*" so this reads before and after 0035 adds included_daily.
+      sb.from("tier_limits").select("*"),
       // "*" so this works before and after 0029 adds auto_approve_signups.
       sb.from("site_settings").select("*").eq("id", true).maybeSingle(),
     ]);
-    const plans = ((plansRes.data ?? []) as { tier: UserTier; daily_cap_usd: number | string | null; label: string | null; description: string | null }[])
+    const plans = (
+      (plansRes.data ?? []) as {
+        tier: UserTier;
+        daily_cap_usd: number | string | null;
+        included_daily?: number | null;
+        label: string | null;
+        description: string | null;
+      }[]
+    )
       .filter((p) => p.tier !== "admin")
       .map((p) => ({
         tier: p.tier,
         label: p.label?.trim() || defaultPlanLabel(p.tier),
         dailyCapUsd: p.daily_cap_usd === null ? null : Number(p.daily_cap_usd),
+        // Before 0035 there is no allowance: the tools are metered like any model.
+        includedDaily: p.included_daily === undefined ? 0 : p.included_daily,
         description: p.description,
       }))
       .sort((a, b) => (a.dailyCapUsd ?? Infinity) - (b.dailyCapUsd ?? Infinity));

@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { engineJobSchema } from "@/lib/validation";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
+import { releaseSpend, reserveRun, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { logEvent } from "@/lib/events";
 import { specById } from "@/lib/engine/models/registry";
@@ -59,8 +59,8 @@ export async function POST(req: NextRequest) {
 
   // 6. Reserve the model's price BEFORE queueing. spend_reserve checks `spent + cost <= cap` and
   //    books it in one critical section, so a Compare run's parallel submits can't all squeeze
-  //    through on the same pre-run total.
-  const reservation = await reserveSpend(service, {
+  //    through on the same pre-run total. Plan-included tools draw on the daily allowance first.
+  const reservation = await reserveRun(service, {
     userId: user.id,
     kind: "fal",
     costUsd: spec.costUsd,

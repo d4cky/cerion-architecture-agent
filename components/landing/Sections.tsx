@@ -42,7 +42,8 @@ export function Workflows() {
 const fmt = (n: number) => `$${n.toFixed(2)}`;
 
 export function Pricing({ data }: { data: PublicSiteData }) {
-  const active = MODEL_SPECS.filter((m) => m.status !== "retired");
+  // Metered models only: the structural models, masked fill and 4K run on the plan's allowance.
+  const active = MODEL_SPECS.filter((m) => m.status !== "retired" && !m.includedInPlan);
   const cheapest = Math.min(...active.map((m) => m.costUsd));
   const priciest = Math.max(...active.map((m) => m.costUsd));
   return (
@@ -54,7 +55,8 @@ export function Pricing({ data }: { data: PublicSiteData }) {
         </h2>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/60 sm:text-lg">
           Each plan comes with a daily rendering budget. A render costs between {fmt(cheapest)} and {fmt(priciest)} depending on the model — the studio shows the
-          price before you press Generate, and what&apos;s left after. It resets at midnight UTC.
+          price before you press Generate, and what&apos;s left after. The precision tools — structural models, masked edits and 4K — are included in the
+          plan every day, on top of the budget. It all resets at midnight UTC.
         </p>
 
         <div className="mt-14 grid gap-px overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.07] md:grid-cols-2">
@@ -70,12 +72,18 @@ export function Pricing({ data }: { data: PublicSiteData }) {
                   ≈ {Math.floor(p.dailyCapUsd / cheapest)} standard renders, or {Math.floor(p.dailyCapUsd / priciest)} on the most detailed model
                 </p>
               )}
+              {p.includedDaily !== 0 && (
+                <p className="mt-2 text-sm text-white/55">
+                  + {p.includedDaily === null ? "unlimited" : p.includedDaily} included tool runs a day — structural models, masked edits, 4K
+                </p>
+              )}
               {p.description && <p className="mt-6 text-base text-white/70">{p.description}</p>}
             </div>
           ))}
         </div>
 
-        <ul className="mt-10 grid gap-6 text-sm text-white/60 sm:grid-cols-3">
+        <ul className="mt-10 grid gap-6 text-sm text-white/60 sm:grid-cols-2 lg:grid-cols-4">
+          <li><span className="block font-medium text-cerion-paper">Precision tools included.</span>Line and massing renders, masked edits and 4K don&apos;t touch the budget until the day&apos;s included runs are used.</li>
           <li><span className="block font-medium text-cerion-paper">Checked before it runs.</span>A render that doesn&apos;t fit today&apos;s budget is stopped before it costs anything.</li>
           <li><span className="block font-medium text-cerion-paper">Failed renders are free.</span>If a model rejects the job, the reservation is released.</li>
           <li><span className="block font-medium text-cerion-paper">Your own ceiling.</span>Set a lower daily limit yourself, or pause spending entirely.</li>

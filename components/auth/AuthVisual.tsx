@@ -1,16 +1,16 @@
 import { PixelReveal } from "@/components/brand/PixelReveal";
-import { imageFor, V4 } from "@/lib/landing/session";
+import { EXAMPLE_NOTE, imageFor, V4 } from "@/lib/landing/session";
 
 /**
- * Right-hand panel on the auth screens: a real render from the session the landing page replays,
- * resolving pass by pass inside the studio's own viewport chrome (version, model, QC score).
+ * Right-hand panel on the auth screens: a render from the landing page's example project (no one's
+ * account), resolving pass by pass inside the studio's own viewport chrome (version, model, QC).
  */
 export function AuthVisual() {
   return (
     <div className="absolute inset-0">
       <PixelReveal
         src={imageFor(V4).full}
-        alt={`“${V4.title}” — a render produced in Cerion with ${V4.modelLabel}.`}
+        alt={`“${V4.title}” — ${EXAMPLE_NOTE}`}
         className="absolute inset-0"
         passMs={110}
         delayMs={250}
@@ -39,6 +39,7 @@ export function AuthVisual() {
             </span>
           ))}
         </div>
+        <p className="mt-4 text-[11px] text-white/45">{EXAMPLE_NOTE}</p>
       </div>
     </div>
   );

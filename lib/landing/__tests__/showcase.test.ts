@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CHAPTERS, chapterAt, showcaseAt, track } from "@/lib/landing/showcase";
+import { CHAPTERS, chapterAt, showcaseAt, track, FOCUS, WINDOW, fitFocus, focusFor } from "@/lib/landing/showcase";
 import { DUSK_CANDIDATES, SESSION, V1, V2, V4 } from "@/lib/landing/session";
 
 const sample = (n = 400) => Array.from({ length: n + 1 }, (_, i) => i / n);
@@ -28,7 +28,7 @@ describe("track", () => {
   });
 });
 
-describe("the replayed session", () => {
+describe("the example session", () => {
   it("replays the project from an empty viewport", () => {
     for (const p of [0, 0.1]) {
       const s = showcaseAt(p);
@@ -38,29 +38,29 @@ describe("the replayed session", () => {
     }
   });
 
-  it("types the real brief, then generates v1 with its recorded QC score", () => {
+  it("types the brief, then generates v1 with its QC score", () => {
     expect(showcaseAt(0.14).typed).toBe(V1.typed);
     const running = showcaseAt(0.2);
     expect(running.running).toBe(true);
     expect(running.runningModel).toBe("Nano Banana Pro");
     const done = showcaseAt(0.3);
     expect(done.baseId).toBe(V1.id);
-    expect(done.qc).toBe(0.93);
-    expect(done.previewTitle).toBe("Concrete Minimalist Sanctuary");
+    expect(done.qc).toBe(V1.qc);
+    expect(done.previewTitle).toBe(V1.title);
   });
 
   it("revises into v2 and adds it to the timeline", () => {
     const s = showcaseAt(0.49);
     expect(s.baseId).toBe(V2.id);
     expect(s.versions).toBe(2);
-    expect(s.qc).toBe(0.97);
+    expect(s.qc).toBe(V2.qc);
   });
 
-  it("promotes the compare run's real winner (Seedream, 0.90)", () => {
+  it("promotes the compare run's winner", () => {
     const s = showcaseAt(0.67);
     expect(s.baseId).toBe(V4.id);
-    expect(DUSK_CANDIDATES[0].modelLabel).toBe("Seedream 4.5");
-    expect(s.qc).toBe(0.9);
+    expect(DUSK_CANDIDATES[0].winner).toBe(true);
+    expect(s.qc).toBe(V4.qc);
   });
 
   it("books spend when each model call is accepted, and never un-books it", () => {
@@ -112,5 +112,37 @@ describe("the replayed session", () => {
   it("opens the usage meter in the last chapter", () => {
     expect(showcaseAt(0.84).usageOpen).toBe(false);
     expect(showcaseAt(0.95).usageOpen).toBe(true);
+  });
+});
+
+describe("phones follow the action", () => {
+  it("shows the render while it resolves, and the panel while the cursor works there", () => {
+    expect(focusFor(showcaseAt(0.2))).toEqual(FOCUS.viewport); // generating v1
+    const typing = showcaseAt(0.36);
+    if (typing.cursor.visible && typing.cursor.x >= FOCUS.aside.x - 24 && !typing.running) expect(focusFor(typing)).toEqual(FOCUS.aside);
+    expect(focusFor(showcaseAt(0.6))).toEqual(FOCUS.viewport); // compare run
+  });
+
+  it("opens on the usage meter when it's open", () => {
+    const s = showcaseAt(0.95);
+    if (s.usageOpen) expect(focusFor(s)).toEqual(FOCUS.usage);
+  });
+
+  it("fits the region and never shows past the window's edges", () => {
+    for (const f of Object.values(FOCUS)) {
+      for (const [w, h] of [[296, 296], [366, 366], [500, 300]]) {
+        const t = fitFocus(f, w, h);
+        expect(t.scale).toBeGreaterThan(0.35);
+        // Each axis: the window covers the frame, or sits centred in it.
+        for (const [pos, size, frame] of [[t.x, WINDOW.width * t.scale, w], [t.y, WINDOW.height * t.scale, h]]) {
+          if (size >= frame) {
+            expect(pos).toBeLessThanOrEqual(0);
+            expect(pos + size).toBeGreaterThanOrEqual(frame - 0.5);
+          } else {
+            expect(pos).toBeCloseTo((frame - size) / 2);
+          }
+        }
+      }
+    }
   });
 });

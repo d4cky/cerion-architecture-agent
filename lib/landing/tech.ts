@@ -1,6 +1,6 @@
 // The landing page's "how it works" section, as data. Client-safe: no model registry, no vendor or
 // infrastructure names — the page explains what Cerion does, not whose machines it runs on. The
-// steps are the real generation path, the concurrency figures are what the test suite asserts.
+// steps are the real generation path.
 // Build-time facts that need the model registry live in ./facts.ts (server components only).
 import { V1, V2 } from "@/lib/landing/session";
 
@@ -23,7 +23,7 @@ export interface TraceSpan {
 
 const cost = (n: number) => `$${n.toFixed(2)}`;
 
-/** The v2 revision of the replayed session ("Nordic Concrete Oak Harmony"), step by step. */
+/** The v2 revision of the example project, step by step. */
 export const TRACE: readonly TraceSpan[] = [
   {
     id: "compose",
@@ -117,38 +117,6 @@ export const LAYER_LABEL: Record<SpanLayer, string> = {
   vault: "Vault",
   critic: "Critic",
 };
-
-// ── The ledger race ──────────────────────────────────────────────────────────────────────────────
-
-export interface RaceResult {
-  /** Per request, in arrival order: admitted or refused. */
-  admitted: boolean[];
-  spentUsd: number;
-}
-
-/**
- * N requests hit one budget at the same moment.
- *
- * - `checkThenWrite` (the old way): every request reads today's total before any of them has
- *   written, so each sees the same starting figure — the worst case admits all of them.
- * - `atomic` (spend_reserve): requests are serialised; each is checked against what the ones
- *   before it reserved, so exactly floor(cap / cost) get through.
- */
-export function race(mode: "checkThenWrite" | "atomic", n: number, costUsd: number, capUsd: number): RaceResult {
-  const admitted: boolean[] = [];
-  let spent = 0;
-  const cents = (x: number) => Math.round(x * 100);
-  for (let i = 0; i < n; i++) {
-    const seen = mode === "atomic" ? spent : 0;
-    const ok = cents(seen + costUsd) <= cents(capUsd);
-    admitted.push(ok);
-    if (ok) spent += costUsd;
-  }
-  return { admitted, spentUsd: Math.round(spent * 100) / 100 };
-}
-
-/** The scenario scripts/test-migrations.sh runs against Postgres: 20 parallel $0.15 submits, $0.50 cap. */
-export const RACE = { requests: 20, costUsd: 0.15, capUsd: 0.5 } as const;
 
 // ── What "good" means, per workflow ──────────────────────────────────────────────────────────────
 

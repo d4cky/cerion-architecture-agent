@@ -1,18 +1,11 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { NextConfig } from "next";
 
-// The landing page replays real renders (lib/landing/session.ts). Their optimised copies ship in
-// public/landing/real once scripts/landing/fetch-renders.mjs has run; until then the page serves
-// them from the R2 CDN through the image optimiser, which needs the CDN host allowed below.
-const landingRendersLocal = fs.existsSync(path.join(process.cwd(), "public/landing/real/manifest.json"));
 const r2Base = process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL?.replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   // Expose git SHA on Vercel so UI/API can confirm which deployment is live.
   env: {
     NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "local",
-    NEXT_PUBLIC_LANDING_RENDERS: landingRendersLocal ? "local" : "cdn",
   },
 
   images: {
@@ -25,7 +18,6 @@ const nextConfig: NextConfig = {
   // `.node` binaries into the serverless function — bundling silently drops the linux binary on
   // Vercel, which made thumbnail generation throw (and, being best-effort, fail silently).
   serverExternalPackages: ["sharp"],
-  // Product renders are plain <img> from the CDN; the optimiser above is only for the landing page.
 
   // Don't advertise the framework version.
   poweredByHeader: false,
