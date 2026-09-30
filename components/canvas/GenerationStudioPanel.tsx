@@ -29,7 +29,7 @@ import { CollapsedGeneratorCard } from "./studio/CollapsedGeneratorCard";
 import { StyleLibrary } from "./studio/StyleLibrary";
 import { isGenerationBlocked, useUsageStatus } from "@/hooks/useUsageStatus";
 import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
-import { formatUsd } from "@/lib/usage/status";
+import { canRunIncluded, formatUsd, includedLeftNow, meteredCost } from "@/lib/usage/status";
 
 // Card JSX lives in ./studio/*; the pure logic (types, model filtering, submit options) in
 // lib/studio/generatorCard.ts. Re-exported so existing importers keep working.
@@ -231,15 +231,22 @@ export function GenerationStudioPanel({
     );
   }
 
-  const estimatedCost = generators.reduce(
-    (sum, g) => sum + estimateLoopCost({ modelIds: getGeneratorModelIds(g), resolution: "draft" as Resolution }),
-    0,
-  );
   const readyCount = generators.filter((g) => g.prompt.trim()).length;
   const isBusy = disabled || runningAll;
   // Server-computed usage decides whether anything can run; editing prompts stays available.
   const { data: usage } = useUsageStatus();
-  const runBlocked = isGenerationBlocked(usage);
+  // Plan-included tools (structural models, masked fill) don't draw on the budget while today's
+  // allowance lasts, so they neither count toward the estimate nor get blocked by a spent budget.
+  const includedLeft = includedLeftNow(usage);
+  const readyModelIds = generators.filter((g) => g.prompt.trim()).flatMap((g) => getGeneratorModelIds(g));
+  const estimatedCost = meteredCost(
+    generators.flatMap((g) => getGeneratorModelIds(g)),
+    includedLeft,
+    (id) => estimateLoopCost({ modelIds: [id], resolution: "draft" as Resolution }),
+  );
+  const onAllowance = (ids: string[]) => ids.length > 0 && !!usage && canRunIncluded(usage) && meteredCost(ids, includedLeft, () => 1) === 0;
+  const budgetBlocked = isGenerationBlocked(usage);
+  const runBlocked = budgetBlocked && !onAllowance(readyModelIds);
   const overRemaining =
     !!usage && usage.remainingUsd !== null && !runBlocked && estimatedCost > usage.remainingUsd + 1e-9;
 
@@ -437,7 +444,8 @@ export function GenerationStudioPanel({
                 cardStatus={cardStatuses[generator.id]}
                 inputKind={inputKind}
                 isBusy={isBusy}
-                runBlocked={runBlocked}
+                runBlocked={budgetBlocked && !onAllowance(getGeneratorModelIds(generator))}
+                includedLeft={includedLeft}
                 canDelete={generators.length > 1}
                 showGeometryLock={showGeometryLock}
                 geometryLock={geometryLock}
@@ -478,7 +486,7 @@ export function GenerationStudioPanel({
                 badge={statusBadge(cardStatuses[generator.id], generator.status)}
                 hasResults={candidates.some((c) => c.generatorId === generator.id && c.imageUrl)}
                 isBusy={isBusy}
-                runBlocked={runBlocked}
+                runBlocked={budgetBlocked && !onAllowance(getGeneratorModelIds(generator))}
                 onOpen={() => setActiveId(generator.id)}
                 onRun={() => void runGenerator(generator)}
               />

@@ -1,26 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { RACE, TRACE, race } from "@/lib/landing/tech";
+import { TRACE } from "@/lib/landing/tech";
 import { modelPrices, productFacts, qcWeightsByWorkflow } from "@/lib/landing/facts";
-
-describe("the ledger race", () => {
-  it("admits exactly what fits when reservations are atomic (the migration test's assertion)", () => {
-    const r = race("atomic", RACE.requests, RACE.costUsd, RACE.capUsd);
-    expect(r.admitted.filter(Boolean)).toHaveLength(3);
-    expect(r.spentUsd).toBe(0.45);
-    expect(r.admitted.slice(0, 3)).toEqual([true, true, true]);
-  });
-
-  it("lets every request through in the check-then-write worst case", () => {
-    const r = race("checkThenWrite", RACE.requests, RACE.costUsd, RACE.capUsd);
-    expect(r.admitted.every(Boolean)).toBe(true);
-    expect(r.spentUsd).toBe(3);
-  });
-
-  it("admits a request that lands exactly on the cap, and nothing with $0 left", () => {
-    expect(race("atomic", 3, 0.25, 0.5).admitted).toEqual([true, true, false]);
-    expect(race("atomic", 2, 0.03, 0).admitted).toEqual([false, false]);
-  });
-});
 
 describe("the trace", () => {
   it("is ordered, contiguous and spans the whole axis", () => {

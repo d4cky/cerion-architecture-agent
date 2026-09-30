@@ -33,7 +33,7 @@ vi.mock("@/lib/usage/enforce", () => ({ readUserCapInputs: async () => state.acc
 vi.mock("@/lib/usage/ledger", () => {
   const spent = () => state.ledger.filter((r) => !r.released).reduce((s, r) => s + r.costUsd, 0);
   return {
-    reserveSpend: async (_sb: unknown, r: { costUsd: number; model?: string | null }) => {
+    reserveRun: async (_sb: unknown, r: { costUsd: number; model?: string | null }) => {
       const s = spent();
       const cap = state.cap;
       const resetsAt = "2026-10-01T00:00:00.000Z";

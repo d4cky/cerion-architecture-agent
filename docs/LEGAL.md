@@ -60,9 +60,15 @@ these are published. The contact form works with none of them set.
 6. **Liability cap** (greater of 12 months' fees or USD 100), **governing law**, consumer carve-outs
    — counsel to adjust per jurisdiction, especially if you sell to consumers in the EU/UK.
 7. **Billing terms** — the Terms describe paid plans generically; update when billing launches.
+   The Terms (§Budgets and fees) also describe the plan-included allowance for the precision tools.
+   It is a daily number of runs that doesn't carry over, while API renders are always priced. Keep
+   that wording in step with `tier_limits.included_daily` (docs/ACCOUNTS_AND_USAGE.md §4.1).
 8. **Cookie list** (`/legal/cookies`) must track the code: auth session cookies, the Turnstile
    cookie when enabled, and the three localStorage/sessionStorage keys listed. Adding analytics or
    any non-essential cookie requires a consent banner first (ePrivacy/PECR).
+9. **Machine-readable marking of AI images (EU AI Act Art. 50(2), from 2 Aug 2026).** Ask counsel
+   whether Cerion is in scope as a provider, and whether to add C2PA content credentials to
+   exported renders. See docs/AI_POLICY.md §5.
 
 ## 4. Updating the pages
 
@@ -101,3 +107,10 @@ it, confirm with counsel:
    name clients. Keep training access restricted to named people, and filter or blur where needed.
 5. **Dataset hygiene.** The policies promise datasets are rebuilt at least every 12 months so
    opt-outs and deletions drop out — delete old exports on that schedule.
+
+## 6. AI Acceptable Use Policy
+
+`/legal/acceptable-use` is the single AI Acceptable Use Policy for everyone: users, shared-project
+members, API users and Cerion's own team. docs/AI_POLICY.md maps it to ISO/IEC 42001, NIST AI RMF
+and the EU AI Act. It also lists what enforces each promise and the upstream model policies the
+page must cover.

@@ -20,7 +20,7 @@ function sections(): LegalSection[] {
           <p>
             These Terms are an agreement between you and <Operator /> (&ldquo;Cerion&rdquo;, &ldquo;we&rdquo;) for the use of the Cerion website,
             studio, CAD plugins and API (the &ldquo;Service&rdquo;). By creating an account or using the Service you accept them, together with the{" "}
-            <a href="/legal/acceptable-use">Acceptable Use Policy</a> and the <a href="/legal/ai">AI &amp; Your Content</a> terms, which form part of
+            <a href="/legal/acceptable-use">AI Acceptable Use Policy</a> and the <a href="/legal/ai">AI &amp; Your Content</a> terms, which form part of
             them. Our <a href="/privacy">Privacy Policy</a> explains how we handle personal data.
           </p>
           <p>
@@ -71,6 +71,12 @@ function sections(): LegalSection[] {
             Each plan includes a daily rendering budget. The price of a render is shown before you run it; it is reserved when the render starts and
             counted against that day&apos;s budget (days reset at 00:00 UTC). If a model refuses a job before running it, the reservation is released.
             You can set a lower personal limit, or pause spending, at any time.
+          </p>
+          <p>
+            Each plan also includes a daily allowance of included tool runs — the structural models, masked edits and 4K enhancement, as listed on the{" "}
+            <a href="/legal/ai#models">AI page</a>. While the day&apos;s allowance lasts they don&apos;t count against your budget; after that they are priced like
+            any other render. Allowances are for your own use in the studio (API renders are always priced), don&apos;t carry over, and are subject to the
+            same fair-use and acceptable-use rules as everything else.
           </p>
           <p>
             Paid plans, prices and billing terms are shown before you incur any charge. Fees are exclusive of taxes unless stated. Renders already run are
@@ -164,7 +170,7 @@ function sections(): LegalSection[] {
       title: "Acceptable use",
       body: (
         <p>
-          You must follow the <a href="/legal/acceptable-use">Acceptable Use Policy</a>. We may remove content or restrict use that breaks it.
+          You must follow the <a href="/legal/acceptable-use">AI Acceptable Use Policy</a>. We may remove content or restrict use that breaks it.
         </p>
       ),
     },

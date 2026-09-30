@@ -41,7 +41,7 @@ export const contactHref = (topic?: string) => (topic ? `/contact?topic=${topic}
 export const LEGAL_DOCS = [
   { href: "/terms", title: "Terms of Service", blurb: "The agreement between you and Cerion: accounts, budgets, content, liability." },
   { href: "/privacy", title: "Privacy Policy", blurb: "What we collect, why, who processes it for us, and your rights." },
-  { href: "/legal/acceptable-use", title: "Acceptable Use", blurb: "What you can't do with Cerion, and how we enforce it." },
+  { href: "/legal/acceptable-use", title: "AI Acceptable Use", blurb: "How everyone, our team included, may use Cerion's AI." },
   { href: "/legal/ai", title: "AI & Your Content", blurb: "How the models use your images and prompts, who owns the renders, and the limits of AI output." },
   { href: "/legal/cookies", title: "Cookies & Storage", blurb: "The few strictly necessary cookies we use — no tracking, no ads." },
   { href: "/legal/security", title: "Security & Disclosure", blurb: "How we protect your work, and how to report a vulnerability." },

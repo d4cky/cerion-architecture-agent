@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RenderImage } from "@/components/landing/studio/RenderImage";
-import { V1, V2 } from "@/lib/landing/session";
+import { MASK_EDIT, V1 } from "@/lib/landing/session";
 import { prefersReducedMotion } from "@/components/landing/useSectionProgress";
 
 /**
  * Paint over part of the image; only that part changes. The brush draws into a small mask canvas
  * that becomes a CSS mask over the revised version, so the painted region resolves in render passes
- * and everything outside it stays exactly as it was. Illustrated with two real versions of the
- * replayed project.
+ * and everything outside it stays exactly as it was. Illustrated with the example project: v1 and a
+ * masked edit of it that recladded the upper volume in charred timber.
  */
 const MASK_W = 160;
 const MASK_H = 90;
@@ -112,7 +112,7 @@ export function MaskBrush() {
         onPointerUp={onUp}
         onPointerCancel={onUp}
         role="img"
-        aria-label={`Paint over the render to change only that area: ${V1.title}, revised to ${V2.title} inside the mask`}
+        aria-label={`Paint over the render to change only that area: ${V1.title}, recladded in charred timber inside the mask`}
       >
         <RenderImage id={V1.id} alt="" lazy className="absolute inset-0" />
         {mask && (
@@ -120,17 +120,17 @@ export function MaskBrush() {
             {phase === "painting" ? (
               <div className="absolute inset-0 bg-cerion-accent/45" />
             ) : (
-              <RenderImage id={V2.id} alt="" lazy reveal={reveal} className="absolute inset-0" />
+              <RenderImage id={MASK_EDIT.id} alt="" lazy reveal={reveal} className="absolute inset-0" />
             )}
           </div>
         )}
         {!painted && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-black/65 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">Paint over any part of the building</span>
+            <span className="rounded-full bg-black/65 px-3.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm">Paint over the upper, timber-clad volume</span>
           </div>
         )}
         <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-white">
-          {phase === "rendered" ? `${V1.label} + masked ${V2.label}` : V1.label}
+          {phase === "rendered" ? `${V1.label} + masked edit` : V1.label}
         </span>
       </div>
       <div className="flex items-center justify-between gap-3 px-5 py-3 text-xs text-white/55 sm:px-6">

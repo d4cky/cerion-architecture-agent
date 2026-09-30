@@ -16,7 +16,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
-import { buildPavilion, type CameraSpec, type Pavilion } from "./pavilion";
+import { buildPavilion, type CameraSpec, type Pavilion, type PavilionMood } from "./pavilion";
 import { paintPavilionMaps } from "./textures";
 import { heroCamera, heroLookAt, heroOrbitAt, sweepAt, worldAt, type HeroLook } from "./story";
 
@@ -279,13 +279,26 @@ export function createHeroScene(
 export async function createStillRenderer(
   canvas: HTMLCanvasElement,
 ): Promise<
-  (p: number, world: 0 | 1, width: number, height: number, sweep?: number | null, cameraP?: number, shift?: boolean, camera?: CameraSpec) => void
+  (
+    p: number,
+    world: 0 | 1,
+    width: number,
+    height: number,
+    sweep?: number | null,
+    cameraP?: number,
+    shift?: boolean,
+    camera?: CameraSpec,
+    mood?: PavilionMood,
+    cladding?: string | null,
+  ) => void
 > {
   const renderer = new WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setClearColor(0x0b0d10, 1);
   const frames = await createFrameRenderer(renderer, { shadowSize: 4096, reflectionSize: 2048, aoSamples: 16 });
-  return (p, world, width, height, sweep = null, cameraP = p, shift = true, camera) => {
+  return (p, world, width, height, sweep = null, cameraP = p, shift = true, camera, mood = "dusk", cladding = null) => {
     frames.setSize(width, height, 1);
+    frames.pavilion.setMood(mood);
+    frames.pavilion.setCladding(cladding);
     // `camera` overrides the story's camera — the stills tool's close-up mode, for detail work.
     const cam = camera ?? heroCamera(heroOrbitAt(cameraP), width / height);
     // Stills are rendered centred; the page applies the lens shift as a CSS translate (Hero.tsx).

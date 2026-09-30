@@ -118,6 +118,16 @@ export function UsageMeter() {
               <dt className="text-neutral-500">One standard render</dt>
               <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatUsd(data.cheapestRenderUsd)}</dd>
             </div>
+            {data.included.limit !== 0 && (
+              <div className="flex justify-between">
+                <dt className="text-neutral-500" title="Structural Lines, Structural Depth, Surgical Fill and 4K Enhance — they don't use the budget">
+                  Included tool runs left
+                </dt>
+                <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">
+                  {data.included.remaining === null ? "Unlimited" : `${data.included.remaining} of ${data.included.limit}`}
+                </dd>
+              </div>
+            )}
             {data.selfCapUsd !== null && (
               <div className="flex justify-between">
                 <dt className="text-neutral-500">Your own limit</dt>

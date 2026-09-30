@@ -12,12 +12,22 @@ import { sumLedgerTodayUsd, todayStartIso } from "@/lib/spend";
 import { readUserCapInputs } from "@/lib/usage/enforce";
 import { asTier, effectiveUserCap, globalCapUsd, tierCapUsd, type UserTier } from "@/lib/usage/limits";
 import { buildUsageStatus, roundUsd, type UsageStatus } from "@/lib/usage/status";
+import { isIncludedTool } from "@/lib/engine/models/registry";
 
 export type SpendKind = "fal" | "ai";
 export type RefusalReason = "spend_cap_exceeded_per_user" | "spend_cap_exceeded_global";
 
 export type Reservation =
-  | { ok: true; id: string; spentUsd: number; capUsd: number | null; costUsd: number; resetsAt: string }
+  | {
+      ok: true;
+      id: string;
+      spentUsd: number;
+      capUsd: number | null;
+      costUsd: number;
+      resetsAt: string;
+      /** Booked on the plan's included allowance, not the budget (spentUsd/capUsd don't apply). */
+      included?: boolean;
+    }
   | { ok: false; reason: RefusalReason; spentUsd: number; capUsd: number; costUsd: number; resetsAt: string };
 
 interface PgError {
@@ -57,6 +67,8 @@ interface StatusRow {
   spent: number | string;
   global_cap: number | string | null;
   global_spent: number | string;
+  included_used?: number | string;
+  included_limit?: number | string | null;
   resets_at: string;
 }
 
@@ -75,6 +87,9 @@ export async function getUsageStatus(service: SupabaseClient, userId: string): P
       resetsAt: new Date(r.resets_at).toISOString(),
       globalCapUsd: numOrNull(r.global_cap),
       globalSpentUsd: num(r.global_spent),
+      // Absent before 0035: no allowance (included tools are simply metered).
+      includedUsed: num(r.included_used),
+      includedLimit: r.included_used === undefined ? 0 : numOrNull(r.included_limit),
       source: "ledger",
     });
   }
@@ -161,6 +176,39 @@ export async function reserveSpend(
     costUsd,
     resetsAt,
   };
+}
+
+/**
+ * Book one run of `model`. A plan-included tool (Structural Lines/Depth, Surgical Fill, 4K Enhance)
+ * first draws on the plan's daily allowance; once that's used up — or before 0035 is applied — it
+ * is booked against the budget at its normal price, like every other model.
+ */
+export async function reserveRun(
+  service: SupabaseClient,
+  r: { userId: string; costUsd: number; kind: SpendKind; model: string; target?: string | null },
+): Promise<Reservation> {
+  if (isIncludedTool(r.model)) {
+    const costUsd = roundUsd(Math.max(0, Number.isFinite(r.costUsd) ? r.costUsd : 0));
+    const { data, error } = await service.rpc("spend_reserve_included", {
+      p_user: r.userId,
+      p_cost: costUsd,
+      p_kind: r.kind,
+      p_model: r.model,
+      p_target: r.target ?? null,
+    });
+    if (!error && data) {
+      const d = data as { ok: boolean; id?: string; reason?: string; spent?: unknown; cap?: unknown; resets_at: string };
+      const resetsAt = new Date(d.resets_at).toISOString();
+      if (d.ok && d.id) return { ok: true, id: d.id, included: true, spentUsd: 0, capUsd: null, costUsd, resetsAt };
+      if (d.reason === "spend_cap_exceeded_global") {
+        return { ok: false, reason: "spend_cap_exceeded_global", spentUsd: num(d.spent), capUsd: num(d.cap), costUsd, resetsAt };
+      }
+      // included_exhausted: today's allowance is used up — meter it below.
+    } else if (error && !isMissingFunction(error)) {
+      throw new Error(`spend_reserve_included failed: ${error.message}`);
+    }
+  }
+  return reserveSpend(service, r);
 }
 
 /** The request never reached a model: stop counting it. Idempotent. Never throws. */

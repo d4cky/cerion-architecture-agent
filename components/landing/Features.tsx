@@ -1,19 +1,17 @@
-import { KNOWLEDGE_BASE } from "@/lib/prompt/knowledgeBase";
-import { MIN_TRAINING_IMAGES } from "@/lib/flywheel/cohorts";
 import { modelPrices } from "@/lib/landing/facts";
 import type { PublicSiteData } from "@/lib/landing/publicData";
-import type { VocabEntry } from "@/lib/landing/lab";
-import { BriefCompiler } from "./lab/BriefCompiler";
+import { VersionTree } from "./lab/VersionTree";
 import { MaskBrush } from "./lab/MaskBrush";
-import { BlindCompare } from "./lab/BlindCompare";
+import { GeometryCheck } from "./lab/GeometryCheck";
 import { BudgetPlanner } from "./lab/BudgetPlanner";
 import { LiveReview } from "./lab/LiveReview";
 
 /**
- * The studio, hands-on: five things Cerion does, running on the page — type a brief, paint a mask,
- * judge a compare run, plan a day's budget, sit in on a review. Nothing is sent anywhere. Server
- * component: it hands each demo only the data it needs (the vocabulary's terms and keywords, never
- * the phrasing the compiler adds; model display names and prices, never provider ids).
+ * The studio, hands-on: five things Cerion does that most AI renderers don't — branch any version,
+ * paint a mask, check the render against the drawing, plan a day's budget, sit in on a review —
+ * running on the page with the example project. Nothing is sent anywhere and no account is touched.
+ * Server component: it hands each demo only the data it needs (model display names and prices,
+ * never provider ids).
  */
 function Card({ className = "", eyebrow, title, body, children }: { className?: string; eyebrow: string; title: string; body: string; children: React.ReactNode }) {
   return (
@@ -30,15 +28,14 @@ function Card({ className = "", eyebrow, title, body, children }: { className?: 
 
 const ALSO = [
   { title: "Enhance to 4K", body: "Explore at draft resolution; take the keeper to 4K." },
-  { title: "Your house style", body: `From ${MIN_TRAINING_IMAGES} renders you stand behind, a style model for your practice.` },
+  { title: "Compare models", body: "Send one instruction to several models at once; the critic ranks what comes back." },
+  { title: "Structured briefs", body: "Loose words become materials, light, weather, camera and mood — the building stays locked." },
   { title: "Presentation boards", body: "Lay versions out on a titled board for the client meeting." },
   { title: "Batch runs", body: "Queue several instructions across a project in one go." },
-  { title: "Render insights", body: "Quality, spend and model performance over time." },
   { title: "From your CAD", body: "Render straight from the viewport with a personal API token." },
 ];
 
 export function Features({ data }: { data: PublicSiteData }) {
-  const vocab: VocabEntry[] = KNOWLEDGE_BASE.map(({ term, keywords, category }) => ({ term, keywords, category }));
   const plans = data.plans.map((p) => ({ label: p.label, dailyCapUsd: p.dailyCapUsd }));
   return (
     <section id="features" className="cv-section scroll-mt-16 px-5 py-24 sm:px-8 sm:py-36">
@@ -48,17 +45,17 @@ export function Features({ data }: { data: PublicSiteData }) {
           Don&apos;t read about it. Try it.
         </h2>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/60 sm:text-lg">
-          Five things Cerion does, running right here on the page. No account, and nothing you type leaves your browser.
+          Five things that set Cerion apart, running right here on an example project. No account, and nothing you do leaves your browser.
         </p>
 
         <div className="mt-12 grid gap-4 lg:grid-cols-12">
           <Card
             className="lg:col-span-7"
-            eyebrow="Brief compiler"
-            title="Talk like a person. Get a structured brief."
-            body="Cerion turns loose instructions into materials, light, weather, camera and mood — and keeps the building locked unless you say otherwise."
+            eyebrow="Branch any version"
+            title="A project is a tree, not a folder."
+            body="Every version keeps the instruction that made it and the version it grew from. Start the next idea from any of them — nothing is overwritten."
           >
-            <BriefCompiler vocab={vocab} />
+            <VersionTree />
           </Card>
           <Card
             className="lg:col-span-5"
@@ -70,11 +67,11 @@ export function Features({ data }: { data: PublicSiteData }) {
           </Card>
           <Card
             className="lg:col-span-4"
-            eyebrow="Compare, blind"
-            title="Which would you send?"
-            body="A real compare run, unlabelled. Pick one, then see the models and the critic's ranking."
+            eyebrow="Checked against your drawing"
+            title="Same lines, any light."
+            body="The structural models keep your geometry in place, and every render is scored for consistency with its source."
           >
-            <BlindCompare />
+            <GeometryCheck />
           </Card>
           <Card
             className="lg:col-span-4"

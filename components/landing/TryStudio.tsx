@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SESSION, TIMELINE, byId, type SessionRender } from "@/lib/landing/session";
+import { EXAMPLE_NOTE, SESSION, TIMELINE, byId, type SessionRender } from "@/lib/landing/session";
 import { RenderImage } from "@/components/landing/studio/RenderImage";
 
 /**
- * "Now you drive": the replayed project, interactive. Switch versions (each resolves through the
+ * "Now you drive": the example project, interactive. Switch versions (each resolves through the
  * render passes), open a compare run's candidates, drag a before/after slider between any two
- * versions, read the instruction, model, QC and cost the product recorded. Real data, real UI
- * vocabulary; nothing here calls the API.
+ * versions, read the instruction, model, QC and cost. The studio's own UI vocabulary; nothing here
+ * calls the API or touches an account.
  */
 function useReveal(key: string): number {
   const [reveal, setReveal] = useState(1);
@@ -220,11 +220,13 @@ export function TryStudio() {
                 <div className="flex justify-between"><dt className="text-neutral-500">Model</dt><dd className="font-medium">{current.modelLabel}</dd></div>
                 <div className="flex justify-between"><dt className="text-neutral-500">Quality check</dt><dd className="font-medium">{current.qc === null ? "Not scored" : current.qc.toFixed(2)}</dd></div>
                 <div className="flex justify-between"><dt className="text-neutral-500">Cost</dt><dd className="font-medium tabular-nums">{usd(current.costUsd)}</dd></div>
-                <div className="flex justify-between"><dt className="text-neutral-500">Created</dt><dd className="font-medium">{new Date(current.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</dd></div>
+                <div className="flex justify-between"><dt className="text-neutral-500">Created</dt><dd className="font-medium">{/* Fixed locale and zone: the server and every browser print the same text (no hydration mismatch). */}
+                  {new Date(current.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</dd></div>
               </dl>
             </aside>
           </div>
         </div>
+        <p className="mt-3 text-xs text-white/40">{EXAMPLE_NOTE}</p>
       </div>
     </section>
   );

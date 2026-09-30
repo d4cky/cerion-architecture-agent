@@ -5,6 +5,7 @@ import {
   isMissingFunction,
   legacyAdmit,
   releaseSpend,
+  reserveRun,
   reserveSpend,
   settleSpend,
 } from "@/lib/usage/ledger";
@@ -155,6 +156,65 @@ describe("reserveSpend", () => {
     });
     expect((await reserveSpend(sb, { userId: "u1", costUsd: 0.15, kind: "fal" })).ok).toBe(false);
     expect(calls.filter((c) => c.op === "insert")).toHaveLength(0);
+  });
+});
+
+describe("reserveRun (plan-included tools, 0035)", () => {
+  const AT = "2026-10-01T00:00:00Z";
+
+  it("books an included tool on the allowance, not the budget", async () => {
+    const fns: string[] = [];
+    const { sb } = client((fn) => {
+      fns.push(fn);
+      return { data: { ok: true, id: "i1", included: true, used: 1, limit: 3, resets_at: AT }, error: null };
+    });
+    const r = await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "structural-lines" });
+    expect(fns).toEqual(["spend_reserve_included"]);
+    expect(r).toMatchObject({ ok: true, id: "i1", included: true });
+  });
+
+  it("meters an included tool once today's allowance is used up", async () => {
+    const fns: string[] = [];
+    const { sb } = client((fn) => {
+      fns.push(fn);
+      return fn === "spend_reserve_included"
+        ? { data: { ok: false, reason: "included_exhausted", used: 3, limit: 3, resets_at: AT }, error: null }
+        : { data: { ok: true, id: "m1", spent: 0.12, cap: 0.5, resets_at: AT }, error: null };
+    });
+    const r = await reserveRun(sb, { userId: "u1", costUsd: 0.12, kind: "fal", model: "enhance-4k" });
+    expect(fns).toEqual(["spend_reserve_included", "spend_reserve"]);
+    expect(r).toMatchObject({ ok: true, id: "m1", spentUsd: 0.12 });
+    expect(r.ok && r.included).toBeFalsy();
+  });
+
+  it("the global backstop refuses an included tool outright", async () => {
+    const fns: string[] = [];
+    const { sb } = client((fn) => {
+      fns.push(fn);
+      return { data: { ok: false, reason: "spend_cap_exceeded_global", spent: 10, cap: 10, resets_at: AT }, error: null };
+    });
+    const r = await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "surgical-fill" });
+    expect(fns).toEqual(["spend_reserve_included"]);
+    expect(r).toMatchObject({ ok: false, reason: "spend_cap_exceeded_global" });
+  });
+
+  it("before 0035 is applied, included tools are simply metered", async () => {
+    const { sb } = client((fn) =>
+      fn === "spend_reserve_included"
+        ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.spend_reserve_included" } }
+        : { data: { ok: true, id: "m2", spent: 0.05, cap: 0.5, resets_at: AT }, error: null },
+    );
+    expect(await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "structural-depth" })).toMatchObject({ ok: true, id: "m2" });
+  });
+
+  it("other models never touch the allowance", async () => {
+    const fns: string[] = [];
+    const { sb } = client((fn) => {
+      fns.push(fn);
+      return { data: { ok: true, id: "m3", spent: 0.15, cap: 0.5, resets_at: AT }, error: null };
+    });
+    await reserveRun(sb, { userId: "u1", costUsd: 0.15, kind: "fal", model: "nano-banana-pro" });
+    expect(fns).toEqual(["spend_reserve"]);
   });
 });
 

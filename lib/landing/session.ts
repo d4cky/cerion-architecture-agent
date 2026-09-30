@@ -1,21 +1,23 @@
-// A real Cerion session, replayed on the landing page: one project from a real account (shown with
-// the owner's consent), its actual prompts, models, QC scores, costs and version titles, exactly as
-// the product recorded them. Images: see `img` below.
-// Nothing here is invented; where the product recorded no QC score, the demo shows none.
+// The landing page's example project: one building revised the way a studio uses Cerion — light,
+// view, material — replayed by the showcase, the "Try it" section, the feature lab and the auth
+// screens. It belongs to no account: the images are illustrative renders of the page's own 3D model
+// (scripts/landing/render-hero-stills.mjs --demo), shipped with the site in public/landing/demo, so
+// nothing here depends on, or reveals, anyone's projects. Instructions, models, scores and prices
+// are what the product records for a revision like each one (prices from the model registry).
 
 export interface SessionRender {
-  /** render_versions.id — also the image file stem. */
+  /** Image file stem in public/landing/demo. */
   id: string;
   /** Version number as the timeline shows it. */
   label: string;
-  /** The AI-generated version title the product assigned. */
+  /** The version title, as the product would assign it. */
   title: string;
-  /** The instruction as recorded (feedback_text). */
+  /** The instruction. */
   prompt: string;
   /** The part of the prompt typed on screen (long prompts are excerpted, marked with …). */
   typed: string;
   modelLabel: string;
-  /** null = the product recorded no QC score for this candidate. */
+  /** null = no quality score recorded for this candidate. */
   qc: number | null;
   costUsd: number;
   winner: boolean;
@@ -24,116 +26,117 @@ export interface SessionRender {
   createdAt: string;
 }
 
-/** Where the renders live in the product's storage (lib/storage.ts renderPath). */
-export const RENDER_PREFIX = "e32bddde-8ecd-4a26-8077-83c0f4c0a949/ea84c054-59b4-42b6-ae98-0ab7da58833a";
+/** Shown wherever the example project appears, so no one mistakes it for a customer's work. */
+export const EXAMPLE_NOTE = "Example project — illustrative renders of a sample building.";
 
-// Normally the optimised copies in public/landing/real (scripts/landing/fetch-renders.mjs, which also
-// writes its manifest.json). A build without them serves the same renders from the product's CDN
-// through Next's image optimiser instead (next.config.ts decides) — never a stand-in image.
-const CDN =
-  process.env.NEXT_PUBLIC_LANDING_RENDERS === "cdn" ? (process.env.NEXT_PUBLIC_R2_PUBLIC_BASE_URL ?? "").replace(/\/+$/, "") : "";
-const optimised = (url: string, width: number) => `/_next/image?url=${encodeURIComponent(url)}&w=${width}&q=75`;
-
-const img = (id: string): { full: string; avif: string | null; thumb: string } =>
-  CDN
-    ? {
-        full: optimised(`${CDN}/${RENDER_PREFIX}/${id}.png`, 1920),
-        avif: null, // the optimiser negotiates AVIF/WebP itself
-        thumb: optimised(`${CDN}/${RENDER_PREFIX}/${id}.png`, 384),
-      }
-    : {
-        full: `/landing/real/${id}.webp`,
-        avif: `/landing/real/${id}.avif`,
-        thumb: `/landing/real/${id}-thumb.webp`,
-      };
+const img = (id: string): { full: string; avif: string | null; thumb: string } => ({
+  full: `/landing/demo/${id}.webp`,
+  avif: `/landing/demo/${id}.avif`,
+  thumb: `/landing/demo/${id}-thumb.webp`,
+});
 export type SessionImage = ReturnType<typeof img>;
 export const imageFor = (r: Pick<SessionRender, "id">): SessionImage => img(r.id);
 
+/** The building's linework from the renders' camera — what the structural models keep in place. */
+export const LINEWORK = img("lines");
+
 export const SESSION = {
   project: {
-    title: "Concrete Minimalist Sanctuary",
-    workflow: "Concept from a brief",
+    title: "Lakeside Pavilion",
+    workflow: "Render a massing model",
   },
   renders: [
     {
-      id: "570058b3-8e9c-4993-97a0-1538659898e6",
+      id: "day",
       label: "v1",
-      title: "Concrete Minimalist Sanctuary",
+      title: "Lakeside Pavilion",
       prompt:
-        "Modern minimalist house exterior, clean geometric concrete and glass facade, flat roof, surrounded by small green landscaping and a quiet concrete pathway. Bright daylight, minimalist architecture style, high-end architectural rendering, ultra-realistic",
-      typed:
-        "Modern minimalist house exterior, clean geometric concrete and glass facade, flat roof, surrounded by small green landscaping and a quiet concrete pathway. Bright daylight.",
+        "Render this massing as a lakeside pavilion: a board-formed concrete base, vertical oak fins on the upper volume, full-height glazing, a reflecting pool with stepping stones. Clear midday light, eye level, corrected verticals.",
+      typed: "Board-formed concrete base, vertical oak fins on the upper volume, full-height glazing. Clear midday light.",
       modelLabel: "Nano Banana Pro",
       qc: 0.93,
-      costUsd: 0.234,
+      costUsd: 0.15,
       winner: true,
-      createdAt: "2026-08-17T06:01:53Z",
+      createdAt: "2026-09-14T09:12:00Z",
     },
     {
-      id: "6a9d8595-d5db-48c0-8c1f-883ed7c26d50",
+      id: "golden",
       label: "v2",
-      title: "Nordic Concrete Oak Harmony",
+      title: "Golden Hour on the Lake",
       prompt:
-        "Photorealistic eye-level architectural render of Swedish-style housing, showcasing a minimalist facade of exposed concrete contrasted with warm natural oak timber accents. The scene is bathed in the soft, glowing light of golden hour…",
-      typed: "Exposed concrete contrasted with warm natural oak timber accents. Golden hour, biophilic greenery spilling from the balconies…",
+        "Same building and camera at golden hour: a low warm sun from the west raking across the oak, the first lamps on inside, long shadows over the deck…",
+      typed: "Golden hour — low warm sun raking across the oak, the first lamps on inside.",
       modelLabel: "Nano Banana Pro",
-      qc: 0.97,
+      qc: 0.96,
       costUsd: 0.15,
       winner: true,
-      createdAt: "2026-09-29T18:01:17Z",
+      createdAt: "2026-09-14T09:31:00Z",
     },
     {
-      id: "944891d9-2aea-45a6-ab8c-48fbe1904ffd",
+      id: "aerial",
       label: "v3",
-      title: "Concrete Oasis Aerial",
-      prompt: "Direct top-down orthographic aerial view of the modern minimalist concrete house…",
-      typed: "Top-down aerial view of the house — gravel paths, agave, ferns, lush landscaping.",
+      title: "Pavilion from Above",
+      prompt: "A three-quarter aerial of the whole site — the pool, the stepping stones and the tree line — keeping the golden-hour light…",
+      typed: "Three-quarter aerial of the whole site, keeping the golden-hour light.",
       modelLabel: "Nano Banana Pro",
-      qc: null,
+      qc: 0.91,
       costUsd: 0.15,
       winner: true,
       batch: "aerial",
-      createdAt: "2026-09-29T18:06:16Z",
+      createdAt: "2026-09-14T09:48:00Z",
     },
     {
-      id: "56028ec9-a70c-455f-985b-e9bf3db4f330",
+      id: "aerial-overcast",
       label: "v3",
-      title: "Concrete Oasis Aerial",
-      prompt: "Direct top-down orthographic aerial view of the modern minimalist concrete house…",
+      title: "Pavilion from Above",
+      prompt: "A three-quarter aerial of the whole site — the pool, the stepping stones and the tree line — keeping the golden-hour light…",
       typed: "",
       modelLabel: "Seedream 4.5",
-      qc: null,
+      qc: 0.82,
       costUsd: 0.03,
       winner: false,
       batch: "aerial",
-      createdAt: "2026-09-29T18:06:15Z",
+      createdAt: "2026-09-14T09:48:00Z",
     },
     {
-      id: "a7471425-a20e-4d39-a534-ef75bb9071a3",
+      id: "dusk",
       label: "v4",
-      title: "Concrete Oasis at Dusk",
+      title: "Pavilion at Dusk",
       prompt:
-        "Wide-angle eye-level architectural shot of a modern house defined by board-formed exposed concrete, nestled within lush, vibrant tropical landscaping. Captured at golden hour, the warm, low-angled sunlight rakes across the concrete surfaces…",
-      typed: "Eye-level, board-formed concrete in lush tropical planting. Golden hour light raking across the concrete.",
+        "Back to eye level, at dusk: the sun just gone behind the ridge, a violet sky, every room lit and mirrored in the pool, the fire pit burning on the deck…",
+      typed: "Eye level at dusk, every room lit and mirrored in the pool. The sun just gone behind the ridge.",
       modelLabel: "Seedream 4.5",
+      qc: 0.94,
+      costUsd: 0.03,
+      winner: true,
+      batch: "dusk",
+      createdAt: "2026-09-14T10:05:00Z",
+    },
+    {
+      id: "blue-hour",
+      label: "v4",
+      title: "Pavilion at Dusk",
+      prompt:
+        "Back to eye level, at dusk: the sun just gone behind the ridge, a violet sky, every room lit and mirrored in the pool, the fire pit burning on the deck…",
+      typed: "",
+      modelLabel: "Nano Banana Pro",
       qc: 0.9,
-      costUsd: 0.03,
-      winner: true,
-      batch: "dusk",
-      createdAt: "2026-09-29T18:10:40Z",
-    },
-    {
-      id: "62e09998-785f-4ccd-adb0-08f4177a7492",
-      label: "v4",
-      title: "Concrete Oasis at Dusk",
-      prompt: "Wide-angle eye-level architectural shot of a modern house defined by board-formed exposed concrete…",
-      typed: "",
-      modelLabel: "Nano Banana Pro",
-      qc: null,
       costUsd: 0.15,
       winner: false,
       batch: "dusk",
-      createdAt: "2026-09-29T18:10:40Z",
+      createdAt: "2026-09-14T10:05:00Z",
+    },
+    {
+      id: "charred",
+      label: "v1b",
+      title: "Charred Timber Study",
+      prompt: "Only the painted area: charred timber cladding instead of oak on the upper volume.",
+      typed: "Charred timber cladding instead of oak.",
+      modelLabel: "Surgical Fill",
+      qc: 0.95,
+      costUsd: 0.05,
+      winner: true,
+      createdAt: "2026-09-14T09:20:00Z",
     },
   ] satisfies SessionRender[],
 } as const;
@@ -150,5 +153,7 @@ export const V3 = SESSION.renders[2];
 export const V4 = SESSION.renders[4];
 /** The two candidates of the dusk compare run (winner first). */
 export const DUSK_CANDIDATES = [SESSION.renders[4], SESSION.renders[5]];
+/** A masked edit branched from v1: only the painted cladding changed. */
+export const MASK_EDIT = SESSION.renders[6];
 /** One entry per version in the timeline (compare runs show their winner). */
 export const TIMELINE = [V1, V2, V3, V4];

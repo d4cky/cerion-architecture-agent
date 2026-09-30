@@ -10,11 +10,12 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
    All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
 
-   > **Production status (30 Sept 2026):** everything through 0030 plus 0032, 0033 and 0034 is
-   > applied. **0031_engine_neutral_keys is held on purpose**: it rewrites stored model ids to
-   > neutral keys and stops browsers reading `events`, which the code on `main` still expects. Run
-   > it the moment the engine-gateway branch is deployed, then run it once more to catch rows
-   > written in between (it's idempotent).
+   > **Production status (30 Sept 2026):** everything through 0034 is applied, 0031 included
+   > (the engine gateway is live). **0035_included_tools is pending.** It adds the plan-included
+   > allowance (docs/ACCOUNTS_AND_USAGE.md §4.1). It is backward-compatible both ways. The code
+   > meters the included tools normally until it's applied, and the old code ignores the new
+   > column. Apply it with or right after the deploy that ships it, then check Hub → Limits shows
+   > "included runs / day".
    >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material

@@ -2,7 +2,11 @@ import { describe, it, expect } from "vitest";
 import {
   buildUsageStatus,
   canAfford,
+  canRunIncluded,
   formatReset,
+  includedLeftNow,
+  includedPriceNote,
+  meteredCost,
   isSpendRefusal,
   usageCopy,
   usageState,
@@ -130,5 +134,49 @@ describe("isSpendRefusal", () => {
     expect(isSpendRefusal({ error: "spend_cap_exceeded_per_user", spent: 0.5, cap: 0.5, cost: 0.15 })).toBe(true);
     expect(isSpendRefusal({ error: "rate_limited" })).toBe(false);
     expect(isSpendRefusal(null)).toBe(false);
+  });
+});
+
+describe("plan-included tools", () => {
+  const base = {
+    tier: "trial" as const,
+    approved: true,
+    spentUsd: 0.5,
+    capUsd: 0.5,
+    tierCapUsd: 0.5,
+    selfCapUsd: null,
+    resetsAt: "2026-10-01T00:00:00Z",
+    globalCapUsd: 10,
+    globalSpentUsd: 1,
+    source: "ledger" as const,
+  };
+
+  it("reports the allowance, and none at all before 0035", () => {
+    expect(buildUsageStatus({ ...base, includedUsed: 1, includedLimit: 3 }).included).toEqual({ used: 1, limit: 3, remaining: 2 });
+    expect(buildUsageStatus({ ...base, includedUsed: 5, includedLimit: null }).included).toEqual({ used: 5, limit: null, remaining: null });
+    expect(buildUsageStatus(base).included).toEqual({ used: 0, limit: 0, remaining: 0 });
+  });
+
+  it("a spent budget doesn't stop included tools; the service-wide backstop does", () => {
+    const s = buildUsageStatus({ ...base, includedUsed: 1, includedLimit: 3 });
+    expect(s.state).toBe("exhausted");
+    expect(canRunIncluded(s)).toBe(true);
+    expect(canRunIncluded({ ...s, state: "global_paused" })).toBe(false);
+    expect(canRunIncluded({ ...s, included: { used: 3, limit: 3, remaining: 0 } })).toBe(false);
+  });
+
+  it("prices a batch the way the server books it: free while the allowance lasts", () => {
+    const cost = (id: string) => ({ "structural-lines": 0.05, "enhance-4k": 0.12, "nano-banana-pro": 0.15 })[id] ?? 0;
+    expect(meteredCost(["structural-lines", "nano-banana-pro"], 3, cost)).toBe(0.15);
+    expect(meteredCost(["structural-lines", "structural-lines", "structural-lines"], 2, cost)).toBe(0.05);
+    expect(meteredCost(["enhance-4k"], null, cost)).toBe(0);
+    expect(meteredCost(["enhance-4k"], 0, cost)).toBe(0.12);
+  });
+
+  it("says what an included tool costs this user right now", () => {
+    expect(includedPriceNote(null, 0.12)).toBe("Included in your plan");
+    expect(includedPriceNote(2, 0.12)).toBe("Included in your plan · 2 left today");
+    expect(includedPriceNote(0, 0.12)).toBe("$0.12 — today's included runs are used");
+    expect(includedLeftNow(undefined)).toBe(0);
   });
 });

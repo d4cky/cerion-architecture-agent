@@ -77,7 +77,10 @@ export function StudioReplica({ s }: { s: ShowcaseState }) {
       <div className="absolute inset-x-0 flex h-12 items-center gap-3 border-b border-neutral-200/80 bg-white/90 px-4" style={{ top: 51 }}>
         <span className="rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-sm font-medium text-neutral-700">← Dashboard</span>
         <div>
-          <p className="text-sm font-semibold text-neutral-950">{SESSION.project.title}</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-neutral-950">
+            {SESSION.project.title}
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-500">Example</span>
+          </p>
           <p className="text-xs text-neutral-500">{SESSION.project.workflow}</p>
         </div>
       </div>
