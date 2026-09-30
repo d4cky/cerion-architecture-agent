@@ -19,6 +19,14 @@ describe("authAppOrigin", () => {
     expect(authAppOrigin()).toBe("https://architect-loop.vercel.app");
   });
 
+  it("carries an encoded next path for the callback to validate", () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    vi.stubGlobal("window", { location: { origin: "https://architect-loop.vercel.app" } });
+    expect(authCallbackUrl("/projects/p1?v=2")).toBe(
+      "https://architect-loop.vercel.app/auth/callback?next=%2Fprojects%2Fp1%3Fv%3D2",
+    );
+  });
+
   it("falls back to runtime when configured is empty", () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
     vi.stubGlobal("window", { location: { origin: "https://architect-loop.vercel.app" } });

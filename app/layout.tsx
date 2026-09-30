@@ -31,7 +31,9 @@ export const metadata: Metadata = {
 };
 
 // Applied before paint so there's no light→dark flash on load.
-const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');var d=t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+// Also marks the document `js` before first paint, so JS-only effects (the pixel reveal's cover,
+// the landing loader) can hide content only when something is guaranteed to reveal it again.
+const THEME_SCRIPT = `(function(){document.documentElement.classList.add('js');try{var t=localStorage.getItem('theme');var d=t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

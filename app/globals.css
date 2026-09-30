@@ -169,3 +169,25 @@ textarea:focus-visible,
   border-radius: 9999px;
   background: #fafafa;
 }
+
+/* ── Stage (public site + auth) ─────────────────────────────────────────────────────────────── */
+
+/* Cerion mark assembling tile by tile (loader, auth). Pure CSS so it runs before hydration. */
+.cerion-mark-assemble > * {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: mark-tile 640ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 48ms);
+}
+@keyframes mark-tile {
+  from { opacity: 0; transform: translateY(-22%) scale(0.55); }
+  to { opacity: 1; transform: none; }
+}
+
+/* PixelReveal: hide the sharp image until the first coarse pass is drawn — only when JS runs. */
+.js .pixel-reveal-cover { opacity: 1; background: #0b0d10; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cerion-mark-assemble > * { animation: none; }
+  .js .pixel-reveal-cover { opacity: 0; }
+}

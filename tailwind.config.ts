@@ -30,7 +30,18 @@ export default {
           gray: "#bdbdbd",
           // True black — absolute-depth canvas.
           black: "#000000",
+          // "Stage": the dark surface the public site and auth share — ink pushed toward black,
+          // so the orange and the renders carry the colour. Paper is the warm off-white for text.
+          stage: "#0b0d10",
+          "stage-2": "#12161b",
+          "stage-3": "#1a2027",
+          paper: "#f2efea",
         },
+      },
+      transitionTimingFunction: {
+        // Cerion's motion curve: fast out, long settle — things "set" into place like tiles.
+        "out-expo": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "in-out-quart": "cubic-bezier(0.76, 0, 0.24, 1)",
       },
       keyframes: {
         shimmer: {
@@ -56,6 +67,11 @@ export default {
           "0%, 100%": { transform: "translateY(0)", opacity: "0.35" },
           "50%": { transform: "translateY(-4px)", opacity: "1" },
         },
+        // A block settling into place: the entrance for auth steps and stage panels.
+        "tile-in": {
+          "0%": { opacity: "0", transform: "translateY(10px)", clipPath: "inset(0 0 100% 0)" },
+          "100%": { opacity: "1", transform: "translateY(0)", clipPath: "inset(0 0 0 0)" },
+        },
       },
       animation: {
         shimmer: "shimmer 1.8s ease-in-out infinite",
@@ -63,6 +79,7 @@ export default {
         "badge-pop": "badge-pop 280ms ease-out both",
         caret: "caret 1s steps(1) infinite",
         "brick-bob": "brick-bob 1s ease-in-out infinite",
+        "tile-in": "tile-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both",
       },
     },
   },
