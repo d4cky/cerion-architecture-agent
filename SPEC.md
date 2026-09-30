@@ -162,6 +162,12 @@ API tokens for the CAD bridge are minted in-app and stored hashed — no env nee
 
 ## 5. The fal proxy — `app/api/fal/[[...path]]/route.ts`
 
+> **Superseded (Sept 2026).** The pass-through proxy was replaced by the engine gateway
+> (`/api/engine/jobs`): neutral model keys, sealed job tokens, outputs copied to our CDN, the
+> provider server-only behind `lib/engine/providers/`. See
+> [docs/ENGINE_AND_VENDORS.md](docs/ENGINE_AND_VENDORS.md). The guards below still apply, in the
+> gateway. The rest of this section is kept for history.
+
 The **only** place `FAL_KEY` exists. Forwards short fal calls from the browser and guards every one:
 
 ```
