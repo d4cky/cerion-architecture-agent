@@ -5,6 +5,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import SignOutButton from "@/components/SignOutButton";
 import DataControls from "@/components/account/DataControls";
 import ChangePassword from "@/components/account/ChangePassword";
+import ImproveCerionSetting from "@/components/account/ImproveCerionSetting";
 import MfaSettings from "@/components/account/MfaSettings";
 import UsageHeatmap from "@/components/account/UsageHeatmap";
 import SpendLimitSettings from "@/components/account/SpendLimitSettings";
@@ -201,6 +202,12 @@ export default async function AccountPage() {
           <p className="text-sm text-neutral-500">Sign out of Cerion on this device.</p>
           <SignOutButton />
         </div>
+      </section>
+
+      {/* Improve Cerion (migration 0033) */}
+      <section className="mt-5 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900">
+        <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Improve Cerion</h2>
+        <ImproveCerionSetting />
       </section>
 
       {/* Your data (GDPR) */}

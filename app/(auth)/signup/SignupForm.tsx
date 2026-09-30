@@ -216,7 +216,8 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
           <p className="text-xs leading-relaxed text-white/40">
             By creating an account you agree to the{" "}
             <Link href="/terms" className="underline hover:text-white/70">Terms</Link> and{" "}
-            <Link href="/privacy" className="underline hover:text-white/70">Privacy Policy</Link>.
+            <Link href="/privacy" className="underline hover:text-white/70">Privacy Policy</Link>. We use your renders to improve
+            Cerion&apos;s models unless you switch that off in Account.
           </p>
         </form>
       )}

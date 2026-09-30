@@ -92,7 +92,41 @@ moat. Next: an architecture-tuned adapter trained on consented, endorsed renders
 (opt-in, in the Terms/AI policy first), evaluated with `npm run eval` against the golden set. A
 model nobody else has is the only dependency that runs in our favour.
 
-## 4. Choosing a partner (any aggregator or GPU cloud)
+## 4. Vilao (vilao.ai) — evaluation, 30 Sept 2026
+
+What it is (from its public pages; the site itself couldn't be opened from our build environment,
+so confirm each point with them): a Vietnamese company running an **AI models marketplace** — 300+
+models (Claude, GPT, Gemini, Grok, DeepSeek, Qwen, …) behind **one OpenAI-compatible API** — plus
+GPU cloud, enterprise plans with volume pricing, and integration services.
+
+**Where it fits Cerion, today:** the *text and vision* side — QC critic, brief compiler, prompt
+enhancer, titles. That is now pluggable: set `AI_COMPAT_BASE_URL`, `AI_COMPAT_API_KEY`,
+`AI_COMPAT_MODEL` (+ `AI_COMPAT_VISION_MODEL`) and Vilao becomes the fallback host; add
+`AI_PROVIDER=compat` to make it the first choice with Gemini as the fallback (lib/ai/generate.ts).
+No code change needed to switch.
+
+**Where it might fit later:** image models, if they carry the ones we use (Nano Banana Pro,
+Seedream) with an async/queue API — that would be a second `Provider` for the engine gateway and
+the failover route in Phase 1. And its GPU cloud, for Phase 3 self-hosting.
+
+**Questions to settle before sending customer content through it:**
+1. **Upstream authorisation.** Are they an authorised reseller of each model owner's API
+   (Anthropic, OpenAI, Google…), or pooling keys? Marketplaces priced far below list are often the
+   latter, which breaches the owners' terms and puts our traffic at risk of sudden cut-off.
+2. **Data terms.** A signed DPA; no training on our inputs/outputs by them *or* their upstreams;
+   retention (ideally zero); which upstream each model id routes to; sub-processor list.
+3. **Transfers.** Vietnam has no EU/UK adequacy decision: SCCs + UK addendum and a transfer impact
+   assessment are needed for EU/UK users' data; also their position under Vietnam's Personal Data
+   Protection Law.
+4. **Image models.** Which image models, what API shape (sync/async), output hosting and expiry,
+   pricing per image, content filters.
+5. **Reliability & exit.** SLA, rate limits, status page, invoice billing (no prepaid balance that
+   stops us cold), and no lock-in.
+
+Verdict: a reasonable **fallback host for text/vision AI** once 1–2 are answered in writing; a
+candidate for images and GPUs only after 4. Score it on the table below like anyone else.
+
+## 5. Choosing a partner (any aggregator or GPU cloud)
 
 Score each candidate on:
 

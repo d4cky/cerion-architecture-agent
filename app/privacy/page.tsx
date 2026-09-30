@@ -30,6 +30,7 @@ const RETENTION: [string, string][] = [
   ["Usage and spend records", "For the life of the account; billing records afterwards only as long as tax and accounting law requires."],
   ["Security logs and events", "Normally no longer than 12 months, unless needed to investigate an incident."],
   ["Messages to us (contact form, support)", "Until resolved, then normally no longer than 24 months."],
+  ["Training datasets", "Rebuilt from current data at least every 12 months, so content you deleted or opted out drops out. Models already trained keep what they learned."],
   ["Encrypted backups", "Deleted data can persist in backups for up to 30 days before it is overwritten."],
 ];
 
@@ -97,6 +98,7 @@ const sections: LegalSection[] = [
             ["Sign-in, two-factor, service and security emails", "Performance of contract"],
             ["Enforce daily budgets and fair-use limits; prevent fraud, abuse and attacks", "Legitimate interests (keeping Cerion secure and affordable for everyone); contract"],
             ["Train a house-style model for your studio from renders your studio endorsed", "Performance of contract (it is a feature of the service you use)"],
+            ["Train, evaluate and improve Cerion's own models and features with prompts and renders (unless you switch it off)", "Legitimate interests (building a better product), with the right to object at any time — the Improve Cerion switch"],
             ["Answer your messages and support requests", "Legitimate interests; contract where you are a customer"],
             ["Improve Cerion using aggregated, de-identified usage statistics", "Legitimate interests"],
             ["Comply with the law, respond to lawful requests, defend legal claims", "Legal obligation; legitimate interests"],
@@ -123,6 +125,12 @@ const sections: LegalSection[] = [
           <li>
             <strong>No training on your content by others.</strong> We require the providers that process your content for us not to use it to train or
             improve their own models.
+          </li>
+          <li>
+            <strong>Improving Cerion&apos;s own models — your choice.</strong> Unless you switch it off in <em>Account → Improve Cerion</em>, we use
+            prompts and renders, kept apart from your name and email, to train and evaluate our own models. Only a small, named group at Cerion can
+            access training data. Switching it off takes effect immediately for all future training; models already trained are not retrained from
+            scratch. Studios can have it off for every member under their agreement.
           </li>
           <li>
             <strong>House style stays yours.</strong> If your studio uses house style, its style model is trained only on renders your studio endorsed and
@@ -276,7 +284,8 @@ export default function PrivacyPage() {
         intro={<p>How Cerion handles personal data — what we collect, why, who helps us process it, how long we keep it, and what you can do about it.</p>}
         summary={[
           "We use your data to run Cerion. We never sell it and never use it for advertising.",
-          "Your prompts and images go to AI models only to make your renders — providers may not train their models on them.",
+          "Your prompts and images go to AI models to make your renders — those providers may not train their models on them.",
+          "We use them to improve Cerion's own models unless you switch that off in Account → Improve Cerion.",
           "Export everything or delete your account yourself, any time, from Account → Your data.",
           "Only strictly necessary cookies. No trackers.",
         ]}

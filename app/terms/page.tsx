@@ -92,13 +92,21 @@ function sections(): LegalSection[] {
           </p>
           <p>
             <strong>What you let us do.</strong> You grant us a worldwide, non-exclusive, royalty-free licence to host, copy, process, transmit and
-            display your Inputs and Outputs only as needed to provide, secure and support the Service for you — including sending them to the service
+            display your Inputs and Outputs as needed to provide, secure and support the Service for you — including sending them to the service
             providers that run the models for us, and training a house-style model used only for your studio. This licence ends when you delete the
             content or your account, apart from copies in backups that expire on their normal cycle.
           </p>
+          <p id="improving">
+            <strong>Improving Cerion.</strong> Unless you switch it off (<em>Account → Improve Cerion</em>), you also allow us to use your Inputs and
+            Outputs, kept apart from your account details, to train, evaluate and improve Cerion&apos;s own models and features, and we may keep them
+            in training datasets for that purpose. Switching it off applies from that moment: your content is left out of every dataset and training
+            run after that, though a model already trained can&apos;t unlearn what it saw. Studios can have it switched off for all their members under
+            their agreement with us.
+          </p>
           <p>
-            <strong>What we don&apos;t do.</strong> We don&apos;t use your Inputs or Outputs to train models for anyone else, we don&apos;t publish them,
-            and we don&apos;t look at them except to support you when you ask, to investigate abuse or security issues, or where the law requires.
+            <strong>What we don&apos;t do.</strong> We don&apos;t sell your content, publish it, or show it to other customers, and we don&apos;t allow
+            the providers that run models for us to train their own models on it. We don&apos;t look at your projects except to support you when you
+            ask, to investigate abuse or security issues, to review training data under strict access controls, or where the law requires.
           </p>
           <p>
             <strong>Your responsibility.</strong> You confirm you have the rights and permissions needed for your Inputs — including drawings, photographs
@@ -290,7 +298,7 @@ export default function TermsPage() {
         intro={<p>The rules for using Cerion, written to be read. Where something matters, it&apos;s spelled out.</p>}
         summary={[
           "You own your uploads and, as far as the law allows, the renders made for you.",
-          "We use your content only to run Cerion for you — never to train models for anyone else.",
+          "We use your content to run Cerion for you and, unless you switch it off, to improve Cerion's own models — never sold, never shown to others.",
           "Prices are shown before a render runs; failed-before-running renders cost nothing.",
           "Renders are visualisations, not construction or planning documents — verify before you rely on them.",
         ]}

@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, createPartFromText } from "@google/genai";
 import { createClient } from "@/lib/supabase/server";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { compilePromptSchema, detectInjection, sanitizePromptText } from "@/lib/validation";
-import { GEMINI_TEXT_MODEL, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
+import { aiAvailable, generate } from "@/lib/ai/generate";
 import { logEvent, logAiCall } from "@/lib/events";
-import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
 import { retrieveKnowledge } from "@/lib/prompt/knowledgeBase";
 import {
   buildCompilerPrompt,
@@ -49,33 +47,25 @@ export async function POST(req: NextRequest) {
   const kb = retrieveKnowledge(rawInput, { inputKind });
   const input: CompilerInput = { rawInput, inputKind, geometryLock, brief, projectContext };
 
-  const clientOptions = geminiClientOptions(resolveGeminiAuth());
-  if (!clientOptions) {
+  if (!aiAvailable()) {
     return NextResponse.json({
       prompt: fallbackCompile(input, kb),
       source: "fallback",
-      reason: "gemini_unavailable",
+      reason: "ai_unavailable",
     });
   }
 
   try {
-    const ai = new GoogleGenAI(clientOptions);
-    const response = await ai.models.generateContent({
-      model: GEMINI_TEXT_MODEL,
-      contents: [{ role: "user", parts: [createPartFromText(buildCompilerPrompt(input, kb))] }],
-      config: {
-        systemInstruction: COMPILER_SYSTEM_INSTRUCTION,
-        temperature: 0.4, // deterministic compiler, not a creative writer
-        maxOutputTokens: 1200,
-        responseMimeType: "application/json",
-        // COMPILER_RESPONSE_SCHEMA uses the SDK's uppercase Schema type names.
-        responseSchema: COMPILER_RESPONSE_SCHEMA as never,
-      },
+    const response = await generate({
+      system: COMPILER_SYSTEM_INSTRUCTION,
+      text: buildCompilerPrompt(input, kb),
+      temperature: 0.4, // deterministic compiler, not a creative writer
+      maxTokens: 1200,
+      // COMPILER_RESPONSE_SCHEMA uses the Gemini SDK's uppercase Schema type names.
+      json: { geminiSchema: COMPILER_RESPONSE_SCHEMA },
     });
-    const raw = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    const { inputTokens, outputTokens } = tokensFromGeminiResponse(response);
-    await logAiCall(supabase, { userId: user.id, provider: "gemini", model: GEMINI_TEXT_MODEL, inputTokens, outputTokens });
-    const compiled = parseCompilerOutput(raw);
+    await logAiCall(supabase, { userId: user.id, provider: response.provider, model: response.model, inputTokens: response.inputTokens, outputTokens: response.outputTokens });
+    const compiled = parseCompilerOutput(response.text);
     if (!compiled) {
       // Valid response shape but unparseable/failed Zod → deterministic fallback.
       return NextResponse.json({
@@ -86,11 +76,11 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ prompt: compiled, source: "llm" });
   } catch (e) {
-    console.error("[prompt/compile] gemini failed, using fallback:", e instanceof Error ? e.message : e);
+    console.error("[prompt/compile] AI failed, using fallback:", e instanceof Error ? e.message : e);
     return NextResponse.json({
       prompt: fallbackCompile(input, kb),
       source: "fallback",
-      reason: "gemini_error",
+      reason: "ai_error",
     });
   }
 }

@@ -92,3 +92,58 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  browsers cannot write to the inbox directly';
 END $$;
 RESET ROLE;
+
+-- ── 0033: Improve Cerion — the customer's switch, the operator's lock, the corpus ─────────────
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000f1', 'f1@studio.com');
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000f2', 'f2@studio.com');
+SELECT pg_temp.check('improve_models is on by default',
+  (SELECT improve_models AND NOT improve_models_locked FROM profiles WHERE id = '00000000-0000-0000-0000-0000000000f1'));
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f1","role":"authenticated"}', true);
+UPDATE profiles SET improve_models = false, improve_models_locked = true WHERE id = '00000000-0000-0000-0000-0000000000f1';
+RESET ROLE;
+SELECT pg_temp.check('a user can opt out (time recorded) but cannot set the operator lock',
+  (SELECT NOT improve_models AND NOT improve_models_locked AND improve_models_updated_at IS NOT NULL
+     FROM profiles WHERE id = '00000000-0000-0000-0000-0000000000f1'));
+COMMIT;
+
+UPDATE profiles SET improve_models_locked = true WHERE id = '00000000-0000-0000-0000-0000000000f2';
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000f2","role":"authenticated"}', true);
+UPDATE profiles SET improve_models = true, improve_models_locked = false WHERE id = '00000000-0000-0000-0000-0000000000f2';
+RESET ROLE;
+SELECT pg_temp.check('a locked account stays out whatever the browser sends',
+  (SELECT NOT improve_models AND improve_models_locked FROM profiles WHERE id = '00000000-0000-0000-0000-0000000000f2'));
+COMMIT;
+
+-- Corpus: e1 (opted in) owns two projects; f1 (opted out) owns one; f1 also authors a version in e1's project.
+INSERT INTO projects (id, user_id, title, input_kind, source_image_url) VALUES
+  ('00000000-0000-0000-0000-00000000c0a1', '00000000-0000-0000-0000-0000000000e1', 'In', 'photoreal_edit', 'src'),
+  ('00000000-0000-0000-0000-00000000c0a2', '00000000-0000-0000-0000-0000000000e1', 'Trashed', 'photoreal_edit', 'src'),
+  ('00000000-0000-0000-0000-00000000c0a3', '00000000-0000-0000-0000-0000000000f1', 'Opted out', 'photoreal_edit', 'src');
+UPDATE projects SET deleted_at = now() WHERE id = '00000000-0000-0000-0000-00000000c0a2';
+INSERT INTO render_versions (id, project_id, parent_id, image_url, model_used, status, feedback_text) VALUES
+  ('00000000-0000-0000-0000-0000000c0b01', '00000000-0000-0000-0000-00000000c0a1', NULL, 'base.png', NULL, 'ready', NULL),
+  ('00000000-0000-0000-0000-0000000c0b02', '00000000-0000-0000-0000-00000000c0a1', '00000000-0000-0000-0000-0000000c0b01', 'v1.png', 'nano-banana-pro', 'approved', 'warmer light'),
+  ('00000000-0000-0000-0000-0000000c0b03', '00000000-0000-0000-0000-00000000c0a1', '00000000-0000-0000-0000-0000000c0b01', 'e.png', 'editor', 'ready', 'Image editor adjustments'),
+  ('00000000-0000-0000-0000-0000000c0b04', '00000000-0000-0000-0000-00000000c0a2', NULL, 'b2.png', NULL, 'ready', NULL),
+  ('00000000-0000-0000-0000-0000000c0b05', '00000000-0000-0000-0000-00000000c0a2', '00000000-0000-0000-0000-0000000c0b04', 't.png', 'seedream-4.5', 'ready', 'trashed'),
+  ('00000000-0000-0000-0000-0000000c0b06', '00000000-0000-0000-0000-00000000c0a3', NULL, 'b3.png', NULL, 'ready', NULL),
+  ('00000000-0000-0000-0000-0000000c0b07', '00000000-0000-0000-0000-00000000c0a3', '00000000-0000-0000-0000-0000000c0b06', 'o.png', 'seedream-4.5', 'ready', 'opted out');
+INSERT INTO render_versions (id, project_id, parent_id, image_url, model_used, status, feedback_text, created_by) VALUES
+  ('00000000-0000-0000-0000-0000000c0b08', '00000000-0000-0000-0000-00000000c0a1', '00000000-0000-0000-0000-0000000c0b01', 'a.png', 'seedream-4.5', 'ready', 'by an opted-out collaborator', '00000000-0000-0000-0000-0000000000f1');
+SELECT pg_temp.check('corpus holds only consented, generated, live work — with its source image',
+  (SELECT array_agg(version_id::text) FROM training_corpus WHERE project_id IN (
+     '00000000-0000-0000-0000-00000000c0a1', '00000000-0000-0000-0000-00000000c0a2', '00000000-0000-0000-0000-00000000c0a3'))
+  = ARRAY['00000000-0000-0000-0000-0000000c0b02']
+  AND (SELECT source_path = 'base.png' AND approved FROM training_corpus WHERE version_id = '00000000-0000-0000-0000-0000000c0b02'));
+DO $$ BEGIN
+  SET LOCAL ROLE authenticated;
+  PERFORM 1 FROM training_corpus;
+  RAISE EXCEPTION 'FAIL: a browser read the training corpus';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  browsers cannot read the training corpus';
+END $$;
+RESET ROLE;

@@ -70,3 +70,33 @@ these are published. The contact form works with none of them set.
   (or show an in-app notice) before the change date.
 - The AI page reads model names and prices from the registry — adding a model updates it
   automatically; add a line to `MODEL_ROLES` in `app/legal/ai/page.tsx` for its description.
+
+## 5. Using customer content to train Cerion's models ("Improve Cerion")
+
+What shipped (product migration 0033): a per-account switch, **on by default**, disclosed at
+sign-up and in the Terms (§Your content → Improving Cerion), Privacy Policy (purposes table, AI
+section, retention) and AI page (§Improving Cerion); switchable in Account at any time; an operator
+lock (Hub → Training data) for studios whose agreement keeps them out; and a service-only
+`training_corpus` view that includes a render only if the project owner **and** its author allow
+it, the project isn't in the trash, and it's a generated version. The Hub exports it as JSONL,
+rebuilt fresh each time, with no account identifiers, and every export is logged.
+
+"Non-commercial" is not the test: training Cerion's own models is a use *for our business*. What
+makes it lawful is permission and transparency, which is what the above provides. Before relying on
+it, confirm with counsel:
+
+1. **Legal basis in the EU/UK.** We rely on legitimate interests with an easy right to object (the
+   switch), which the EDPB accepts for AI development when the balancing test holds (Opinion
+   28/2024). Write the legitimate-interests assessment down. Some counsel will advise consent
+   (off by default) for EU users — decide per market.
+2. **Upstream model terms — the biggest risk.** Several model providers forbid using their
+   outputs to develop competing models. Renders made by third-party models (e.g. Google's, ByteDance's)
+   may not be usable to train *our own image model*; check each provider's terms before any such
+   training. House-style adapters trained on top of an open model via a host's commercial licence are
+   a different question — check that licence too (FLUX.1 [dev] itself is non-commercial).
+3. **Customer confidentiality.** Architects' drawings are often under client NDAs. Offer the lock
+   to any studio that asks, and put the exclusion in business agreements/DPAs by default.
+4. **Personal data inside content.** Photos can contain people, faces and addresses; prompts can
+   name clients. Keep training access restricted to named people, and filter or blur where needed.
+5. **Dataset hygiene.** The policies promise datasets are rebuilt at least every 12 months so
+   opt-outs and deletions drop out — delete old exports on that schedule.

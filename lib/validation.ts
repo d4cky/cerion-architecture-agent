@@ -223,3 +223,6 @@ export const contactMessageSchema = z.object({
   turnstileToken: z.string().max(4096).optional(),
 });
 export type ContactMessageInput = z.infer<typeof contactMessageSchema>;
+
+// PUT /api/account/preferences — the "Improve Cerion" switch.
+export const preferencesSchema = z.object({ improveModels: z.boolean() });

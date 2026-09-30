@@ -74,10 +74,40 @@ function sections(): LegalSection[] {
           <li>They are sent to the model you chose only to produce the render you asked for, over encrypted connections.</li>
           <li>Each finished render is copied into Cerion&apos;s own storage straight away; the provider&apos;s temporary copy expires under its retention terms.</li>
           <li>We require the providers that process your content not to use it to train or improve their own models.</li>
-          <li>We never use your content to train models for other customers, and never publish it.</li>
+          <li>Unless you switch it off, we use it to improve Cerion&apos;s own models (see below). We never sell it, publish it or show it to other customers.</li>
           <li>People at Cerion don&apos;t look at your projects, except to help when you ask, to investigate abuse or security issues, or where the law requires.</li>
           <li>Deleting a render, a project or your account deletes the stored images. Candidates you didn&apos;t keep are purged within 30 days.</li>
         </ul>
+      ),
+    },
+    {
+      id: "improving",
+      title: "Improving Cerion",
+      body: (
+        <>
+          <p>
+            Cerion gets better by learning from real architectural work. Unless you switch it off, your prompts and the renders made for you are used
+            to train and evaluate Cerion&apos;s own models: which instructions produce what, which renders people keep, where models go wrong.
+          </p>
+          <ul>
+            <li>
+              <strong>Your choice, any time.</strong> <em>Account → Improve Cerion</em>. Off means none of your work goes into any dataset or training
+              run from that moment on.
+            </li>
+            <li>
+              <strong>Kept apart from you.</strong> Training data carries no names or email addresses, and only a small, named group at Cerion can
+              access it.
+            </li>
+            <li>
+              <strong>Only your own, live work.</strong> Renders in the trash, from deleted accounts, or written by a collaborator who opted out are
+              left out. Studios can have it off for every member under their agreement.
+            </li>
+            <li>
+              <strong>Honest limits.</strong> A model that has already been trained can&apos;t unlearn what it saw. We rebuild training data from
+              current consented work at least every 12 months.
+            </li>
+          </ul>
+        </>
       ),
     },
     {
@@ -158,7 +188,7 @@ export default function AiPolicyPage() {
         intro={<p>What the models do with your work, what they never do with it, and what AI can and can&apos;t promise.</p>}
         summary={[
           "Your images and prompts are used only to make your renders.",
-          "Providers may not train on them, and we never train models for others on them.",
+          "Providers may not train on them. We use them to improve Cerion's own models — unless you switch that off.",
           "You own your renders as far as the law allows.",
           "Renders are visualisations — always verify before relying on them.",
         ]}
