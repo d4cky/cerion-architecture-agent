@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { verifyApiToken, bearerFromHeader } from "@/lib/headless/auth";
 import { headlessRenderSchema } from "@/lib/validation";
-import { orchestrate, worstCaseCostUsd } from "@/lib/engine/orchestrator";
-import { serverAdapters } from "@/lib/engine/serverAdapters";
+import { orchestrate, worstCaseCredits } from "@/lib/engine/orchestrator";
+import { creditsFor } from "@/lib/engine/models/registry";
+import { serverAdapters, worstCaseCostUsd } from "@/lib/engine/serverAdapters";
 import { renderPath, publicUrl, RENDER_CACHE_SECONDS } from "@/lib/storage";
 import { r2Put } from "@/lib/storage/r2";
 import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { readUserCapInputs } from "@/lib/usage/enforce";
-import { releaseSpend, reserveSpend, settleSpend } from "@/lib/usage/ledger";
+import { refusalBody, refusalEvent, releaseSpend, reserveCredits, settleCredits, settleSpend } from "@/lib/usage/ledger";
 import { canUseApp } from "@/lib/access";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
@@ -78,22 +79,17 @@ export async function POST(req: NextRequest) {
   };
   const adapters = serverAdapters({ styleUrl: (lora as { lora_url?: string } | null)?.lora_url ?? undefined });
   const hasSource = !!(b.sourceImageUrl || b.sourceImageB64);
-  const reservation = await reserveSpend(sb, {
+  const worstCaseInput = { ...engineInput, sourceImageUrl: hasSource ? "pending-upload" : undefined };
+  const reservation = await reserveCredits(sb, {
     userId,
     kind: "fal",
-    costUsd: worstCaseCostUsd({ ...engineInput, sourceImageUrl: hasSource ? "pending-upload" : undefined }, adapters),
+    costUsd: worstCaseCostUsd(worstCaseInput, adapters),
+    credits: worstCaseCredits(worstCaseInput, adapters),
     target: "headless",
   });
   if (!reservation.ok) {
-    await logEvent(sb, {
-      userId,
-      type: "spend_rejected",
-      payload: { reason: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, via: "headless" },
-    });
-    return NextResponse.json(
-      { error: reservation.reason, spent: reservation.spentUsd, cap: reservation.capUsd, cost: reservation.costUsd, resetsAt: reservation.resetsAt },
-      { status: 402 },
-    );
+    await logEvent(sb, { userId, type: "spend_rejected", payload: { ...refusalEvent(reservation), via: "headless" } });
+    return NextResponse.json(refusalBody(reservation), { status: 402 });
   }
 
   // 8) Resolve the source: an inline viewport capture is stored on our CDN first (the models
@@ -113,8 +109,10 @@ export async function POST(req: NextRequest) {
   }
 
   let out: Awaited<ReturnType<typeof orchestrate>>;
+  // Credits are charged per model that produced an image; the reservation held the worst case.
+  let usedCredits = 0;
   try {
-    out = await orchestrate(engineInput, {}, { adapters });
+    out = await orchestrate(engineInput, { onCandidate: (r) => (usedCredits += creditsFor(r.modelId)) }, { adapters });
   } catch (e) {
     await releaseSpend(sb, reservation.id);
     console.error("[headless] render failed:", e instanceof Error ? e.message : e);
@@ -123,6 +121,7 @@ export async function POST(req: NextRequest) {
   // Charge what the engine actually spent — failed model calls cost nothing, so a total failure
   // settles to ~0 rather than holding the whole reservation.
   await settleSpend(sb, reservation.id, { costUsd: out.totalCostUsd });
+  await settleCredits(sb, reservation.id, usedCredits);
   // Failures are `${modelKey}: ${engineCode}` — neutral by construction, safe to return.
   if (!out.winner) return NextResponse.json({ error: "render_failed", details: out.failures }, { status: 502 });
 
@@ -169,6 +168,6 @@ export async function POST(req: NextRequest) {
     imageUrl: signedUrl,
     qcScore: out.winner.qc.score,
     passedThreshold: out.passedThreshold,
-    costUsd: out.totalCostUsd,
+    credits: usedCredits,
   });
 }

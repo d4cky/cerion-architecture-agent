@@ -32,7 +32,7 @@ const sections: LegalSection[] = [
         <h3>The render engine</h3>
         <ul>
           <li>Credentials for the services that run our models never leave our servers; browsers talk only to Cerion.</li>
-          <li>Every render is authenticated, rate-limited and priced server-side, and reserved against your daily budget before it starts.</li>
+          <li>Every render is authenticated, rate-limited and priced server-side, and reserved against your plan&apos;s credits before it starts.</li>
           <li>Jobs in flight are identified by encrypted, tamper-proof tokens bound to your account.</li>
           <li>We only fetch images from our own storage, never from arbitrary addresses.</li>
         </ul>
@@ -68,7 +68,7 @@ const sections: LegalSection[] = [
         <ul>
           <li>Only test against your own account and data; stop and tell us as soon as you reach anyone else&apos;s.</li>
           <li>Don&apos;t degrade the service (no denial-of-service, spam or load testing), and don&apos;t use social engineering or physical attacks.</li>
-          <li>Don&apos;t run up spend beyond your own account&apos;s budget, or try to reach the systems and providers behind Cerion.</li>
+          <li>Don&apos;t run up usage beyond your own account&apos;s credits, or try to reach the systems and providers behind Cerion.</li>
           <li>Give us reasonable time to fix the issue before sharing it publicly.</li>
         </ul>
         <h3>Our promise</h3>

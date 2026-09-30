@@ -12,14 +12,14 @@ test suite.
 
 ```
 CAD viewport ──capture PNG + camera──▶ POST /api/headless/render  (Authorization: Bearer cer_…)
-                                            │  token auth · rate limit · daily spend cap
+                                            │  token auth · rate limit · plan credits  
                                             │  upload viewport → engine → spatial render → QC → winner
                                             ▼
                                      { versionId, imageUrl, qcScore }  ──▶ open in CAD
 ```
 
 Server pieces:
-- `app/api/headless/render/route.ts` — token-authenticated render (reuses the engine + spend cap).
+- `app/api/headless/render/route.ts` — token-authenticated render (reuses the engine + plan credits).
 - `app/api/tokens/route.ts` — mint / list / revoke API tokens (session-authed, from the web app).
 - `lib/headless/auth.ts` — token hashing + verification.
 - Migration `0021_api_tokens.sql` — `api_tokens` (SHA-256 hashed; plaintext shown once).
@@ -56,5 +56,5 @@ request/response contract is identical to the SketchUp script — see `sketchup/
 }
 ```
 
-Response: `{ versionId, imageUrl, qcScore, passedThreshold, costUsd }`. The new version also shows
+Response: `{ versionId, imageUrl, qcScore, passedThreshold, credits }` (credits charged for the run). The new version also shows
 up in the project's timeline in the web app.

@@ -26,6 +26,7 @@ import { specById } from "@/lib/engine/models/registry";
 import { composeInstruction } from "@/lib/engine/composeInstruction";
 import { cleanEnvValue } from "@/lib/gemini/auth";
 import type { GoldenCase, Scorecard } from "@/lib/eval/types";
+import { costUsdFor } from "@/lib/engine/models/costs";
 
 const QC_MODEL = "gemini-3.1-flash-lite";
 const DEFAULT_MANIFEST = "tests/golden/manifest.json";
@@ -140,9 +141,9 @@ async function main() {
                 `\n    A win in these workflows is an anecdote, not evidence.`);
 
   const repeats = Math.max(1, Number(arg("repeats") ?? 1));
-  const estimate = cases.length * repeats * spec!.costUsd;
+  const estimate = cases.length * repeats * costUsdFor(spec!.id);
   const maxCost = Number(arg("max-cost") ?? DEFAULT_MAX_COST_USD);
-  console.log(`\nModel: ${spec!.label} (${modelId}) — $${spec!.costUsd}/render × ${repeats} repeat(s)`);
+  console.log(`\nModel: ${spec!.label} (${modelId}) — $${costUsdFor(spec!.id)}/render × ${repeats} repeat(s)`);
   if (repeats === 1)
     console.log("  ! 1 repeat per case: a small score gap will be indistinguishable from noise.\n" +
                 "    Use --repeats 3 when the result has to support a decision.");
@@ -154,7 +155,7 @@ async function main() {
     console.log(`Estimated spend: ~$${estimate.toFixed(2)} (plus Gemini QC)\n`);
   }
 
-  const deps = dry ? dryDeps(modelId) : { modelCostUsd: spec!.costUsd, generate: realGenerate(modelId), grade: realGrade() };
+  const deps = dry ? dryDeps(modelId) : { modelCostUsd: costUsdFor(spec!.id), generate: realGenerate(modelId), grade: realGrade() };
   const results = await runEval(
     cases,
     deps,

@@ -1,4 +1,4 @@
-import type { GenerationInput, InputType, ModelQueueStatus, ModelResult, Resolution } from "./types";
+import type { GenerationInput, InputType, ModelQueueStatus, ModelResult } from "./types";
 import { MODEL_SPECS, type ModelSpec } from "./models/registry";
 
 // Models live in ./models/registry.ts — add or swap one THERE and everything below follows.
@@ -15,7 +15,8 @@ export interface ModelAdapter {
   id: string;
   /** hasSourceImage: true when the generation has an existing image as input. */
   supports: (t: InputType, hasSourceImage?: boolean) => boolean;
-  estimateCostUsd: (r: Resolution) => number;
+  /** Credits one run takes — how the cost-first mode ranks models. */
+  estimateCredits: () => number;
   generate: (
     input: GenerationInput,
     onProgress?: (status: ModelQueueStatus, queuePosition?: number) => void,
@@ -115,10 +116,11 @@ function toAdapter(spec: ModelSpec): ModelAdapter {
   return {
     id: spec.id,
     supports: spec.supports,
-    estimateCostUsd: () => spec.costUsd,
+    estimateCredits: () => spec.credits,
     generate: async (input, onProgress) => {
       const { imageUrl, latencyMs } = await runOnGateway(spec.id, input, onProgress);
-      return { modelId: spec.id, imageUrl, latencyMs, costUsd: spec.costUsd };
+      // Our cost is booked server-side by the gateway; the browser never knows it.
+      return { modelId: spec.id, imageUrl, latencyMs, costUsd: 0 };
     },
   };
 }
@@ -139,15 +141,3 @@ function adapterById(id: string): ModelAdapter {
 export const structuralLines = adapterById("structural-lines");
 export const structuralDepth = adapterById("structural-depth");
 
-/** Estimate the cost of one loop iteration across the given model IDs. */
-export function estimateLoopCost(opts: {
-  modelIds: string[];
-  resolution: Resolution;
-  count?: number;
-}): number {
-  const { modelIds, resolution, count = 1 } = opts;
-  return ALL_ADAPTERS.filter((a) => modelIds.includes(a.id)).reduce(
-    (sum, a) => sum + a.estimateCostUsd(resolution) * count,
-    0,
-  );
-}

@@ -22,7 +22,7 @@ const TRUST = [
   { title: "Keys stay on our servers", body: "No credentials for any rendering service ever reach your browser." },
   { title: "Your projects are yours", body: "Projects and renders are locked to your account at the database level, not just in the app." },
   { title: "Links nobody can guess", body: "Renders live at random, unguessable addresses. Share links are read-only." },
-  { title: "Spend checked server-side", body: "The budget is enforced where it can't be edited — before any job runs." },
+  { title: "Credits checked server-side", body: "Your plan's credits are enforced where they can't be edited — before any job runs." },
   { title: "Two-factor sign-in", body: "Accounts with an authenticator must pass it on every new session." },
   { title: "Nothing is thrown away", body: "Every version, instruction and score is kept, so a decision can always be traced." },
 ];

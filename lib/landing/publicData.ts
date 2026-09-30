@@ -9,8 +9,12 @@ import type { UserTier } from "@/lib/usage/limits";
 export interface PlanInfo {
   tier: UserTier;
   label: string;
-  /** null = no daily limit. */
-  dailyCapUsd: number | null;
+  /** Credits the plan grants per period; null = unlimited. */
+  credits: number | null;
+  /** "month" = refilled on the 1st; "once" = a one-off grant (the trial). */
+  creditPeriod: "month" | "once";
+  /** Price per month in USD; 0 = free, null = not sold. */
+  priceUsdMonth: number | null;
   /** Plan-included tool runs a day (structural models, masked fill, 4K); null = unlimited. */
   includedDaily: number | null;
   description: string | null;
@@ -23,14 +27,62 @@ export interface PublicSiteData {
   autoApprove: boolean;
 }
 
+const FALLBACK_PLANS: Record<"trial" | "paid", PlanInfo> = {
+  trial: {
+    tier: "trial",
+    label: "Trial",
+    credits: 500,
+    creditPeriod: "once",
+    priceUsdMonth: 0,
+    includedDaily: 0,
+    description: "Try every workflow — no card, and the credits never expire.",
+  },
+  paid: {
+    tier: "paid",
+    label: "Studio",
+    credits: 600,
+    creditPeriod: "month",
+    priceUsdMonth: 19,
+    includedDaily: 3,
+    description: "For real project work: fresh credits every month, precision tools included.",
+  },
+};
+
 const FALLBACK: PublicSiteData = {
-  plans: [
-    { tier: "trial", label: "Trial", dailyCapUsd: 0.5, includedDaily: 3, description: "Try every workflow at draft resolution." },
-    { tier: "paid", label: "Studio", dailyCapUsd: 5, includedDaily: 25, description: "Daily headroom for real project work." },
-  ],
+  plans: [FALLBACK_PLANS.trial, FALLBACK_PLANS.paid],
   signupsOpen: true,
   autoApprove: false,
 };
+
+interface TierRow {
+  tier: UserTier;
+  label: string | null;
+  description: string | null;
+  included_daily?: number | null;
+  credits?: number | null;
+  credit_period?: string | null;
+  price_usd_month?: number | string | null;
+}
+
+/** One plan from its tier_limits row; before 0036 the credit fields fall back to the defaults. */
+export function planFromRow(p: TierRow): PlanInfo {
+  const fallback = p.tier === "paid" ? FALLBACK_PLANS.paid : FALLBACK_PLANS.trial;
+  const hasCredits = p.credits !== undefined;
+  return {
+    tier: p.tier,
+    label: p.label?.trim() || defaultPlanLabel(p.tier),
+    credits: hasCredits ? (p.credits ?? null) : fallback.credits,
+    creditPeriod: hasCredits ? (p.credit_period === "once" ? "once" : "month") : fallback.creditPeriod,
+    priceUsdMonth: hasCredits
+      ? p.price_usd_month === null || p.price_usd_month === undefined
+        ? null
+        : Number(p.price_usd_month)
+      : fallback.priceUsdMonth,
+    // Before 0035 there is no allowance: the tools are charged like any model.
+    includedDaily: p.included_daily === undefined ? 0 : p.included_daily,
+    description: p.description,
+  };
+}
 
 export async function getPublicSiteData(): Promise<PublicSiteData> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -39,30 +91,15 @@ export async function getPublicSiteData(): Promise<PublicSiteData> {
   try {
     const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     const [plansRes, siteRes] = await Promise.all([
-      // "*" so this reads before and after 0035 adds included_daily.
+      // "*" so this reads before and after 0035/0036 add included_daily and the credit columns.
       sb.from("tier_limits").select("*"),
       // "*" so this works before and after 0029 adds auto_approve_signups.
       sb.from("site_settings").select("*").eq("id", true).maybeSingle(),
     ]);
-    const plans = (
-      (plansRes.data ?? []) as {
-        tier: UserTier;
-        daily_cap_usd: number | string | null;
-        included_daily?: number | null;
-        label: string | null;
-        description: string | null;
-      }[]
-    )
+    const plans = ((plansRes.data ?? []) as TierRow[])
       .filter((p) => p.tier !== "admin")
-      .map((p) => ({
-        tier: p.tier,
-        label: p.label?.trim() || defaultPlanLabel(p.tier),
-        dailyCapUsd: p.daily_cap_usd === null ? null : Number(p.daily_cap_usd),
-        // Before 0035 there is no allowance: the tools are metered like any model.
-        includedDaily: p.included_daily === undefined ? 0 : p.included_daily,
-        description: p.description,
-      }))
-      .sort((a, b) => (a.dailyCapUsd ?? Infinity) - (b.dailyCapUsd ?? Infinity));
+      .map(planFromRow)
+      .sort((a, b) => (a.priceUsdMonth ?? Infinity) - (b.priceUsdMonth ?? Infinity));
     const site = siteRes.data as { signups_open?: boolean; auto_approve_signups?: boolean } | null;
     return {
       plans: plans.length ? plans : FALLBACK.plans,

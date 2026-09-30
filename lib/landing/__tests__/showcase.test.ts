@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CHAPTERS, chapterAt, showcaseAt, track, FOCUS, WINDOW, fitFocus, focusFor } from "@/lib/landing/showcase";
+import { CHAPTERS, chapterAt, showcaseAt, track, FOCUS, REVIEW, VIEWPORT, WINDOW, fitFocus, focusFor } from "@/lib/landing/showcase";
 import { DUSK_CANDIDATES, SESSION, V1, V2, V4 } from "@/lib/landing/session";
 
 const sample = (n = 400) => Array.from({ length: n + 1 }, (_, i) => i / n);
@@ -14,7 +14,7 @@ describe("chapters", () => {
   it("maps progress to exactly one chapter, including the ends", () => {
     expect(chapterAt(0).chapter.id).toBe("brief");
     expect(chapterAt(0.25).chapter.id).toBe("generate");
-    expect(chapterAt(1).chapter.id).toBe("budget");
+    expect(chapterAt(1).chapter.id).toBe("review");
     expect(chapterAt(-5).chapter.id).toBe("brief");
   });
 });
@@ -63,15 +63,16 @@ describe("the example session", () => {
     expect(s.qc).toBe(V4.qc);
   });
 
-  it("books spend when each model call is accepted, and never un-books it", () => {
+  it("books credits when each model call is accepted, and never un-books them", () => {
     let last = 0;
     for (const p of sample()) {
-      const { spentUsd } = showcaseAt(p);
-      expect(spentUsd).toBeGreaterThanOrEqual(last);
-      last = spentUsd;
+      const { creditsUsed } = showcaseAt(p);
+      expect(creditsUsed).toBeGreaterThanOrEqual(last);
+      last = creditsUsed;
     }
-    const total = V1.costUsd + V2.costUsd + DUSK_CANDIDATES.reduce((s, c) => s + c.costUsd, 0);
-    expect(showcaseAt(1).spentUsd).toBeCloseTo(total);
+    const total = V1.credits + V2.credits + DUSK_CANDIDATES.reduce((s, c) => s + c.credits, 0);
+    expect(showcaseAt(1).creditsUsed).toBe(total);
+    expect(showcaseAt(1).creditsUsed).toBeLessThan(showcaseAt(1).creditsLimit);
   });
 
   it("uses only renders from the recorded session", () => {
@@ -109,9 +110,33 @@ describe("the example session", () => {
     expect(showcaseAt(0.9).compare).toBeNull();
   });
 
-  it("opens the usage meter in the last chapter", () => {
-    expect(showcaseAt(0.84).usageOpen).toBe(false);
-    expect(showcaseAt(0.95).usageOpen).toBe(true);
+  it("shares the render, then the client pins two comments and approves it", () => {
+    expect(showcaseAt(0.84)).toMatchObject({ shareOpen: false, shared: false, pins: 0, approved: false });
+    expect(showcaseAt(0.88)).toMatchObject({ shareOpen: true, shared: true, pins: 0 });
+    expect(showcaseAt(0.92)).toMatchObject({ shareOpen: false, pins: 1, approved: false });
+    expect(showcaseAt(0.95).pins).toBe(2);
+    expect(showcaseAt(0.98).approved).toBe(true);
+    // Once placed, a comment never disappears.
+    let last = 0;
+    for (const p of sample()) {
+      const { pins } = showcaseAt(p);
+      expect(pins).toBeGreaterThanOrEqual(last);
+      last = pins;
+    }
+  });
+
+  it("the client's cursor stays on the render and reaches each pin as it's placed", () => {
+    for (const p of sample()) {
+      const { client } = showcaseAt(p);
+      if (!client.visible || p < 0.912) continue;
+      expect(client.x).toBeGreaterThanOrEqual(VIEWPORT.x);
+      expect(client.x).toBeLessThanOrEqual(VIEWPORT.x + VIEWPORT.w);
+      expect(client.y).toBeGreaterThanOrEqual(VIEWPORT.y);
+      expect(client.y).toBeLessThanOrEqual(VIEWPORT.y + VIEWPORT.h);
+    }
+    expect(showcaseAt(0.914).client).toMatchObject({ x: REVIEW.pins[0].x, y: REVIEW.pins[0].y, down: true });
+    expect(showcaseAt(0.944).client).toMatchObject({ x: REVIEW.pins[1].x, y: REVIEW.pins[1].y, down: true });
+    expect(showcaseAt(0.5).client.visible).toBe(false);
   });
 });
 
@@ -123,9 +148,10 @@ describe("phones follow the action", () => {
     expect(focusFor(showcaseAt(0.6))).toEqual(FOCUS.viewport); // compare run
   });
 
-  it("opens on the usage meter when it's open", () => {
-    const s = showcaseAt(0.95);
-    if (s.usageOpen) expect(focusFor(s)).toEqual(FOCUS.usage);
+  it("shows the share popover, then the render the client is commenting on", () => {
+    expect(focusFor(showcaseAt(0.88))).toEqual(FOCUS.share);
+    expect(focusFor(showcaseAt(0.93))).toEqual(FOCUS.viewport);
+    expect(focusFor(showcaseAt(0.98))).toEqual(FOCUS.viewport);
   });
 
   it("fits the region and never shows past the window's edges", () => {

@@ -2,13 +2,14 @@
 // (columns = weeks, rows = Sun..Sat) with a 0..4 intensity level per day, plus month label
 // positions. Pure + testable: takes the user's render rows, returns everything the heatmap
 // needs to render.
+import { versionCredits } from "@/lib/engine/models/registry";
 
 import type { UsageRow } from "./aggregate";
 
 export interface HeatCell {
   date: string;        // YYYY-MM-DD (UTC)
   renders: number;
-  costUsd: number;
+  credits: number;
   level: 0 | 1 | 2 | 3 | 4;
   inRange: boolean;    // false = padding cell (before start / future)
 }
@@ -22,7 +23,7 @@ export interface ContributionGrid {
   weeks: HeatCell[][];      // columns; each is 7 cells, Sun..Sat
   monthLabels: MonthLabel[];
   totalRenders: number;     // within the window
-  totalCostUsd: number;
+  totalCredits: number;
   maxRenders: number;       // busiest day in the window
   days: number;             // window length in days
 }
@@ -60,20 +61,20 @@ export function buildContributionGrid(rows: UsageRow[], now: Date = new Date(), 
   const startSunday = new Date(end.getTime() - end.getUTCDay() * DAY_MS - (weeks - 1) * 7 * DAY_MS);
 
   // Roll rows into per-day buckets within [startSunday, end].
-  const byDay = new Map<string, { renders: number; costUsd: number }>();
+  const byDay = new Map<string, { renders: number; credits: number }>();
   let totalRenders = 0;
-  let totalCostUsd = 0;
+  let totalCredits = 0;
   let maxRenders = 0;
   for (const r of rows) {
     const t = Date.parse(r.created_at);
     if (!Number.isFinite(t) || t < startSunday.getTime() || t > end.getTime() + DAY_MS - 1) continue;
     const key = r.created_at.slice(0, 10);
-    const d = byDay.get(key) ?? { renders: 0, costUsd: 0 };
+    const d = byDay.get(key) ?? { renders: 0, credits: 0 };
     d.renders += 1;
-    d.costUsd += Number(r.cost_usd ?? 0);
+    d.credits += versionCredits(r.model_used);
     byDay.set(key, d);
     totalRenders += 1;
-    totalCostUsd += Number(r.cost_usd ?? 0);
+    totalCredits += versionCredits(r.model_used);
     if (d.renders > maxRenders) maxRenders = d.renders;
   }
 
@@ -93,7 +94,7 @@ export function buildContributionGrid(rows: UsageRow[], now: Date = new Date(), 
       col.push({
         date: key,
         renders,
-        costUsd: round(bucket?.costUsd ?? 0),
+        credits: round(bucket?.credits ?? 0),
         level: future ? 0 : levelFor(renders, maxRenders),
         inRange: !future,
       });
@@ -113,7 +114,7 @@ export function buildContributionGrid(rows: UsageRow[], now: Date = new Date(), 
     weeks: weeksOut,
     monthLabels,
     totalRenders,
-    totalCostUsd: round(totalCostUsd),
+    totalCredits: round(totalCredits),
     maxRenders,
     days: weeks * 7,
   };
@@ -170,20 +171,20 @@ export function buildYearGrid(
 
   // Bucket rows landing within the real window (inclusive of the whole end day).
   const countEnd = rangeEnd + DAY_MS - 1;
-  const byDay = new Map<string, { renders: number; costUsd: number }>();
+  const byDay = new Map<string, { renders: number; credits: number }>();
   let totalRenders = 0;
-  let totalCostUsd = 0;
+  let totalCredits = 0;
   let maxRenders = 0;
   for (const r of rows) {
     const t = Date.parse(r.created_at);
     if (!Number.isFinite(t) || t < rangeStart || t > countEnd) continue;
     const key = r.created_at.slice(0, 10);
-    const d = byDay.get(key) ?? { renders: 0, costUsd: 0 };
+    const d = byDay.get(key) ?? { renders: 0, credits: 0 };
     d.renders += 1;
-    d.costUsd += Number(r.cost_usd ?? 0);
+    d.credits += versionCredits(r.model_used);
     byDay.set(key, d);
     totalRenders += 1;
-    totalCostUsd += Number(r.cost_usd ?? 0);
+    totalCredits += versionCredits(r.model_used);
     if (d.renders > maxRenders) maxRenders = d.renders;
   }
 
@@ -206,7 +207,7 @@ export function buildYearGrid(
       col.push({
         date: key,
         renders,
-        costUsd: round(bucket?.costUsd ?? 0),
+        credits: round(bucket?.credits ?? 0),
         level: inRange ? levelFor(renders, maxRenders) : 0,
         inRange,
       });
@@ -226,7 +227,7 @@ export function buildYearGrid(
     weeks: weeksOut,
     monthLabels,
     totalRenders,
-    totalCostUsd: round(totalCostUsd),
+    totalCredits: round(totalCredits),
     maxRenders,
     days: weeks * 7,
     year,

@@ -1,7 +1,7 @@
 import { CerionMark } from "@/components/brand/CerionMark";
 import { WORKFLOW_MODES, WORKFLOW_ORDER } from "@/lib/studio/modeConfig";
 import { MODEL_SPECS } from "@/lib/engine/models/registry";
-import type { PublicSiteData } from "@/lib/landing/publicData";
+import type { PlanInfo, PublicSiteData } from "@/lib/landing/publicData";
 
 // Server-rendered sections after the scroll story. No client JS — plain anchors rather than
 // next/link on purpose: a next/link reference from a server component made Next attach the signed-in
@@ -39,54 +39,66 @@ export function Workflows() {
   );
 }
 
-const fmt = (n: number) => `$${n.toFixed(2)}`;
+/** A plan's price as the card shows it. */
+function planPrice(p: PlanInfo): { big: string; unit: string | null } {
+  if (p.priceUsdMonth === null) return { big: "Custom", unit: null };
+  if (p.priceUsdMonth === 0) return { big: "Free", unit: null };
+  return { big: `$${Number.isInteger(p.priceUsdMonth) ? p.priceUsdMonth : p.priceUsdMonth.toFixed(2)}`, unit: "per month" };
+}
 
 export function Pricing({ data }: { data: PublicSiteData }) {
-  // Metered models only: the structural models, masked fill and 4K run on the plan's allowance.
-  const active = MODEL_SPECS.filter((m) => m.status !== "retired" && !m.includedInPlan);
-  const cheapest = Math.min(...active.map((m) => m.costUsd));
-  const priciest = Math.max(...active.map((m) => m.costUsd));
+  // Credit prices of the models the credits pay for; the precision tools run on the plan's allowance.
+  const metered = MODEL_SPECS.filter((m) => m.status !== "retired" && !m.includedInPlan);
+  const cheapest = Math.min(...metered.map((m) => m.credits));
+  const priciest = Math.max(...metered.map((m) => m.credits));
   return (
     <section id="pricing" className="cv-section scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
-        <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Usage</p>
+        <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Plans</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">
-          A daily budget, not a meter you can&apos;t read.
+          Credits you can count. Tools you don&apos;t have to.
         </h2>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/60 sm:text-lg">
-          Each plan comes with a daily rendering budget. A render costs between {fmt(cheapest)} and {fmt(priciest)} depending on the model — the studio shows the
-          price before you press Generate, and what&apos;s left after. The precision tools — structural models, masked edits and 4K — are included in the
-          plan every day, on top of the budget. It all resets at midnight UTC.
+          Every plan comes with credits. A render takes {cheapest} to {priciest} depending on the model, and the studio shows it before you press
+          Generate. Structural line and massing renders, masked edits and 4K are part of Studio — no credits while the day&apos;s included runs last.
         </p>
 
         <div className="mt-14 grid gap-px overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.07] md:grid-cols-2">
-          {data.plans.map((p) => (
-            <div key={p.tier} className="bg-cerion-stage p-7 sm:p-9">
-              <p className="font-display text-sm uppercase tracking-[0.18em] text-white/50">{p.label}</p>
-              <p className="mt-4 text-5xl font-semibold tracking-tight text-cerion-paper tabular-nums">
-                {p.dailyCapUsd === null ? "No limit" : fmt(p.dailyCapUsd)}
-                {p.dailyCapUsd !== null && <span className="ml-2 text-base font-normal text-white/45">per day</span>}
-              </p>
-              {p.dailyCapUsd !== null && (
-                <p className="mt-2 text-sm text-white/55">
-                  ≈ {Math.floor(p.dailyCapUsd / cheapest)} standard renders, or {Math.floor(p.dailyCapUsd / priciest)} on the most detailed model
+          {data.plans.map((p) => {
+            const price = planPrice(p);
+            return (
+              <div key={p.tier} className="flex flex-col bg-cerion-stage p-7 sm:p-9">
+                <p className="font-display text-sm uppercase tracking-[0.18em] text-white/50">{p.label}</p>
+                <p className="mt-4 text-5xl font-semibold tracking-tight text-cerion-paper tabular-nums">
+                  {price.big}
+                  {price.unit && <span className="ml-2 text-base font-normal text-white/45">{price.unit}</span>}
                 </p>
-              )}
-              {p.includedDaily !== 0 && (
-                <p className="mt-2 text-sm text-white/55">
-                  + {p.includedDaily === null ? "unlimited" : p.includedDaily} included tool runs a day — structural models, masked edits, 4K
+                <p className="mt-3 text-base font-medium text-cerion-paper">
+                  {p.credits === null
+                    ? "Unlimited credits"
+                    : `${p.credits.toLocaleString("en-US")} credits ${p.creditPeriod === "once" ? "to start — they don't expire" : "every month"}`}
                 </p>
-              )}
-              {p.description && <p className="mt-6 text-base text-white/70">{p.description}</p>}
-            </div>
-          ))}
+                {p.credits !== null && (
+                  <p className="mt-1 text-sm text-white/55">
+                    ≈ {Math.floor(p.credits / cheapest)} draft renders, or {Math.floor(p.credits / priciest)} on the most detailed model
+                  </p>
+                )}
+                <p className="mt-2 text-sm text-white/55">
+                  {p.includedDaily === 0
+                    ? "Precision tools use credits"
+                    : `+ ${p.includedDaily === null ? "unlimited" : p.includedDaily} included precision-tool runs a day — structural models, masked edits, 4K`}
+                </p>
+                {p.description && <p className="mt-6 text-base text-white/70">{p.description}</p>}
+              </div>
+            );
+          })}
         </div>
 
         <ul className="mt-10 grid gap-6 text-sm text-white/60 sm:grid-cols-2 lg:grid-cols-4">
-          <li><span className="block font-medium text-cerion-paper">Precision tools included.</span>Line and massing renders, masked edits and 4K don&apos;t touch the budget until the day&apos;s included runs are used.</li>
-          <li><span className="block font-medium text-cerion-paper">Checked before it runs.</span>A render that doesn&apos;t fit today&apos;s budget is stopped before it costs anything.</li>
-          <li><span className="block font-medium text-cerion-paper">Failed renders are free.</span>If a model rejects the job, the reservation is released.</li>
-          <li><span className="block font-medium text-cerion-paper">Your own ceiling.</span>Set a lower daily limit yourself, or pause spending entirely.</li>
+          <li><span className="block font-medium text-cerion-paper">Precision tools included.</span>On Studio, line and massing renders, masked edits and 4K take no credits until the day&apos;s included runs are used.</li>
+          <li><span className="block font-medium text-cerion-paper">Checked before it runs.</span>A render that doesn&apos;t fit your credits is stopped before it takes any.</li>
+          <li><span className="block font-medium text-cerion-paper">Failed renders are free.</span>If a model rejects the job, its credits come back.</li>
+          <li><span className="block font-medium text-cerion-paper">Fresh every month.</span>Studio credits refill on the 1st. The trial&apos;s credits never expire.</li>
         </ul>
       </div>
     </section>

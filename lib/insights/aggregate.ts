@@ -1,9 +1,9 @@
 import { shortModelName } from "@/lib/ui/modelLabel";
+import { versionCredits } from "@/lib/engine/models/registry";
 
 export interface InsightsRow {
   model_used: string | null;
   qc_score: number | null;
-  cost_usd: number | null;
   created_at: string;
   resolution: string | null;
   project_id: string;
@@ -16,7 +16,7 @@ export interface InsightsModelStat {
   renders: number;
   avgQc: number | null;
   passRate: number | null;
-  totalCost: number;
+  totalCredits: number;
 }
 
 export interface InsightsProjectStat {
@@ -24,13 +24,13 @@ export interface InsightsProjectStat {
   title: string;
   renders: number;
   avgQc: number | null;
-  totalCost: number;
+  totalCredits: number;
 }
 
 export interface InsightsDailyPoint {
   date: string;
   renders: number;
-  cost: number;
+  credits: number;
 }
 
 export interface InsightsBucket {
@@ -42,12 +42,12 @@ export interface InsightsResponse {
   rangeDays: number | null;
   totals: {
     renders: number;
-    totalCost: number;
+    totalCredits: number;
     avgQc: number | null;
     passRate: number | null;
-    avgCostPerRender: number;
+    avgCreditsPerRender: number;
   };
-  previous: { renders: number; totalCost: number } | null;
+  previous: { renders: number; totalCredits: number } | null;
   models: InsightsModelStat[];
   perProject: InsightsProjectStat[];
   daily: InsightsDailyPoint[];
@@ -78,14 +78,14 @@ export function aggregateInsights(
   const buckets = { lo: 0, mid: 0, ok: 0, hi: 0 };
   const resolutions = { draft: 0, final: 0 };
 
-  let totalCost = 0;
+  let totalCredits = 0;
   let qcSum = 0;
   let qcCount = 0;
   let passCount = 0;
 
   for (const r of current) {
-    const cost = r.cost_usd ?? 0;
-    totalCost += cost;
+    const cost = versionCredits(r.model_used);
+    totalCredits += cost;
     if (r.resolution === "final") resolutions.final += 1;
     else resolutions.draft += 1;
 
@@ -128,7 +128,7 @@ export function aggregateInsights(
       renders: m.renders,
       avgQc: m.qcCount > 0 ? m.qcSum / m.qcCount : null,
       passRate: m.qcCount > 0 ? m.pass / m.qcCount : null,
-      totalCost: m.cost,
+      totalCredits: m.cost,
     }))
     .sort((a, b) => b.renders - a.renders);
 
@@ -138,25 +138,25 @@ export function aggregateInsights(
       title: p.title,
       renders: p.renders,
       avgQc: p.qcCount > 0 ? p.qcSum / p.qcCount : null,
-      totalCost: p.cost,
+      totalCredits: p.cost,
     }))
-    .sort((a, b) => b.totalCost - a.totalCost);
+    .sort((a, b) => b.totalCredits - a.totalCredits);
 
   const daily: InsightsDailyPoint[] = [...dailyMap.entries()]
-    .map(([date, d]) => ({ date, renders: d.renders, cost: d.cost }))
+    .map(([date, d]) => ({ date, renders: d.renders, credits: d.cost }))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return {
     rangeDays,
     totals: {
       renders: current.length,
-      totalCost,
+      totalCredits,
       avgQc: qcCount > 0 ? qcSum / qcCount : null,
       passRate: qcCount > 0 ? passCount / qcCount : null,
-      avgCostPerRender: current.length > 0 ? totalCost / current.length : 0,
+      avgCreditsPerRender: current.length > 0 ? totalCredits / current.length : 0,
     },
     previous: currentCutoff
-      ? { renders: prior.length, totalCost: prior.reduce((s, r) => s + (r.cost_usd ?? 0), 0) }
+      ? { renders: prior.length, totalCredits: prior.reduce((s, r) => s + versionCredits(r.model_used), 0) }
       : null,
     models,
     perProject,

@@ -99,3 +99,24 @@ describe("app bundle hygiene", () => {
     expect(offenders).toEqual([]);
   });
 });
+
+// What each model costs us is server-side only (lib/engine/models/costs.ts): users see credits, and
+// our prices per model must not be readable from any bundle a browser loads.
+describe("our costs stay on the server", () => {
+  it("no client-reachable module imports the cost table or carries a dollar price per model", () => {
+    const offenders: string[] = [];
+    const reached = new Set<string>();
+    for (const entry of [...appClientEntries, ...clientEntries]) reach(entry, reached);
+    for (const mod of reached) {
+      const src = readFileSync(mod, "utf8");
+      for (const m of src.matchAll(/(?:import|export)\s+(type\s+)?[^;]*?from\s+"([^"]+)"/g)) {
+        if (!m[1] && (/@\/lib\/engine\/models\/costs/.test(m[2]) || /^\.\.?\/(?:models\/)?costs$/.test(m[2]))) {
+          offenders.push(`${mod.slice(ROOT.length + 1)} imports ${m[2]}`);
+        }
+      }
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+      if (/costUsd:\s*0\.\d/.test(code)) offenders.push(`${mod.slice(ROOT.length + 1)} carries a dollar price`);
+    }
+    expect(offenders).toEqual([]);
+  });
+});

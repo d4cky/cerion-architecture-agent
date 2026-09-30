@@ -70,7 +70,13 @@ const DEMO = [
   { name: "dusk", mood: "dusk" },
   { name: "blue-hour", mood: "blueHour" },
   { name: "charred", mood: "day", cladding: "#2b2622" },
+  { name: "clad-lime", mood: "day", cladding: "#e7e2d7" },
+  { name: "clad-corten", mood: "day", cladding: "#7a4122" },
   { name: "lines", world: 0 },
+  // What a model that doesn't hold the geometry gives back: the same building, a slightly different
+  // camera — every line lands a little off the drawing. Its linework only feeds the drift map.
+  { name: "drift", mood: "dusk", view: "drift" },
+  { name: "lines-drift", world: 0, view: "drift", internal: true },
 ];
 
 if (process.argv.includes("--demo")) {
@@ -80,12 +86,16 @@ if (process.argv.includes("--demo")) {
   const { heroCamera, heroOrbitAt } = await import(path.join(tmp, "story.mjs"));
   const W = Number(arg("width") ?? 1600);
   const H = Math.round((W * 9) / 16);
+  const eye = heroOrbitAt(1);
   const views = {
-    eye: { ...heroCamera({ ...heroOrbitAt(1), distance: 50 }, 16 / 9), shiftY: 0 },
+    eye: { ...heroCamera({ ...eye, distance: 50 }, 16 / 9), shiftY: 0 },
     aerial: { ...heroCamera({ azimuth: 26, elevation: 21, distance: 66, shift: 0 }, 16 / 9), shiftY: 0 },
+    drift: { ...heroCamera({ ...eye, azimuth: eye.azimuth + 4, elevation: eye.elevation + 1.6, distance: 46 }, 16 / 9), shiftY: 0 },
   };
   const only = arg("only")?.split(",");
   let total = 0;
+  /** Raw renders kept for the derived images below. */
+  const raw = new Map();
   for (const d of DEMO.filter((x) => !only || only.includes(x.name))) {
     const png = Buffer.from(
       (
@@ -104,6 +114,11 @@ if (process.argv.includes("--demo")) {
       const alpha = await sharp(thick).resize(w, h, { kernel: "lanczos3" }).greyscale().linear(0.92, 0).raw().toBuffer();
       return sharp({ create: { width: w, height: h, channels: 3, background: "#ff5722" } }).joinChannel(alpha, { raw: { width: w, height: h, channels: 1 } });
     };
+    raw.set(d.name, png);
+    if (d.internal) {
+      console.log(d.name.padEnd(16), "(kept for derived images)");
+      continue;
+    }
     const img = d.name === "lines" ? await asLines(1280, 720) : sharp(png).resize(W, H, { kernel: "lanczos3" });
     const webp = await img.clone().webp({ quality: 80, alphaQuality: 90, effort: 6 }).toBuffer();
     const avif = await img.clone().avif({ quality: 55, effort: 6 }).toBuffer();
@@ -113,6 +128,46 @@ if (process.argv.includes("--demo")) {
     await fs.writeFile(path.join(demoOut, `${d.name}-thumb.webp`), thumb);
     total += webp.length + avif.length + thumb.length;
     console.log(d.name.padEnd(16), `webp ${(webp.length / 1024).toFixed(0)} KB`, `avif ${(avif.length / 1024).toFixed(0)} KB`, `thumb ${(thumb.length / 1024).toFixed(0)} KB`);
+  }
+  // Derived images, from renders of the same camera:
+  //  · clad-region — the pixels a cladding change touches (day vs charred), as a mask. The Surgical
+  //    Fill card auto-selects with it and checks whether a painted area has anything to change.
+  //  · drift-map — the drifted render's lines that miss the drawing, in red on transparency.
+  // One byte per pixel: greyscale() alone still writes three interleaved channels.
+  const grey = async (buf, w, h) => sharp(buf).resize(w, h, { kernel: "lanczos3" }).greyscale().extractChannel(0).raw().toBuffer();
+  const mono = (buf, w, h) => sharp(buf, { raw: { width: w, height: h, channels: 1 } });
+  if (raw.has("day") && raw.has("charred")) {
+    const RW = 1280, RH = 720;
+    const [a, b] = await Promise.all([grey(raw.get("day"), RW, RH), grey(raw.get("charred"), RW, RH)]);
+    const diff = Buffer.alloc(RW * RH);
+    for (let i = 0; i < diff.length; i++) diff[i] = Math.abs(a[i] - b[i]) > 14 ? 255 : 0;
+    // Close small gaps (mullions between boards) and drop specks.
+    const region = await mono(diff, RW, RH).blur(3).threshold(60).extractChannel(0).raw().toBuffer();
+    await mono(region, RW, RH).resize(160, 90, { kernel: "cubic" }).threshold(90).extractChannel(0).png().toFile(path.join(demoOut, "clad-region.png"));
+    // The changed pixels as an overlay for "Show changed pixels" — cyan, so it reads over any
+    // material, the orange ones included.
+    const alpha = await mono(region, RW, RH).linear(0.55, 0).extractChannel(0).raw().toBuffer();
+    await sharp({ create: { width: RW, height: RH, channels: 3, background: "#22d3ee" } })
+      .joinChannel(alpha, { raw: { width: RW, height: RH, channels: 1 } })
+      .webp({ quality: 70, alphaQuality: 60, effort: 6 })
+      .toFile(path.join(demoOut, "clad-changes.webp"));
+    console.log("clad-region.png, clad-changes.webp");
+  }
+  if (raw.has("lines") && raw.has("lines-drift")) {
+    const RW = 1280, RH = 720;
+    const lineMask = async (buf) =>
+      sharp(await sharp(buf).greyscale().threshold(96).png().toBuffer()).resize(RW, RH, { kernel: "lanczos3" }).threshold(40).extractChannel(0).raw().toBuffer();
+    const [truth, drifted] = await Promise.all([lineMask(raw.get("lines")), lineMask(raw.get("lines-drift"))]);
+    // A drifted line within 3 px of the drawing still counts as on it.
+    const near = await mono(truth, RW, RH).blur(3).threshold(8).extractChannel(0).raw().toBuffer();
+    const miss = Buffer.alloc(RW * RH);
+    for (let i = 0; i < miss.length; i++) miss[i] = drifted[i] > 0 && near[i] === 0 ? 255 : 0;
+    const alpha = await mono(miss, RW, RH).blur(1.2).linear(1.6, 0).extractChannel(0).raw().toBuffer();
+    await sharp({ create: { width: RW, height: RH, channels: 3, background: "#ef4444" } })
+      .joinChannel(alpha, { raw: { width: RW, height: RH, channels: 1 } })
+      .webp({ quality: 75, alphaQuality: 80, effort: 6 })
+      .toFile(path.join(demoOut, "drift-map.webp"));
+    console.log("drift-map.webp");
   }
   console.log(`total ${(total / 1024).toFixed(0)} KB`);
 } else if (process.argv.includes("--closeups")) {

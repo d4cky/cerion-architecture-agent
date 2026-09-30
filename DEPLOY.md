@@ -10,9 +10,12 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
    All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
 
-   > **Production status (30 Sept 2026):** everything through 0035 is applied. 0035_included_tools
-   > (the plan-included allowance, docs/ACCOUNTS_AND_USAGE.md §4.1) was seeded with Trial 3,
-   > Studio 25 and admin unlimited; operators change it in Hub → Limits.
+   > **Production status (30 Sept 2026):** everything through 0035 is applied.
+   > **0036_credits is pending**: credits and plans (docs/ACCOUNTS_AND_USAGE.md §4.2). Either order
+   > is safe: older code keeps using spend_reserve's daily dollar rule, and the credits code falls
+   > back to it until the credit functions exist. Apply it with the deploy that ships credits, then
+   > check Hub → Limits shows credits, refill period and price per plan. (It also reseeds the
+   > trial's included tool runs to 0 and refreshes the stock plan descriptions.)
    >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material

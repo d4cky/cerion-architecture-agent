@@ -1,7 +1,8 @@
 "use client";
 
-import { estimateLoopCost } from "@/lib/engine/adapters";
 import type { Resolution } from "@/lib/engine/types";
+import { isIncludedTool } from "@/lib/engine/models/registry";
+import { includedLeftNow, meteredCredits, type UsageStatus } from "@/lib/usage/status";
 
 export type CardStatus = "idle" | "queued" | "generating" | "done" | "failed";
 
@@ -18,14 +19,15 @@ export interface GeneratorSpec {
   resolution: Resolution;
 }
 
+/** The batch needs more credits than are left: which cards don't fit, in credits. */
 export class BatchOverBudget extends Error {
   constructor(
-    public readonly batchEstimate: number,
-    public readonly todaySpend: number,
-    public readonly cap: number,
+    public readonly estimateCredits: number,
+    public readonly usedCredits: number,
+    public readonly limitCredits: number,
     public readonly overBudgetCardIds: string[],
   ) {
-    super(`Batch estimate $${batchEstimate.toFixed(2)} would exceed daily cap ($${cap.toFixed(2)})`);
+    super(`Batch needs ${estimateCredits} credits; ${Math.max(0, limitCredits - usedCredits)} left`);
     this.name = "BatchOverBudget";
   }
 }
@@ -57,31 +59,35 @@ export async function runBatch(
   const concurrency = options.concurrency ?? 3;
   const { signal } = options;
 
-  // 1. Preflight: today's usage (server-computed) vs the batch estimate. A courtesy check so the
-  //    user hears "these cards won't fit" up front — the engine gateway's reservations are the real gate.
+  // 1. Preflight: the user's credits (server-computed) vs the batch estimate. A courtesy check so
+  //    the user hears "these cards won't fit" up front — the engine gateway's reservations are the
+  //    real gate. Plan-included tools cost nothing while today's allowance lasts, card by card.
   const spendRes = await fetch("/api/spend", { cache: "no-store" });
   if (!spendRes.ok) throw new Error("spend_check_failed");
-  const { spentUsd, capUsd } = (await spendRes.json()) as { spentUsd: number; capUsd: number | null };
-  const todaySpend = spentUsd;
+  const status = (await spendRes.json()) as Pick<UsageStatus, "state" | "credits" | "included">;
+  const used = status.credits.used;
+  const limit = status.credits.limit;
 
-  const batchEstimate = specs.reduce(
-    (sum, s) => sum + estimateLoopCost({ modelIds: s.modelIds, resolution: s.resolution }),
-    0,
-  );
-
-  // Uncapped (admin): nothing to preflight. This used to compare against `null`, which JS coerces
-  // to 0, so every admin batch was reported over budget.
-  const cap = capUsd;
-  if (cap !== null && todaySpend + batchEstimate > cap + 1e-9) {
-    // Identify which cards tip us over the cap (greedy from first to last).
-    const overBudget: string[] = [];
-    let running = todaySpend;
-    for (const s of specs) {
-      const est = estimateLoopCost({ modelIds: s.modelIds, resolution: s.resolution });
-      if (running + est > cap) overBudget.push(s.id);
-      else running += est;
+  let includedLeft = includedLeftNow(status);
+  const perCard = specs.map((s) => {
+    const credits = meteredCredits(s.modelIds, includedLeft);
+    if (includedLeft !== null) {
+      includedLeft = Math.max(0, includedLeft - s.modelIds.filter((id) => isIncludedTool(id)).length);
     }
-    throw new BatchOverBudget(batchEstimate, todaySpend, cap, overBudget);
+    return { id: s.id, credits };
+  });
+  const estimate = perCard.reduce((sum, c) => sum + c.credits, 0);
+
+  // Unlimited (admin): nothing to preflight.
+  if (limit !== null && used + estimate > limit) {
+    // Identify which cards tip us over (greedy from first to last).
+    const overBudget: string[] = [];
+    let running = used;
+    for (const c of perCard) {
+      if (running + c.credits > limit) overBudget.push(c.id);
+      else running += c.credits;
+    }
+    throw new BatchOverBudget(estimate, used, limit, overBudget);
   }
 
   // 2. Mark all as queued before any generation starts.

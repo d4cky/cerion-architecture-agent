@@ -14,7 +14,7 @@ function fakeAdapter(id: string, costUsd = 0.05): ModelAdapter {
   return {
     id,
     supports: () => true,
-    estimateCostUsd: () => costUsd,
+    estimateCredits: () => costUsd,
     generate: async () => ({ modelId: id, imageUrl: `https://x/${id}.png`, latencyMs: 5, costUsd }),
   };
 }
@@ -54,7 +54,7 @@ describe("orchestrate", () => {
     const track = (id: string, c: number): ModelAdapter => ({
       id,
       supports: () => true,
-      estimateCostUsd: () => c,
+      estimateCredits: () => c,
       generate: async () => {
         ran.push(id);
         return { modelId: id, imageUrl: `https://x/${id}.png`, latencyMs: 5, costUsd: c };
@@ -86,7 +86,7 @@ describe("orchestrate", () => {
     const failing: ModelAdapter = {
       id: "x",
       supports: () => true,
-      estimateCostUsd: () => 0.05,
+      estimateCredits: () => 5,
       generate: async () => {
         throw new Error("exhausted balance");
       },

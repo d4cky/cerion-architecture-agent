@@ -47,7 +47,7 @@ export default async function LandingPage() {
       <main id="main">
         <Hero signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
         <Showcase />
-        <StatsBand />
+        <StatsBand trialCredits={data.plans.find((p) => p.tier === "trial")?.credits ?? null} />
         <Features data={data} />
         <UnderTheHood />
         <TryStudio />

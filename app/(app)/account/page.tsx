@@ -8,11 +8,12 @@ import ChangePassword from "@/components/account/ChangePassword";
 import ImproveCerionSetting from "@/components/account/ImproveCerionSetting";
 import MfaSettings from "@/components/account/MfaSettings";
 import UsageHeatmap from "@/components/account/UsageHeatmap";
-import SpendLimitSettings from "@/components/account/SpendLimitSettings";
 import { aggregateUsage, type UsageRow } from "@/lib/usage/aggregate";
 import { availableYears, buildYearGrid } from "@/lib/usage/contribution";
 import type { UserTier } from "@/lib/usage/limits";
 import { getUsageStatus } from "@/lib/usage/ledger";
+import { formatCredits, formatRefill, type UsageStatus } from "@/lib/usage/status";
+import { versionCredits } from "@/lib/engine/models/registry";
 import { createServiceClient } from "@/lib/supabase/service";
 import AvatarUpload from "@/components/account/AvatarUpload";
 import { publicUrl } from "@/lib/storage";
@@ -32,6 +33,16 @@ function UsageStat({ label, value }: { label: string; value: string }) {
       <p className="mt-1 text-lg font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{value}</p>
     </div>
   );
+}
+
+/** What the plan grants, in words: "500 credits to start — they don't expire." */
+function planAllowance(s: UsageStatus): string {
+  const c = s.credits;
+  if (c.limit === null) return "Unlimited credits.";
+  const tools = s.included.limit ? ` Plus ${s.included.limit} included precision-tool runs a day.` : "";
+  if (c.period === "once") return `${formatCredits(c.limit)} to start — they don't expire.${tools}`;
+  const refill = formatRefill(c);
+  return `${formatCredits(c.limit)} a ${c.period === "day" ? "day" : "month"}${refill ? `, next refill ${refill}` : ""}.${tools}`;
 }
 
 const PLAN_BLURB: Record<UserTier, string> = {
@@ -58,14 +69,13 @@ export default async function AccountPage() {
   // Account usage metering (RLS scopes render_versions to this user's projects).
   const { data: usageRows } = await supabase
     .from("render_versions")
-    .select("model_used, cost_usd, created_at, resolution");
+    .select("model_used, created_at, resolution");
   const rows = (usageRows ?? []) as UsageRow[];
   const usage = aggregateUsage(rows);
   // One contribution board per calendar year the account has existed (newest first), so days
   // before sign-up are never shown as if the account could have rendered then.
   const signup = user.created_at ? new Date(user.created_at) : undefined;
   const grids = availableYears(signup).map((year) => buildYearGrid(rows, year, { signup }));
-  const usd = (n: number) => `$${n.toFixed(2)}`;
 
   // Today's plan, limits and spend — the same server computation as the header meter.
   const status = await getUsageStatus(createServiceClient(), user.id);
@@ -74,7 +84,7 @@ export default async function AccountPage() {
     <main className="mx-auto w-full animate-fade-scale-in p-4 sm:p-6 lg:p-8">
       <PageHeader
         title="Account settings"
-        description="Manage your profile, subscription, usage limits and security."
+        description="Manage your profile, subscription, credits and security."
       />
 
       {/* Profile */}
@@ -109,8 +119,7 @@ export default async function AccountPage() {
               <span className="rounded-full bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white dark:bg-neutral-100 dark:text-neutral-900">Current</span>
             </p>
             <p className="mt-1 text-sm text-neutral-500">
-              {PLAN_BLURB[status.tier]}{" "}
-              {status.tierCapUsd === null ? "No daily limit." : `Up to ${usd(status.tierCapUsd)} of rendering per day, reset at midnight UTC.`}
+              {PLAN_BLURB[status.tier]} {planAllowance(status)}
             </p>
           </div>
           <button type="button" disabled title="Billing coming soon" className="shrink-0 cursor-not-allowed rounded-lg border border-neutral-200 px-4 py-2 text-sm font-medium text-neutral-400 dark:border-neutral-700">
@@ -124,21 +133,23 @@ export default async function AccountPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-neutral-700 dark:text-neutral-200">Usage</h2>
           <span className="text-[11px] text-neutral-400">
-            {status.capUsd === null ? "No daily limit" : `Today ${usd(status.spentUsd)} of ${usd(status.capUsd)}`}
+            {status.credits.limit === null
+              ? `${formatCredits(status.credits.used)} used`
+              : `${formatCredits(status.credits.remaining ?? 0)} left of ${formatCredits(status.credits.limit)}`}
           </span>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <UsageStat label="Renders (total)" value={usage.totalRenders.toLocaleString()} />
-          <UsageStat label="Spend (total)" value={usd(usage.totalCostUsd)} />
+          <UsageStat label="Credits (total)" value={usage.totalCredits.toLocaleString("en-US")} />
           <UsageStat label="Renders (30d)" value={usage.last30Renders.toLocaleString()} />
-          <UsageStat label="Spend (30d)" value={usd(usage.last30CostUsd)} />
+          <UsageStat label="Credits (30d)" value={usage.last30Credits.toLocaleString("en-US")} />
         </div>
-
-        {/* Spending limit control */}
-        <div className="mt-5">
-          <SpendLimitSettings initial={status} />
-        </div>
+        <p className="mt-2 text-[11px] text-neutral-400">
+          Plan-included tools count as 0 here.{status.included.limit !== 0 && status.included.remaining !== null
+            ? ` Included tool runs left today: ${status.included.remaining} of ${status.included.limit}.`
+            : ""}
+        </p>
 
         {/* GitHub-style usage contribution board */}
         <div className="mt-5">
@@ -155,7 +166,8 @@ export default async function AccountPage() {
                 <li key={m.model} className="flex items-center justify-between py-2">
                   <span className="font-medium text-neutral-700 dark:text-neutral-200">{shortModelName(m.model)}</span>
                   <span className="text-neutral-500">
-                    {m.renders.toLocaleString()} render{m.renders === 1 ? "" : "s"} · {usd(m.costUsd)}
+                    {m.renders.toLocaleString()} render{m.renders === 1 ? "" : "s"} ·{" "}
+                    {versionCredits(m.model) === 0 ? "included" : formatCredits(m.credits)}
                   </span>
                 </li>
               ))}

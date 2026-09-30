@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 const CHANNELS = [
   { topic: "sales", title: "See it on your own project", body: "A 30-minute walkthrough with your drawings, and a plan that fits your studio." },
-  { topic: "support", title: "Get help", body: "Something not working, or a question about your account or budget." },
+  { topic: "support", title: "Get help", body: "Something not working, or a question about your account, plan or credits." },
   { topic: "partnership", title: "Build with us", body: "Integrations, resellers, research, and model or infrastructure partners." },
   { topic: "security", title: "Report a vulnerability", body: "Found something? We respond within three working days." },
 ] as const;

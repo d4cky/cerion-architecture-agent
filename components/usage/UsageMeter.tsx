@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useUsageStatus } from "@/hooks/useUsageStatus";
-import { formatReset, formatUsd, usageCopy, type UsageStatus } from "@/lib/usage/status";
+import { formatCredits, formatRefill, formatReset, usageCopy, type UsageStatus } from "@/lib/usage/status";
 import { UsageBricks, remainingFraction } from "@/components/usage/UsageBricks";
 import { UsageLimitNotice } from "@/components/usage/UsageLimitNotice";
 
@@ -11,19 +11,17 @@ function pillLabel(s: UsageStatus): string {
   switch (s.state) {
     case "uncapped":
       return "Unlimited";
-    case "paused":
-      return "Paused";
     case "global_paused":
       return "Paused for all";
     case "exhausted":
       return "Used up today";
     default:
-      return `${formatUsd(s.remainingUsd ?? 0)} left`;
+      return `${(s.credits.remaining ?? 0).toLocaleString("en-US")} credits`;
   }
 }
 
 function pillTone(s: UsageStatus): string {
-  if (s.state === "exhausted" || s.state === "paused" || s.state === "global_paused")
+  if (s.state === "exhausted" || s.state === "global_paused")
     return "border-red-200 text-red-700 dark:border-red-900/70 dark:text-red-400";
   if (s.state === "low") return "border-amber-300 text-amber-800 dark:border-amber-800 dark:text-amber-300";
   return "border-neutral-200 text-neutral-700 dark:border-neutral-700 dark:text-neutral-200";
@@ -31,8 +29,8 @@ function pillTone(s: UsageStatus): string {
 
 /**
  * Header usage meter, present on every app page. Reads the shared usage query (server-computed
- * from the ledger); opens a panel with the full picture: plan, spent/limit, what one render costs,
- * when it resets, and the next action when something is blocking.
+ * from the ledger); opens a panel with the full picture in credits: plan, what's left, what one
+ * render takes, included tool runs, when it refills, and the next action when something blocks.
  */
 export function UsageMeter() {
   const { data, isLoading, isError, refetch } = useUsageStatus();
@@ -70,7 +68,7 @@ export function UsageMeter() {
   }
 
   const copy = usageCopy(data);
-  const blocked = data.state === "exhausted" || data.state === "paused" || data.state === "global_paused";
+  const blocked = data.state === "exhausted" || data.state === "global_paused";
 
   return (
     <div ref={ref} className="relative">
@@ -89,15 +87,17 @@ export function UsageMeter() {
         <div className="absolute right-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] animate-fade-scale-in overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg dark:border-neutral-700 dark:bg-neutral-900">
           <div className="border-b border-neutral-100 px-4 py-3 dark:border-neutral-800">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neutral-400">Today</span>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-neutral-400">
+                {data.credits.period === "once" ? "Free trial" : data.credits.period === "day" ? "Today" : "This month"}
+              </span>
               <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                 {data.planLabel} plan
               </span>
             </div>
             <p className="mt-2 font-display text-2xl leading-none text-cerion-ink tabular-nums dark:text-neutral-100">
-              {data.capUsd === null ? formatUsd(data.spentUsd) : formatUsd(data.remainingUsd ?? 0)}
+              {(data.credits.limit === null ? data.credits.used : (data.credits.remaining ?? 0)).toLocaleString("en-US")}
               <span className="ml-1.5 font-sans text-xs font-normal text-neutral-500">
-                {data.capUsd === null ? "spent" : `left of ${formatUsd(data.capUsd)}`}
+                {data.credits.limit === null ? "credits used" : `credits left of ${data.credits.limit.toLocaleString("en-US")}`}
               </span>
             </p>
             <UsageBricks remainingFraction={remainingFraction(data)} state={data.state} count={20} className="mt-3" />
@@ -105,38 +105,34 @@ export function UsageMeter() {
 
           <dl className="space-y-1.5 px-4 py-3 text-xs">
             <div className="flex justify-between">
-              <dt className="text-neutral-500">Spent today</dt>
-              <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatUsd(data.spentUsd)}</dd>
+              <dt className="text-neutral-500">Used</dt>
+              <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatCredits(data.credits.used)}</dd>
             </div>
             {data.rendersLeft !== null && (
               <div className="flex justify-between">
-                <dt className="text-neutral-500">Standard renders left</dt>
+                <dt className="text-neutral-500">Draft renders left</dt>
                 <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">≈ {data.rendersLeft}</dd>
               </div>
             )}
             <div className="flex justify-between">
-              <dt className="text-neutral-500">One standard render</dt>
-              <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatUsd(data.cheapestRenderUsd)}</dd>
+              <dt className="text-neutral-500">One draft render</dt>
+              <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatCredits(data.cheapestRunCredits)}</dd>
             </div>
             {data.included.limit !== 0 && (
               <div className="flex justify-between">
-                <dt className="text-neutral-500" title="Structural Lines, Structural Depth, Surgical Fill and 4K Enhance — they don't use the budget">
-                  Included tool runs left
+                <dt className="text-neutral-500" title="Structural Lines, Structural Depth, Surgical Fill and 4K Enhance — no credits while these last">
+                  Included tool runs today
                 </dt>
                 <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">
                   {data.included.remaining === null ? "Unlimited" : `${data.included.remaining} of ${data.included.limit}`}
                 </dd>
               </div>
             )}
-            {data.selfCapUsd !== null && (
-              <div className="flex justify-between">
-                <dt className="text-neutral-500">Your own limit</dt>
-                <dd className="font-medium tabular-nums text-neutral-800 dark:text-neutral-100">{formatUsd(data.selfCapUsd)}</dd>
-              </div>
-            )}
             <div className="flex justify-between">
-              <dt className="text-neutral-500">Resets</dt>
-              <dd className="font-medium text-neutral-800 dark:text-neutral-100">{formatReset(data.resetsAt)}</dd>
+              <dt className="text-neutral-500">{data.credits.period === "once" ? "Refills" : "Next refill"}</dt>
+              <dd className="font-medium text-neutral-800 dark:text-neutral-100">
+                {data.credits.period === "once" ? "One-off trial credits" : (formatRefill(data.credits) ?? formatReset(data.dayResetsAt))}
+              </dd>
             </div>
           </dl>
 
@@ -152,7 +148,7 @@ export function UsageMeter() {
               onClick={() => setOpen(false)}
               className="text-xs font-medium text-cerion-accent hover:underline"
             >
-              Usage history & limits →
+              Usage & plan →
             </Link>
           </div>
         </div>

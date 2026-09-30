@@ -26,15 +26,15 @@ export function productFacts() {
     modelLabels: models.map((m) => m.label),
     workflows: WORKFLOW_ORDER.length,
     qcDimensions: QC_DIMENSIONS.length,
-    cheapestUsd: Math.min(...models.map((m) => m.costUsd)),
+    cheapestCredits: Math.min(...models.map((m) => m.credits)),
   };
 }
 
-/** Display name + price per model, for the budget planner (labels only — no provider ids). */
-export function modelPrices(): { label: string; costUsd: number }[] {
+/** Display name + credit price per model, for the credit planner (labels only — no provider ids). */
+export function modelCredits(): { label: string; credits: number }[] {
   const seen = new Set<string>();
   return liveModels()
     .filter((m) => m.fanOut)
     .filter((m) => (seen.has(m.label) ? false : (seen.add(m.label), true)))
-    .map((m) => ({ label: m.label, costUsd: m.costUsd }));
+    .map((m) => ({ label: m.label, credits: m.credits }));
 }

@@ -167,10 +167,6 @@ export const uploadSignedDownloadSchema = z.object({
 
 // User-set daily spend cap ($0..$1000; 0 pauses spending; null clears it back to the plan ceiling).
 // The route additionally refuses anything above the user's plan ceiling.
-export const updateLimitSchema = z.object({
-  dailyCap: z.number().min(0).max(1000).nullable(),
-});
-
 // Profile avatar upload: a small base64 image (client downscales first). ~2.7MB base64 cap
 // ≈ 2MB binary.
 export const MAX_AVATAR_B64_LEN = 2_800_000;

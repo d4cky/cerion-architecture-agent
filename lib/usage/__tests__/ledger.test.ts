@@ -4,9 +4,12 @@ import {
   getUsageStatus,
   isMissingFunction,
   legacyAdmit,
+  refusalBody,
   releaseSpend,
+  reserveCredits,
   reserveRun,
   reserveSpend,
+  settleCredits,
   settleSpend,
 } from "@/lib/usage/ledger";
 
@@ -71,24 +74,37 @@ describe("isMissingFunction", () => {
 });
 
 describe("getUsageStatus", () => {
-  it("maps spend_status (numerics arrive as strings from PostgREST)", async () => {
+  it("maps spend_status's credits (numerics arrive as strings from PostgREST)", async () => {
     const { sb } = client(() => ({
       data: {
         tier: "paid", label: "Studio", approved: true, tier_cap: "5.00", self_cap: null, cap: "5.00",
         spent: "1.20000", global_cap: "10.00", global_spent: "3", resets_at: "2026-10-01T00:00:00+00:00",
+        included_used: 1, included_limit: 3,
+        credits_used: "150", credits_limit: 600, credit_period: "month", credits_resets_at: "2026-10-01T00:00:00+00:00",
       },
       error: null,
     }));
     const s = await getUsageStatus(sb, "u1");
     expect(s).toMatchObject({
-      tier: "paid", planLabel: "Studio", spentUsd: 1.2, capUsd: 5, remainingUsd: 3.8, state: "ok", source: "ledger",
-      resetsAt: "2026-10-01T00:00:00.000Z",
+      tier: "paid", planLabel: "Studio", state: "ok", source: "ledger",
+      credits: { used: 150, limit: 600, remaining: 450, period: "month", resetsAt: "2026-10-01T00:00:00.000Z" },
+      included: { used: 1, limit: 3, remaining: 2 },
+      dayResetsAt: "2026-10-01T00:00:00.000Z",
     });
+    expect(JSON.stringify(s)).not.toMatch(/usd|spent|cap/i);
   });
 
-  it("maps an uncapped admin (null cap)", async () => {
+  it("before 0036, shows the daily dollar cap as credits at one per cent", async () => {
     const { sb } = client(() => ({
-      data: { tier: "admin", label: "Operator", approved: true, tier_cap: null, self_cap: null, cap: null, spent: 9, global_cap: null, global_spent: 9, resets_at: "2026-10-01T00:00:00Z" },
+      data: { tier: "trial", label: "Trial", approved: true, tier_cap: "0.50", self_cap: null, cap: "0.50", spent: "0.15", global_cap: "10", global_spent: "1", resets_at: "2026-10-01T00:00:00Z" },
+      error: null,
+    }));
+    expect((await getUsageStatus(sb, "u1")).credits).toMatchObject({ used: 15, limit: 50, remaining: 35, period: "day" });
+  });
+
+  it("maps an unlimited operator", async () => {
+    const { sb } = client(() => ({
+      data: { tier: "admin", label: "Operator", approved: true, tier_cap: null, self_cap: null, cap: null, spent: 9, global_cap: null, global_spent: 9, resets_at: "2026-10-01T00:00:00Z", credits_used: 900, credits_limit: null, credit_period: "month", credits_resets_at: "2026-10-01T00:00:00Z" },
       error: null,
     }));
     expect((await getUsageStatus(sb, "u1")).state).toBe("uncapped");
@@ -103,7 +119,7 @@ describe("getUsageStatus", () => {
       ledger: [{ user_id: "u1", cost_usd: 0.15 }, { user_id: "u2", cost_usd: 1 }],
     });
     const s = await getUsageStatus(sb, "u1");
-    expect(s).toMatchObject({ source: "legacy", spentUsd: 0.15, capUsd: 0.5, remainingUsd: 0.35 });
+    expect(s).toMatchObject({ source: "legacy", credits: { used: 15, limit: 50, remaining: 35 } });
   });
 
   it("throws on any other database error rather than guessing", async () => {
@@ -112,7 +128,56 @@ describe("getUsageStatus", () => {
   });
 });
 
-describe("reserveSpend", () => {
+describe("reserveCredits (0036)", () => {
+  const AT = "2026-10-01T00:00:00Z";
+
+  it("passes credits and the rounded cost, and maps an admission", async () => {
+    let args: Record<string, unknown> = {};
+    const { sb } = client((_fn, a) => {
+      args = a;
+      return { data: { ok: true, id: "c1", used: 15, limit: 600, credits: 15, period: "month", resets_at: AT }, error: null };
+    });
+    const r = await reserveCredits(sb, { userId: "u1", costUsd: 0.1 + 0.05, credits: 15, kind: "fal", target: "t" });
+    expect(args).toMatchObject({ p_user: "u1", p_cost: 0.15, p_credits: 15, p_kind: "fal", p_target: "t" });
+    expect(r).toEqual({ ok: true, id: "c1", credits: 15, costUsd: 0.15 });
+  });
+
+  it("maps credits_exhausted, and the browser's copy of it carries no dollars", async () => {
+    const { sb } = client(() => ({
+      data: { ok: false, reason: "credits_exhausted", used: 595, limit: 600, credits: 15, period: "month", resets_at: AT },
+      error: null,
+    }));
+    const r = await reserveCredits(sb, { userId: "u1", costUsd: 0.15, credits: 15, kind: "fal" });
+    expect(r).toMatchObject({ ok: false, reason: "credits_exhausted", used: 595, limit: 600, credits: 15, resetsAt: "2026-10-01T00:00:00.000Z" });
+    if (r.ok) throw new Error("expected a refusal");
+    expect(refusalBody(r)).toEqual({ error: "credits_exhausted", used: 595, limit: 600, credits: 15, resetsAt: "2026-10-01T00:00:00.000Z" });
+  });
+
+  it("keeps the service-wide backstop's dollars for the operator only", async () => {
+    const { sb } = client(() => ({
+      data: { ok: false, reason: "spend_cap_exceeded_global", spent: 10, cap: 10, cost: 0.03, resets_at: AT },
+      error: null,
+    }));
+    const r = await reserveCredits(sb, { userId: "u1", costUsd: 0.03, credits: 3, kind: "fal" });
+    expect(r).toMatchObject({ ok: false, reason: "spend_cap_exceeded_global", spentUsd: 10, capUsd: 10 });
+    if (r.ok) throw new Error("expected a refusal");
+    expect(JSON.stringify(refusalBody(r))).not.toMatch(/usd|spent|cap"|cost/i);
+  });
+
+  it("before 0036 is applied, falls back to the daily dollar rule", async () => {
+    const fns: string[] = [];
+    const { sb } = client((fn) => {
+      fns.push(fn);
+      return fn === "spend_reserve_credits"
+        ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.spend_reserve_credits" } }
+        : { data: { ok: true, id: "d1", spent: 0.15, cap: 0.5, resets_at: AT }, error: null };
+    });
+    expect(await reserveCredits(sb, { userId: "u1", costUsd: 0.15, credits: 15, kind: "fal" })).toMatchObject({ ok: true, id: "d1", credits: 15 });
+    expect(fns).toEqual(["spend_reserve_credits", "spend_reserve"]);
+  });
+});
+
+describe("reserveSpend (the pre-credits daily rule)", () => {
   it("passes the rounded cost to spend_reserve and maps an admission", async () => {
     let args: Record<string, unknown> = {};
     const { sb } = client((_fn, a) => {
@@ -121,7 +186,7 @@ describe("reserveSpend", () => {
     });
     const r = await reserveSpend(sb, { userId: "u1", costUsd: 0.1 + 0.05, kind: "fal", target: "t" });
     expect(args).toMatchObject({ p_user: "u1", p_cost: 0.15, p_kind: "fal", p_target: "t" });
-    expect(r).toMatchObject({ ok: true, id: "r1", spentUsd: 0.15, capUsd: 0.5 });
+    expect(r).toMatchObject({ ok: true, id: "r1", costUsd: 0.15 });
   });
 
   it("maps a refusal", async () => {
@@ -143,7 +208,7 @@ describe("reserveSpend", () => {
       ledger: [{ user_id: "u1", cost_usd: 0.3 }],
     });
     const r = await reserveSpend(sb, { userId: "u1", costUsd: 0.15, kind: "fal" });
-    expect(r).toMatchObject({ ok: true, id: "legacy-1", spentUsd: 0.45 });
+    expect(r).toMatchObject({ ok: true, id: "legacy-1" });
     expect(calls).toContainEqual(expect.objectContaining({ table: "spend_ledger", op: "insert" }));
   });
 
@@ -159,10 +224,10 @@ describe("reserveSpend", () => {
   });
 });
 
-describe("reserveRun (plan-included tools, 0035)", () => {
+describe("reserveRun (plan-included tools, then credits)", () => {
   const AT = "2026-10-01T00:00:00Z";
 
-  it("books an included tool on the allowance, not the budget", async () => {
+  it("books an included tool on the allowance, not credits", async () => {
     const fns: string[] = [];
     const { sb } = client((fn) => {
       fns.push(fn);
@@ -170,20 +235,21 @@ describe("reserveRun (plan-included tools, 0035)", () => {
     });
     const r = await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "structural-lines" });
     expect(fns).toEqual(["spend_reserve_included"]);
-    expect(r).toMatchObject({ ok: true, id: "i1", included: true });
+    expect(r).toMatchObject({ ok: true, id: "i1", included: true, credits: 0 });
   });
 
-  it("meters an included tool once today's allowance is used up", async () => {
-    const fns: string[] = [];
-    const { sb } = client((fn) => {
-      fns.push(fn);
+  it("charges an included tool its credit price once today's allowance is used up", async () => {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    const { sb } = client((fn, args) => {
+      calls.push({ fn, args });
       return fn === "spend_reserve_included"
         ? { data: { ok: false, reason: "included_exhausted", used: 3, limit: 3, resets_at: AT }, error: null }
-        : { data: { ok: true, id: "m1", spent: 0.12, cap: 0.5, resets_at: AT }, error: null };
+        : { data: { ok: true, id: "m1", used: 12, limit: 600, credits: 12, period: "month", resets_at: AT }, error: null };
     });
     const r = await reserveRun(sb, { userId: "u1", costUsd: 0.12, kind: "fal", model: "enhance-4k" });
-    expect(fns).toEqual(["spend_reserve_included", "spend_reserve"]);
-    expect(r).toMatchObject({ ok: true, id: "m1", spentUsd: 0.12 });
+    expect(calls.map((c) => c.fn)).toEqual(["spend_reserve_included", "spend_reserve_credits"]);
+    expect(calls[1].args).toMatchObject({ p_credits: 12, p_cost: 0.12 });
+    expect(r).toMatchObject({ ok: true, id: "m1", credits: 12 });
     expect(r.ok && r.included).toBeFalsy();
   });
 
@@ -198,23 +264,24 @@ describe("reserveRun (plan-included tools, 0035)", () => {
     expect(r).toMatchObject({ ok: false, reason: "spend_cap_exceeded_global" });
   });
 
-  it("before 0035 is applied, included tools are simply metered", async () => {
+  it("before 0035 is applied, included tools are charged credits", async () => {
     const { sb } = client((fn) =>
       fn === "spend_reserve_included"
         ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.spend_reserve_included" } }
-        : { data: { ok: true, id: "m2", spent: 0.05, cap: 0.5, resets_at: AT }, error: null },
+        : { data: { ok: true, id: "m2", used: 5, limit: 600, credits: 5, period: "month", resets_at: AT }, error: null },
     );
-    expect(await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "structural-depth" })).toMatchObject({ ok: true, id: "m2" });
+    expect(await reserveRun(sb, { userId: "u1", costUsd: 0.05, kind: "fal", model: "structural-depth" })).toMatchObject({ ok: true, id: "m2", credits: 5 });
   });
 
-  it("other models never touch the allowance", async () => {
-    const fns: string[] = [];
-    const { sb } = client((fn) => {
-      fns.push(fn);
-      return { data: { ok: true, id: "m3", spent: 0.15, cap: 0.5, resets_at: AT }, error: null };
+  it("other models go straight to credits at their price", async () => {
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
+    const { sb } = client((fn, args) => {
+      calls.push({ fn, args });
+      return { data: { ok: true, id: "m3", used: 15, limit: 600, credits: 15, period: "month", resets_at: AT }, error: null };
     });
     await reserveRun(sb, { userId: "u1", costUsd: 0.15, kind: "fal", model: "nano-banana-pro" });
-    expect(fns).toEqual(["spend_reserve"]);
+    expect(calls.map((c) => c.fn)).toEqual(["spend_reserve_credits"]);
+    expect(calls[0].args).toMatchObject({ p_credits: 15 });
   });
 });
 
@@ -224,6 +291,7 @@ describe("releaseSpend / settleSpend", () => {
     const { sb } = client(() => ({ data: null, error: { code: "08006", message: "connection lost" } }));
     await expect(releaseSpend(sb, "r1")).resolves.toBeUndefined();
     await expect(settleSpend(sb, "r1", { costUsd: 0.1 })).resolves.toBeUndefined();
+    await expect(settleCredits(sb, "r1", 5)).resolves.toBeUndefined();
   });
 
   it("legacy release deletes the row (there is no released_at column yet)", async () => {

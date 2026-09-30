@@ -1,14 +1,14 @@
-import { modelPrices } from "@/lib/landing/facts";
+import { modelCredits } from "@/lib/landing/facts";
 import type { PublicSiteData } from "@/lib/landing/publicData";
 import { VersionTree } from "./lab/VersionTree";
 import { MaskBrush } from "./lab/MaskBrush";
 import { GeometryCheck } from "./lab/GeometryCheck";
-import { BudgetPlanner } from "./lab/BudgetPlanner";
+import { CreditPlanner } from "./lab/CreditPlanner";
 import { LiveReview } from "./lab/LiveReview";
 
 /**
  * The studio, hands-on: five things Cerion does that most AI renderers don't — branch any version,
- * paint a mask, check the render against the drawing, plan a day's budget, sit in on a review —
+ * paint a mask, check the render against the drawing, plan what your credits buy, sit in on a review —
  * running on the page with the example project. Nothing is sent anywhere and no account is touched.
  * Server component: it hands each demo only the data it needs (model display names and prices,
  * never provider ids).
@@ -36,7 +36,7 @@ const ALSO = [
 ];
 
 export function Features({ data }: { data: PublicSiteData }) {
-  const plans = data.plans.map((p) => ({ label: p.label, dailyCapUsd: p.dailyCapUsd }));
+  const plans = data.plans.map((p) => ({ label: p.label, credits: p.credits, creditPeriod: p.creditPeriod }));
   return (
     <section id="features" className="cv-section scroll-mt-16 px-5 py-24 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
@@ -61,25 +61,25 @@ export function Features({ data }: { data: PublicSiteData }) {
             className="lg:col-span-5"
             eyebrow="Masked edits"
             title="Paint the part that should change."
-            body="Brush over a region and only that region is regenerated. The rest of the render stays as it was."
+            body="Pick a material and brush over the fins. Only the painted pixels are regenerated — turn on Show changed pixels to check every one."
           >
             <MaskBrush />
           </Card>
           <Card
             className="lg:col-span-4"
             eyebrow="Checked against your drawing"
-            title="Same lines, any light."
-            body="The structural models keep your geometry in place, and every render is scored for consistency with its source."
+            title="Your drawing, held."
+            body="Structural models keep the geometry, in any light. A generic model drifts — Cerion scores every render against the drawing and flags the ones that move."
           >
             <GeometryCheck />
           </Card>
           <Card
             className="lg:col-span-4"
-            eyebrow="Budget planner"
-            title="Know what a day buys."
-            body="Every price is shown before you run it. Plan a day of revisions in seconds."
+            eyebrow="Credit planner"
+            title="Know what your credits buy."
+            body="Every run shows its credits before you press Generate. Plan a month of revisions in seconds."
           >
-            <BudgetPlanner plans={plans} models={modelPrices()} />
+            <CreditPlanner plans={plans} models={modelCredits()} />
           </Card>
           <Card
             className="lg:col-span-4"

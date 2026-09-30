@@ -26,7 +26,6 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
   const [tip, setTip] = useState<{ left: number; top: number; cell: HeatCell } | null>(null);
   const [year, setYear] = useState(grids[0]?.year ?? new Date().getUTCFullYear());
   const grid = grids.find((g) => g.year === year) ?? grids[0];
-  const usd = (n: number) => `$${n.toFixed(2)}`;
 
   if (!grid) return null;
   const contentW = LABEL_W + grid.weeks.length * PITCH;
@@ -67,7 +66,7 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
                         <button
                           key={di}
                           type="button"
-                          aria-label={`${cell.date}: ${cell.renders} renders, ${usd(cell.costUsd)}`}
+                          aria-label={`${cell.date}: ${cell.renders} renders, ${cell.credits} credits`}
                           onMouseEnter={(e) => show(e, cell)}
                           onMouseLeave={() => setTip(null)}
                           onFocus={(e) => show(e as unknown as React.MouseEvent, cell)}
@@ -96,7 +95,7 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
         {/* Legend */}
         <div className="mt-2 flex items-center justify-between text-[10px] text-neutral-400">
           <span>
-            {grid.totalRenders.toLocaleString()} render{grid.totalRenders === 1 ? "" : "s"} · {usd(grid.totalCostUsd)}
+            {grid.totalRenders.toLocaleString()} render{grid.totalRenders === 1 ? "" : "s"} · {grid.totalCredits.toLocaleString("en-US")} credits
             {grid.activeDays > 0 && <> · active {grid.activeDays} day{grid.activeDays === 1 ? "" : "s"}</>} in {grid.year}
           </span>
           <span className="flex items-center gap-1">
@@ -135,7 +134,7 @@ export default function UsageHeatmap({ grids }: { grids: YearGrid[] }) {
           className={`pointer-events-none fixed z-[60] -translate-x-1/2 -translate-y-[calc(100%+8px)] whitespace-nowrap ${USAGE_TIP_CARD}`}
           style={{ left: tip.left, top: tip.top }}
         >
-          <UsageTipContent date={fmtUsageDay(tip.cell.date)} renders={tip.cell.renders} cost={tip.cell.costUsd} />
+          <UsageTipContent date={fmtUsageDay(tip.cell.date)} renders={tip.cell.renders} credits={tip.cell.credits} />
         </div>,
         document.body,
       )}

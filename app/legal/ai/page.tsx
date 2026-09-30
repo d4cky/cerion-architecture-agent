@@ -20,8 +20,8 @@ const MODEL_ROLES: Record<string, string> = {
   "surgical-fill": "Changes only the area you paint; everything else stays pixel-identical.",
 };
 
-const priceFor = (m: { costUsd: number; includedInPlan?: boolean }) =>
-  m.includedInPlan ? `Included, then $${m.costUsd.toFixed(2)}` : `$${m.costUsd.toFixed(2)}`;
+const creditsLine = (m: { credits: number; includedInPlan?: boolean }) =>
+  m.includedInPlan ? `Included on Studio, otherwise ${m.credits}` : String(m.credits);
 
 function sections(): LegalSection[] {
   const models = MODEL_SPECS.filter((m) => m.status !== "retired");
@@ -56,15 +56,16 @@ function sections(): LegalSection[] {
         <>
           <DataTable
             caption="Image models available in Cerion"
-            columns={["Model", "What it's for", "Price per render"]}
+            columns={["Model", "What it's for", "Credits per run"]}
             rows={[
-              ...models.map((m) => [m.label, MODEL_ROLES[m.id] ?? "—", priceFor(m)]),
-              [ENHANCE_STEP.label, "Upscales a render you already like to 4K, without regenerating it.", priceFor(ENHANCE_STEP)],
+              ...models.map((m) => [m.label, MODEL_ROLES[m.id] ?? "—", creditsLine(m)]),
+              [ENHANCE_STEP.label, "Upscales a render you already like to 4K, without regenerating it.", creditsLine(ENHANCE_STEP)],
             ]}
           />
           <p>
-            <strong>Included</strong> tools run on your plan&apos;s daily allowance of included runs and don&apos;t touch your budget until it&apos;s used; the
-            price shown applies after that. Your plan&apos;s allowance is on the pricing section of the home page and in the usage meter.
+            <strong>Included</strong> tools run on a paid plan&apos;s daily allowance of included runs and take no credits until it&apos;s used; the credits
+            shown apply after that, and on the free trial. Your plan&apos;s credits and allowance are on the pricing section of the home page and in the
+            usage meter.
           </p>
           <p>
             Models are developed by their respective owners and run for us by specialised inference providers under contract. We choose, evaluate and

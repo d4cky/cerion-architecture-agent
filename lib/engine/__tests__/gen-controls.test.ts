@@ -250,7 +250,7 @@ describe("orchestrate — explicit models selection", () => {
     const makeAdapter = (id: string) => ({
       id,
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async (): Promise<ModelResult> => {
         called.push(id);
         return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
@@ -280,7 +280,7 @@ describe("orchestrate — explicit models selection", () => {
     const makeAdapter = (id: string) => ({
       id,
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async (): Promise<ModelResult> => {
         called.push(id);
         return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
@@ -310,7 +310,7 @@ describe("orchestrate — explicit models selection", () => {
     const adapter = {
       id: "real",
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async (): Promise<ModelResult> => {
         called.push("real");
         return { modelId: "real", imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
@@ -331,7 +331,7 @@ describe("orchestrate — explicit models selection", () => {
     const adapters = ["a", "b", "c"].map((id) => ({
       id,
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async (): Promise<ModelResult> => {
         called.push(id);
         return { modelId: id, imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };
@@ -355,7 +355,7 @@ describe("orchestrate — mode-aware prompting", () => {
     const adapter = {
       id: "seedream",
       supports: () => true,
-      estimateCostUsd: () => 0.1,
+      estimateCredits: () => 10,
       generate: async (input: import("../types").GenerationInput): Promise<ModelResult> => {
         seenInstruction = input.instruction;
         return { modelId: "seedream", imageUrl: "https://example.com/img.png", latencyMs: 50, costUsd: 0.1 };

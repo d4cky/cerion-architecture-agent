@@ -1,49 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { runsPerDay } from "@/lib/landing/lab";
+import { useState } from "react";
+import { runsFor } from "@/lib/landing/lab";
 
 /**
- * What a day's budget buys: pick a plan, a model and how many models each run compares. Prices and
- * plan budgets come from the product's own configuration (passed in by the server component).
+ * What a plan's credits buy: pick a plan, a model and how many models each run compares. Credit
+ * prices and plan grants come from the product's own configuration (passed in by the server
+ * component).
  */
 export interface PlannerPlan {
   label: string;
-  dailyCapUsd: number | null;
+  /** null = unlimited. */
+  credits: number | null;
+  creditPeriod: "month" | "once";
 }
 export interface PlannerModel {
   label: string;
-  costUsd: number;
+  credits: number;
 }
 
-const usd = (n: number) => `$${n.toFixed(2)}`;
-
-export function BudgetPlanner({ plans, models }: { plans: PlannerPlan[]; models: PlannerModel[] }) {
-  const capped = plans.filter((p) => p.dailyCapUsd !== null);
-  const [plan, setPlan] = useState(Math.max(0, capped.length - 1));
+export function CreditPlanner({ plans, models }: { plans: PlannerPlan[]; models: PlannerModel[] }) {
+  const limited = plans.filter((p) => p.credits !== null);
+  const [plan, setPlan] = useState(Math.max(0, limited.length - 1));
   const [model, setModel] = useState(0);
   const [width, setWidth] = useState(1);
-  const [reset, setReset] = useState<string | null>(null);
 
-  useEffect(() => {
-    // The next UTC midnight, in the visitor's own time — only knowable in the browser.
-    const d = new Date();
-    d.setUTCHours(24, 0, 0, 0);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- locale/time zone are browser-only
-    setReset(d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
-  }, []);
-
-  if (capped.length === 0 || models.length === 0) return null;
-  const p = capped[Math.min(plan, capped.length - 1)];
+  if (limited.length === 0 || models.length === 0) return null;
+  const p = limited[Math.min(plan, limited.length - 1)];
   const m = models[Math.min(model, models.length - 1)];
-  const runs = runsPerDay(p.dailyCapUsd, m.costUsd, width) ?? 0;
-  const perRun = m.costUsd * width;
+  const runs = runsFor(p.credits, m.credits, width) ?? 0;
+  const perRun = m.credits * width;
   const bricks = Math.min(runs, 48);
 
   return (
     <div className="flex h-full flex-col gap-4 p-5 sm:p-6">
       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Plan">
-        {capped.map((c, i) => (
+        {limited.map((c, i) => (
           <button
             key={c.label}
             type="button"
@@ -52,7 +44,8 @@ export function BudgetPlanner({ plans, models }: { plans: PlannerPlan[]; models:
             onClick={() => setPlan(i)}
             className={`rounded-md px-2.5 py-1 text-xs font-medium ${i === plan ? "bg-cerion-paper text-cerion-stage" : "bg-white/[0.05] text-white/60 hover:text-white"}`}
           >
-            {c.label} · {usd(c.dailyCapUsd ?? 0)}/day
+            {c.label} · {(c.credits ?? 0).toLocaleString("en-US")}
+            {c.creditPeriod === "once" ? " to start" : "/month"}
           </button>
         ))}
       </div>
@@ -66,7 +59,7 @@ export function BudgetPlanner({ plans, models }: { plans: PlannerPlan[]; models:
             onClick={() => setModel(i)}
             className={`rounded-md px-2.5 py-1 text-xs ${i === model ? "bg-white/15 text-white ring-1 ring-white/25" : "bg-white/[0.04] text-white/55 hover:text-white"}`}
           >
-            {mm.label} <span className="tabular-nums text-white/45">{usd(mm.costUsd)}</span>
+            {mm.label} <span className="tabular-nums text-white/45">{mm.credits} cr</span>
           </button>
         ))}
       </div>
@@ -90,7 +83,9 @@ export function BudgetPlanner({ plans, models }: { plans: PlannerPlan[]; models:
       <div className="mt-auto">
         <p className="flex items-baseline gap-2">
           <span className="font-display text-5xl leading-none text-cerion-paper tabular-nums">{runs}</span>
-          <span className="text-sm text-white/60">runs a day at {usd(perRun)} each</span>
+          <span className="text-sm text-white/60">
+            runs {p.creditPeriod === "once" ? "to start" : "a month"} at {perRun} credits each
+          </span>
         </p>
         <div className="mt-3 flex flex-wrap gap-[3px]" aria-hidden>
           {Array.from({ length: bricks }, (_, i) => (
@@ -98,7 +93,9 @@ export function BudgetPlanner({ plans, models }: { plans: PlannerPlan[]; models:
           ))}
           {runs > bricks && <span className="ml-1 text-[10px] text-white/45">+{runs - bricks}</span>}
         </div>
-        <p className="mt-3 text-[11px] text-white/45">Checked before each run, never after. Resets at midnight UTC{reset ? ` — ${reset} your time` : ""}.</p>
+        <p className="mt-3 text-[11px] text-white/45">
+          Checked before each run, never after. Precision tools on Studio don&apos;t use credits while the day&apos;s included runs last.
+        </p>
       </div>
     </div>
   );

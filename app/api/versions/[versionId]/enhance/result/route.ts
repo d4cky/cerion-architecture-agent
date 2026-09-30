@@ -9,6 +9,7 @@ import { persistRenderWithThumb } from "@/lib/thumbnail";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
 import { endorseVersion } from "@/lib/flywheel/endorse";
+import { costUsdFor } from "@/lib/engine/models/costs";
 
 // Poll + finalize: checks the queued upscale and, once COMPLETED, persists the 4K image
 // and inserts the final version. Returns { status: "pending" } while it's still running,
@@ -99,7 +100,7 @@ export async function POST(
       qc_score: source.qc_score,
       status: "ready",
       resolution: "final",
-      cost_usd: ENHANCE_STEP.costUsd,
+      cost_usd: costUsdFor(ENHANCE_STEP.id),
       aspect_ratio: source.aspect_ratio,
       seedream_size: source.seedream_size,
       batch_id: null,
@@ -119,7 +120,7 @@ export async function POST(
     projectId,
     versionId: finalVersionId,
     type: "generate_done",
-    payload: { model: ENHANCE_STEP.id, cost: ENHANCE_STEP.costUsd, sourceVersionId, action: "enhance" },
+    payload: { model: ENHANCE_STEP.id, cost: costUsdFor(ENHANCE_STEP.id), sourceVersionId, action: "enhance" },
   });
 
   // Data flywheel: paying to render at 4K endorses the SOURCE draft — the user spent money to

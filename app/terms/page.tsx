@@ -6,7 +6,7 @@ import { SITE, company } from "@/lib/site/company";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Cerion",
-  description: "The agreement between you and Cerion: accounts, daily budgets, your content, AI output, liability.",
+  description: "The agreement between you and Cerion: accounts, plans and credits, your content, AI output, liability.",
 };
 
 function sections(): LegalSection[] {
@@ -58,30 +58,32 @@ function sections(): LegalSection[] {
           <li>
             Tell us promptly through <Reach kind="security" /> if you suspect unauthorised access.
           </li>
-          <li>Don&apos;t create multiple accounts to get around budgets, limits or a suspension.</li>
+          <li>Don&apos;t create multiple accounts to get around credit allowances, limits or a suspension — including to claim more than one free trial.</li>
         </ul>
       ),
     },
     {
-      id: "budgets-and-fees",
-      title: "Plans, daily budgets and fees",
+      id: "plans-and-credits",
+      title: "Plans, credits and fees",
       body: (
         <>
           <p>
-            Each plan includes a daily rendering budget. The price of a render is shown before you run it; it is reserved when the render starts and
-            counted against that day&apos;s budget (days reset at 00:00 UTC). If a model refuses a job before running it, the reservation is released.
-            You can set a lower personal limit, or pause spending, at any time.
+            Each plan comes with credits. The free trial is a one-off grant that doesn&apos;t expire; paid plans grant credits every month, refilled on
+            the 1st (UTC), and unused monthly credits don&apos;t carry over. Every render shows the credits it takes before you run it; they are reserved
+            when the render starts. If a model refuses a job before running it, the credits come back. Credits have no cash value and can&apos;t be
+            sold, transferred or exchanged for money.
           </p>
           <p>
-            Each plan also includes a daily allowance of included tool runs — the structural models, masked edits and 4K enhancement, as listed on the{" "}
-            <a href="/legal/ai#models">AI page</a>. While the day&apos;s allowance lasts they don&apos;t count against your budget; after that they are priced like
-            any other render. Allowances are for your own use in the studio (API renders are always priced), don&apos;t carry over, and are subject to the
-            same fair-use and acceptable-use rules as everything else.
+            Paid plans also include a daily allowance of included tool runs — the structural models, masked edits and 4K enhancement, as listed on the{" "}
+            <a href="/legal/ai#models">AI page</a>. While the day&apos;s allowance lasts they take no credits; after that they take their usual credits.
+            Allowances are for your own use in the studio (API renders always take credits), don&apos;t carry over, and are subject to the same fair-use and
+            acceptable-use rules as everything else.
           </p>
           <p>
-            Paid plans, prices and billing terms are shown before you incur any charge. Fees are exclusive of taxes unless stated. Renders already run are
-            not refundable, except where the law requires or where the Service failed to deliver because of us. We may change prices for future periods
-            with at least 30 days&apos; notice; you can cancel before the change takes effect.
+            Paid plans, prices and billing terms are shown before you incur any charge. Fees are exclusive of taxes unless stated. Credits already used
+            are not refundable, except where the law requires or where the Service failed to deliver because of us. We may change prices or credit
+            allowances for future periods with at least 30 days&apos; notice; you can cancel before the change takes effect. One free trial per person or
+            studio.
           </p>
         </>
       ),
@@ -159,7 +161,7 @@ function sections(): LegalSection[] {
       title: "CAD plugins and API",
       body: (
         <p>
-          API tokens are personal to your account and subject to the same budgets and limits as the studio. Don&apos;t exceed documented rate limits, share
+          API tokens are personal to your account and subject to the same credits and limits as the studio. Don&apos;t exceed documented rate limits, share
           tokens, or use the API to build a competing service, to benchmark the Service for publication without our written consent, or to extract the
           models, prompts or infrastructure behind it.
         </p>
