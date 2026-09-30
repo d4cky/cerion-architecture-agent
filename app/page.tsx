@@ -7,7 +7,8 @@ import { TryStudio } from "@/components/landing/TryStudio";
 import { StatsBand } from "@/components/landing/StatsBand";
 import { Features } from "@/components/landing/Features";
 import { UnderTheHood } from "@/components/landing/UnderTheHood";
-import { FinalCta, Pricing, SiteFooter, Workflows } from "@/components/landing/Sections";
+import { FinalCta, Pricing, Workflows } from "@/components/landing/Sections";
+import { SiteFooter } from "@/components/site/SiteFooter";
 import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
 import { getPublicSiteData } from "@/lib/landing/publicData";
 import { heroStillPath } from "@/lib/landing/hero/story";
@@ -54,7 +55,7 @@ export default async function LandingPage() {
         <Pricing data={data} />
         <FinalCta data={data} />
       </main>
-      <SiteFooter />
+      <SiteFooter base="" />
     </div>
   );
 }

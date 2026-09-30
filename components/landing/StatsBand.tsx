@@ -22,7 +22,7 @@ export function StatsBand() {
             <dt className="order-2 mt-3 text-sm font-medium text-cerion-paper">{s.label}</dt>
             <dd className="order-1 flex items-end gap-2">
               <span aria-hidden className="mb-2 h-2.5 w-2.5 shrink-0 rounded-[1px] bg-cerion-accent" />
-              <span className="font-display text-4xl leading-none tracking-tight text-cerion-paper tabular-nums min-[400px]:text-5xl lg:text-6xl">{s.value}</span>
+              <span className="font-display text-4xl leading-none tracking-tight text-cerion-paper tabular-nums xs:text-5xl lg:text-6xl">{s.value}</span>
             </dd>
             <dd className="order-3 mt-1.5 text-xs leading-relaxed text-white/45">{s.note}</dd>
           </div>

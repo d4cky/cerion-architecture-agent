@@ -116,27 +116,3 @@ export function FinalCta({ data }: { data: PublicSiteData }) {
     </section>
   );
 }
-
-export function SiteFooter() {
-  return (
-    <footer className="border-t border-white/[0.06] px-5 py-10 sm:px-8">
-      <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-6 text-sm text-white/45">
-        <div className="flex items-center gap-2.5 text-cerion-paper">
-          <CerionMark size={22} tone="dark" />
-          <span className="font-display">Cerion</span>
-        </div>
-        <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2">
-          <a href="#product" className="hover:text-white/80">Product</a>
-          <a href="#features" className="hover:text-white/80">Features</a>
-          <a href="#tech" className="hover:text-white/80">How it works</a>
-          <a href="#pricing" className="hover:text-white/80">Pricing</a>
-          <a href="/login" className="hover:text-white/80">Log in</a>
-          <a href="/signup" className="hover:text-white/80">Sign up</a>
-          <a href="/terms" className="hover:text-white/80">Terms</a>
-          <a href="/privacy" className="hover:text-white/80">Privacy</a>
-        </nav>
-        <p>© {new Date().getFullYear()} Cerion</p>
-      </div>
-    </footer>
-  );
-}

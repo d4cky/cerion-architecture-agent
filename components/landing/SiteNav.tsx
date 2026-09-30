@@ -52,7 +52,7 @@ export function SiteNav({ signupLabel }: { signupLabel: string }) {
       <nav aria-label="Main" className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-2 px-4 sm:px-8">
         <Link href="/?view=site" className="flex shrink-0 items-center gap-2.5 text-cerion-paper" aria-label="Cerion — home">
           <CerionMark size={28} tone="dark" />
-          <span className="hidden font-display text-lg leading-none min-[360px]:inline">Cerion</span>
+          <span className="hidden font-display text-lg leading-none mini:inline">Cerion</span>
         </Link>
         <ul className="hidden items-center gap-8 text-sm text-white/60 md:flex">
           {LINKS.map((l) => (

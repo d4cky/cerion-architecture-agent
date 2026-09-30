@@ -17,7 +17,7 @@ const PROTECTED_PAGE_PREFIXES = [
 ];
 
 /** API routes callable without a user session (their own auth, or public by design). */
-const PUBLIC_API_PREFIXES = ["/api/health", "/api/ping", "/api/share/", "/api/headless/", "/api/cron/", "/api/flags"];
+const PUBLIC_API_PREFIXES = ["/api/health", "/api/ping", "/api/share/", "/api/headless/", "/api/cron/", "/api/flags", "/api/contact"];
 
 export type RouteDecision =
   | { action: "next" }

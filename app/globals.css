@@ -204,3 +204,22 @@ html:has(.stage-page) { scroll-behavior: smooth; background: #0b0d10; }
 /* Long landing sections below the fold: the browser may skip rendering them until they're near the
    viewport. `auto` remembers each section's real height once seen, so anchors stay accurate. */
 .cv-section { content-visibility: auto; contain-intrinsic-size: auto 1400px; }
+
+/* Legal documents (components/site/LegalDoc.tsx): readable long-form text on the dark stage. */
+.legal-prose { font-size: 15px; line-height: 1.75; color: rgb(255 255 255 / 0.7); }
+.legal-prose > * + * { margin-top: 1rem; }
+.legal-prose h3 { margin-top: 1.75rem; font-size: 1rem; font-weight: 600; color: #e7e5e1; letter-spacing: -0.005em; }
+.legal-prose strong { color: #e7e5e1; font-weight: 600; }
+.legal-prose a { color: #ff7a4d; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.legal-prose a:hover { color: #ff9a76; }
+.legal-prose ul, .legal-prose ol { padding-left: 1.25rem; }
+.legal-prose ul { list-style: disc; }
+.legal-prose ol { list-style: decimal; }
+.legal-prose li + li { margin-top: 0.45rem; }
+.legal-prose li::marker { color: rgb(255 255 255 / 0.35); }
+.legal-prose code { font-size: 0.85em; padding: 0.1em 0.35em; border-radius: 4px; background: rgb(255 255 255 / 0.07); color: #e7e5e1; }
+.legal-prose .callout { border-radius: 12px; padding: 1rem 1.15rem; background: rgb(255 87 34 / 0.07); box-shadow: inset 0 0 0 1px rgb(255 87 34 / 0.22); color: rgb(255 255 255 / 0.8); }
+@media print {
+  .legal-prose, .legal-prose strong { color: #111; }
+  .legal-prose a { color: #111; }
+}

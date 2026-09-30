@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isOwnAssetUrl } from "@/lib/storage/assetHost";
+import { CONTACT_LIMITS as CL, CONTACT_TOPIC_IDS } from "@/lib/site/contact";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
@@ -208,3 +209,17 @@ export const projectActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("restore") }),
   z.object({ action: z.literal("rename"), title: z.string().min(1).max(120) }),
 ]);
+
+// POST /api/contact — the public contact form. `website` is a honeypot (real people never see or
+// fill it); `startedAt` is when the form was rendered, so an instant submit reads as a script.
+export const contactMessageSchema = z.object({
+  name: z.string().trim().min(1).max(CL.name),
+  email: z.string().trim().email().max(CL.email),
+  company: z.string().trim().max(CL.company).optional().transform((v) => v || undefined),
+  topic: z.enum(CONTACT_TOPIC_IDS),
+  message: z.string().trim().min(CL.messageMin).max(CL.messageMax),
+  website: z.string().max(200).optional(),
+  startedAt: z.number().int().nonnegative(),
+  turnstileToken: z.string().max(4096).optional(),
+});
+export type ContactMessageInput = z.infer<typeof contactMessageSchema>;
