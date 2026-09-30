@@ -46,7 +46,7 @@ export function SiteFooter({ base = "/?view=site" }: { base?: string }) {
       links: [
         { href: "/terms", label: "Terms of Service" },
         { href: "/privacy", label: "Privacy Policy" },
-        { href: "/legal/acceptable-use", label: "Acceptable Use" },
+        { href: "/legal/acceptable-use", label: "AI Acceptable Use" },
         { href: "/legal/ai", label: "AI & Your Content" },
         { href: "/legal/cookies", label: "Cookies" },
       ],

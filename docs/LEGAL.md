@@ -68,7 +68,7 @@ these are published. The contact form works with none of them set.
    any non-essential cookie requires a consent banner first (ePrivacy/PECR).
 9. **Machine-readable marking of AI images (EU AI Act Art. 50(2), from 2 Aug 2026).** Ask counsel
    whether Cerion is in scope as a provider, and whether to add C2PA content credentials to
-   exported renders. See docs/INTERNAL_AI_POLICY.md §12.
+   exported renders. See docs/AI_POLICY.md §5.
 
 ## 4. Updating the pages
 
@@ -108,8 +108,9 @@ it, confirm with counsel:
 5. **Dataset hygiene.** The policies promise datasets are rebuilt at least every 12 months so
    opt-outs and deletions drop out — delete old exports on that schedule.
 
-## 6. Internal AI use
+## 6. AI Acceptable Use Policy
 
-How the team and its coding agents may use AI tools, including data classes, human review,
-vendor onboarding and incident reporting, is in docs/INTERNAL_AI_POLICY.md. Its §9 lists the
-upstream model policies that the public Acceptable Use Policy has to cover.
+`/legal/acceptable-use` is the single AI Acceptable Use Policy for everyone: users, shared-project
+members, API users and Cerion's own team. docs/AI_POLICY.md maps it to ISO/IEC 42001, NIST AI RMF
+and the EU AI Act. It also lists what enforces each promise and the upstream model policies the
+page must cover.

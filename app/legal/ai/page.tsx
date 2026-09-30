@@ -168,7 +168,7 @@ function sections(): LegalSection[] {
         <p>
           Models apply their own safety filters. A request refused before it runs isn&apos;t charged; an output blocked after the model has run may
           be, because the work was done. We also enforce the{" "}
-          <a href="/legal/acceptable-use">Acceptable Use Policy</a>. If you think a request was blocked by mistake, tell us through{" "}
+          <a href="/legal/acceptable-use">AI Acceptable Use Policy</a>. If you think a request was blocked by mistake, tell us through{" "}
           <Reach kind="general" />.
         </p>
       ),

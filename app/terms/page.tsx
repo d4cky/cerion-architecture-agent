@@ -20,7 +20,7 @@ function sections(): LegalSection[] {
           <p>
             These Terms are an agreement between you and <Operator /> (&ldquo;Cerion&rdquo;, &ldquo;we&rdquo;) for the use of the Cerion website,
             studio, CAD plugins and API (the &ldquo;Service&rdquo;). By creating an account or using the Service you accept them, together with the{" "}
-            <a href="/legal/acceptable-use">Acceptable Use Policy</a> and the <a href="/legal/ai">AI &amp; Your Content</a> terms, which form part of
+            <a href="/legal/acceptable-use">AI Acceptable Use Policy</a> and the <a href="/legal/ai">AI &amp; Your Content</a> terms, which form part of
             them. Our <a href="/privacy">Privacy Policy</a> explains how we handle personal data.
           </p>
           <p>
@@ -170,7 +170,7 @@ function sections(): LegalSection[] {
       title: "Acceptable use",
       body: (
         <p>
-          You must follow the <a href="/legal/acceptable-use">Acceptable Use Policy</a>. We may remove content or restrict use that breaks it.
+          You must follow the <a href="/legal/acceptable-use">AI Acceptable Use Policy</a>. We may remove content or restrict use that breaks it.
         </p>
       ),
     },
