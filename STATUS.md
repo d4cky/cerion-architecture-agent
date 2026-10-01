@@ -14,7 +14,7 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 ## What's live
 
 - **Product:** `main` at #45, deployed. Credits and plans, the waitlist-first launch, and the phone landing are live.
-- **Database:** migrations 0026–0037 are applied. 0036 (credits and plans) on 30 Sep; 0037 (waitlist place in line and plan question) on 1 Oct, both verified. 0038 (approval time and the funnel) is written and waiting for its PR.
+- **Database:** migrations 0026–0038 are applied. 0036 (credits and plans) on 30 Sep; 0037 (waitlist place in line and plan question) and 0038 (approval time and the funnel) on 1 Oct, all verified.
 - **Plans** (edit them in Hub → Limits):
 
   | Plan | Credits | Refill | Price | Included precision runs |
@@ -24,7 +24,7 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
   | Operator | unlimited | — | — | unlimited |
 
 - **Access: waitlist-first, live since 1 Oct.** Sign-ups are open and auto-approve is off (Hub → Site Status): new accounts land on the waitlist with their place in line and the plan question, and wait for approval in Hub → Waitlist.
-- **Phones:** a light landing at `/` and a "tablet & computer" notice instead of sign-in, sign-up and the studio. Tablets and computers get the full site.
+- **Phones:** their own landing at `/` (a tap-to-revise demo, how it works, the four workflows, features, plans and FAQ; no 3D) and a "tablet & computer" notice instead of sign-in, sign-up and the studio. Tablets and computers get the full site.
 - **Service-wide backstop:** $10 a day. Everyone pauses if the day's total cost reaches it.
 - **Crons:**
   - `/api/ping` daily;
@@ -35,7 +35,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 
 | Item | State | Next step |
 |---|---|---|
-| **Waitlist operations** (0038 + Hub) | PRs open: approval email, "approve next N", founding badge, sign-up funnel | Merge both, apply 0038, then set `RESEND_API_KEY` and `EMAIL_FROM` on the Hub to turn the email on. |
+| **Waitlist operations** (Hub PR #11) | 0038 is applied; the Hub PR (approval email, "approve next N", founding badge, sign-up funnel) is open | Merge it, then set `RESEND_API_KEY` and `EMAIL_FROM` on the Hub to turn the email on. |
+| **Render engine balance** (Hub PR #11) | The engine is prepaid; at $0 every render fails | Merge, set `FAL_ADMIN_KEY` on the Hub (alerts below $20 or 3 days of runway), and turn on auto top-up in the engine's billing settings. |
 | **Company email** | No domain yet, so no `hello@` address | Buy or register a domain, route mail with Cloudflare Email Routing, send through Resend (free tiers). |
 | **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
 | **Approving people** | Each sign-up waits in Hub → Waitlist, oldest first | Approve gradually; the first 100 are founding members (Studio at 20% off for 12 months, once billing exists). |
