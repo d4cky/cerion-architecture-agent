@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
 import { PhoneHeader } from "@/components/phone/PhoneHeader";
-import { DeviceNotice } from "@/components/phone/DeviceNotice";
+import { SendLink } from "@/components/phone/SendLink";
 
 export const metadata: Metadata = {
   title: "Open Cerion on a tablet or computer · Cerion",
@@ -15,7 +15,6 @@ export const metadata: Metadata = {
 export default async function PhoneNoticePage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const { from = "" } = await searchParams;
   const joining = from.startsWith("/signup");
-  const action = joining ? "join" : from.startsWith("/login") ? "sign in" : "open your studio";
 
   return (
     <>
@@ -23,23 +22,20 @@ export default async function PhoneNoticePage({ searchParams }: { searchParams: 
       <StageTheme />
       <div className="stage-surface flex min-h-[100svh] flex-col bg-cerion-stage text-cerion-paper">
         <PhoneHeader />
-        <main className="flex-1 px-5 pb-10 pt-6">
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight">
-            {joining ? "Join from a tablet or computer" : "Open Cerion on a tablet or computer"}
+        <main className="flex-1 px-5 pt-10">
+          <h1 className="text-[2rem] font-semibold leading-tight tracking-tight">
+            {joining ? "Join on a tablet or computer" : "Open Cerion on a tablet or computer"}
           </h1>
-          {!joining && (
-            <p className="mt-3 text-sm leading-relaxed text-white/60">
-              Just confirmed your email on this phone? You&apos;re all set. Sign in from your computer or tablet.
-            </p>
-          )}
-          <DeviceNotice action={action} className="mt-6" />
-          <p className="mt-8 text-sm text-white/55">
-            Got a review link from your architect? It opens fine on a phone.{" "}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- plain anchors keep the phone pages free of router JS */}
-            <a href="/" className="text-cerion-accent">
-              Back to the site
-            </a>
+          <p className="mt-3 text-base leading-relaxed text-white/60">
+            {joining
+              ? "Cerion needs a bigger screen, so sign-up isn't available on phones."
+              : "Cerion needs a bigger screen. If you just confirmed your email, you're all set: sign in from your computer."}
           </p>
+          <SendLink className="mt-7 w-full" />
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- plain anchors keep the phone pages free of router JS */}
+          <a href="/" className="mt-6 inline-block text-sm text-white/55">
+            ← Back to the site
+          </a>
         </main>
         <footer className="flex gap-5 px-5 pb-6 text-xs text-white/40">
           <a href="/terms">Terms</a>
