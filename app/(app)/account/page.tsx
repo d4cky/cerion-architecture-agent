@@ -39,7 +39,7 @@ function UsageStat({ label, value }: { label: string; value: string }) {
 function planAllowance(s: UsageStatus): string {
   const c = s.credits;
   if (c.limit === null) return "Unlimited credits.";
-  const tools = s.included.limit ? ` Plus ${s.included.limit} included precision-tool runs a day.` : "";
+  const tools = s.included.limit ? ` Plus ${s.included.limit} included precision-tool ${s.included.limit === 1 ? "run" : "runs"} a day.` : "";
   if (c.period === "once") return `${formatCredits(c.limit)} to start — they don't expire.${tools}`;
   const refill = formatRefill(c);
   return `${formatCredits(c.limit)} a ${c.period === "day" ? "day" : "month"}${refill ? `, next refill ${refill}` : ""}.${tools}`;

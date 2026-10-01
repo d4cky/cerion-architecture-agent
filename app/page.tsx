@@ -12,6 +12,7 @@ import { SiteFooter } from "@/components/site/SiteFooter";
 import { StageTheme, STAGE_THEME_SCRIPT } from "@/components/brand/StageTheme";
 import { getPublicSiteData } from "@/lib/landing/publicData";
 import { heroStillPath } from "@/lib/landing/hero/story";
+import { accessMode, navCta, primaryCta } from "@/lib/landing/launch";
 
 export const metadata: Metadata = {
   title: "Cerion — revise architecture at the speed of a sentence",
@@ -30,6 +31,7 @@ export const revalidate = 300;
 
 export default async function LandingPage() {
   const data = await getPublicSiteData();
+  const mode = accessMode(data);
   return (
     <div className="stage-page stage-surface min-h-screen bg-cerion-stage text-cerion-paper">
       <script dangerouslySetInnerHTML={{ __html: STAGE_THEME_SCRIPT }} />
@@ -43,9 +45,9 @@ export default async function LandingPage() {
       >
         Skip to content
       </a>
-      <SiteNav signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
+      <SiteNav signupLabel={navCta(mode)} />
       <main id="main">
-        <Hero signupLabel={data.autoApprove ? "Sign up" : "Get access"} />
+        <Hero ctaLabel={primaryCta(mode)} />
         <Showcase />
         <StatsBand trialCredits={data.plans.find((p) => p.tier === "trial")?.credits ?? null} />
         <Features data={data} />

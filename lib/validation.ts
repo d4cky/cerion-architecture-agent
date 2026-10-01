@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isOwnAssetUrl } from "@/lib/storage/assetHost";
 import { CONTACT_LIMITS as CL, CONTACT_TOPIC_IDS } from "@/lib/site/contact";
+import { PAYER_IDS, PLAN_INTEREST_IDS } from "@/lib/landing/launch";
 
 export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const ALLOWED_UPLOAD_MIME_PREFIXES = ["image/"] as const;
@@ -222,3 +223,9 @@ export type ContactMessageInput = z.infer<typeof contactMessageSchema>;
 
 // PUT /api/account/preferences — the "Improve Cerion" switch.
 export const preferencesSchema = z.object({ improveModels: z.boolean() });
+
+// PUT /api/waitlist/interest — which plan a waiting user would pick at launch, and who would pay.
+export const waitlistInterestSchema = z.object({
+  plan: z.enum(PLAN_INTEREST_IDS),
+  payer: z.enum(PAYER_IDS).nullable().optional(),
+});

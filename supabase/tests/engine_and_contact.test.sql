@@ -1,4 +1,4 @@
--- Assertions for 0031–0036 (engine keys, contact inbox, Improve Cerion, hardening, included tools, credits). Run by scripts/test-migrations.sh.
+-- Assertions for 0031–0037 (engine keys, contact inbox, Improve Cerion, hardening, included tools, credits, waitlist). Run by scripts/test-migrations.sh.
 \set ON_ERROR_STOP 1
 
 CREATE OR REPLACE FUNCTION pg_temp.check(label text, ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -281,3 +281,51 @@ SELECT pg_temp.check('browsers cannot book or read credits',
   AND NOT has_function_privilege('anon', 'spend_reserve_credits(uuid,numeric,integer,text,text,text)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'spend_credits_used(uuid,user_tier,text)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'spend_settle_credits(uuid,integer)', 'EXECUTE'));
+
+-- ── 0037: waitlist place in line, and the launch-plan answer ─────────────────────────────────────
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-000000000091', 'w1@studio.com');
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-000000000092', 'w2@studio.com');
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-000000000093', 'w3@studio.com');
+-- Joined long before everyone else in this run, in this order; nobody approved yet.
+UPDATE profiles SET approved = false, created_at = '2000-01-01' WHERE id = '00000000-0000-0000-0000-000000000091';
+UPDATE profiles SET approved = false, created_at = '2000-01-02' WHERE id = '00000000-0000-0000-0000-000000000092';
+UPDATE profiles SET approved = true,  created_at = '2000-01-03' WHERE id = '00000000-0000-0000-0000-000000000093';
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000092","role":"authenticated"}', true);
+SELECT pg_temp.check('second to join is second in line', waitlist_position() = 2);
+UPDATE profiles SET plan_interest = 'solo', payer = 'firm', interest_at = now(), approved = true
+  WHERE id = '00000000-0000-0000-0000-000000000092';
+UPDATE profiles SET plan_interest = 'studio' WHERE id = '00000000-0000-0000-0000-000000000091';
+RESET ROLE;
+COMMIT;
+SELECT pg_temp.check('a waiting user records their own plan and payer',
+  (SELECT plan_interest = 'solo' AND payer = 'firm' AND interest_at IS NOT NULL
+     FROM profiles WHERE id = '00000000-0000-0000-0000-000000000092'));
+SELECT pg_temp.check('answering doesn''t let them approve themselves',
+  (SELECT NOT approved FROM profiles WHERE id = '00000000-0000-0000-0000-000000000092'));
+SELECT pg_temp.check('nobody can answer for someone else',
+  (SELECT plan_interest IS NULL FROM profiles WHERE id = '00000000-0000-0000-0000-000000000091'));
+
+DO $$ BEGIN
+  UPDATE profiles SET plan_interest = 'enterprise' WHERE id = '00000000-0000-0000-0000-000000000091';
+  RAISE EXCEPTION 'FAIL: accepted an unknown plan';
+EXCEPTION WHEN check_violation THEN
+  RAISE NOTICE 'ok  unknown plans are refused';
+END $$;
+
+UPDATE profiles SET approved = true WHERE id = '00000000-0000-0000-0000-000000000091';
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000092","role":"authenticated"}', true);
+SELECT pg_temp.check('moves up when someone ahead is let in', waitlist_position() = 1);
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000093","role":"authenticated"}', true);
+SELECT pg_temp.check('approved users have no place in line', waitlist_position() IS NULL);
+SELECT set_config('request.jwt.claims', '{}', true);
+SELECT pg_temp.check('no session, no position', waitlist_position() IS NULL);
+RESET ROLE;
+COMMIT;
+SELECT pg_temp.check('signed-out visitors cannot call it',
+  NOT has_function_privilege('anon', 'waitlist_position()', 'EXECUTE')
+  AND has_function_privilege('authenticated', 'waitlist_position()', 'EXECUTE'));

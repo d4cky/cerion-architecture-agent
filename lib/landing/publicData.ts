@@ -40,10 +40,10 @@ const FALLBACK_PLANS: Record<"trial" | "paid", PlanInfo> = {
   paid: {
     tier: "paid",
     label: "Studio",
-    credits: 600,
+    credits: 800,
     creditPeriod: "month",
     priceUsdMonth: 19,
-    includedDaily: 3,
+    includedDaily: 1,
     description: "For real project work: fresh credits every month, precision tools included.",
   },
 };

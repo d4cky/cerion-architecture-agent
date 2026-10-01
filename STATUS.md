@@ -1,6 +1,6 @@
 # Where Cerion stands
 
-Last updated: 30 Sep 2026. Update this page whenever something ships or a decision is made.
+Last updated: 1 Oct 2026. Update this page whenever something ships or a decision is made.
 
 ## The two repos
 
@@ -14,15 +14,16 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 ## What's live
 
 - **Product:** `main` at #42, deployed. The landing has the client-review showcase, the Surgical Fill and geometry demos, and pricing in credits.
-- **Database:** migrations 0026–0036 are applied. 0036 (credits and plans) was applied and verified on 30 Sep.
+- **Database:** migrations 0026–0036 are applied. 0036 (credits and plans) was applied and verified on 30 Sep. **0037 (waitlist place in line and plan question) is pending**; it ships with the waitlist PR.
 - **Plans** (edit them in Hub → Limits):
 
   | Plan | Credits | Refill | Price | Included precision runs |
   |---|---|---|---|---|
   | Trial | 500 | once, never expires | free | 0 |
-  | Studio | 600 | 1st of each month | $19/mo | 3 a day |
+  | Studio | 800 | 1st of each month | $19/mo | 1 a day |
   | Operator | unlimited | — | — | unlimited |
 
+- **Access:** sign-ups are **closed** and auto-approve is off (Hub → Site Status). Nobody new can join until sign-ups are opened.
 - **Service-wide backstop:** $10 a day. Everyone pauses if the day's total cost reaches it.
 - **Crons:**
   - `/api/ping` daily;
@@ -35,8 +36,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 |---|---|---|
 | Hub PR #10: Limits and users in credits | Open, green | Merge it. Until then, Hub → Limits can't edit credits. |
 | **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
-| **Waitlist-first launch** | Asked for; not started | Gate sign-ups behind the waitlist, turn the pricing CTAs into "Join the waitlist", add the "which plan would you pick" question. |
-| Studio worst-case margin | A maxed-out Studio user costs about $16.80 of the $19 | In the Hub, set Studio to 1 included run a day and 800 credits (see PRICING §2). |
+| **Waitlist-first launch** | Built (product PR): "Join the waitlist" buttons, launch pricing, founding offer, place in line, plan question; Hub shows the answers | Merge, apply 0037, then open sign-ups with auto-approve off. |
+| Studio worst-case margin | Fixed on 1 Oct: 800 credits and 1 included run a day (worst case about $11.60 of $19) | — |
 | Hub `dev.db` | A local SQLite file is committed and bundled into every Hub function as a fallback database | Confirm production uses Turso (`TURSO_DATABASE_URL`), then delete `dev.db` and its `outputFileTracingIncludes` entry. |
 
 ## Features by status

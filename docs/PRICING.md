@@ -16,7 +16,7 @@ Every plan number here is editable in the Hub under **Limits**, with no deploy (
 - **One credit is about $0.01 of model cost, or about 262 ₫.** That is before QC checks and failed attempts.
 - Our cost is fixed in US$, so a Vietnamese price can't be cut below that floor. The only safe way to go cheaper in VND is to sell fewer credits.
 
-## 2. The plans we ship today, and one problem
+## 2. The plans we launched with, and one problem
 
 | Plan | Price | Grant | Worst case for us |
 |---|---|---|---|
@@ -26,7 +26,7 @@ Every plan number here is editable in the Hub under **Limits**, with no deploy (
 - **The problem is the daily included runs.** Three a day is up to 90 a month. A Studio user who maxes out both costs us $16.80.
 - A card processor that is also the seller of record charges about 5% + $0.50. After that fee, a heavy Studio user leaves us about **4%** of the $19.
 - The typical case is fine: half the credits and a third of the runs costs about $6.60, a margin of about 58%. The problem is the tail of heavy users.
-- **Fix without code:** set Studio's included runs to **1 a day** in the Hub (about 30 a month), and raise its grant to **800 credits** (§4).
+- **Fix without code:** set Studio's included runs to **1 a day** in the Hub (about 30 a month), and raise its grant to **800 credits** (§4). **Applied on 1 Oct 2026.**
 
 ## 3. The Vietnamese market
 

@@ -2,6 +2,7 @@ import { CerionMark } from "@/components/brand/CerionMark";
 import { WORKFLOW_MODES, WORKFLOW_ORDER } from "@/lib/studio/modeConfig";
 import { MODEL_SPECS } from "@/lib/engine/models/registry";
 import type { PlanInfo, PublicSiteData } from "@/lib/landing/publicData";
+import { accessMode, foundingOfferLine, primaryCta } from "@/lib/landing/launch";
 
 // Server-rendered sections after the scroll story. No client JS — plain anchors rather than
 // next/link on purpose: a next/link reference from a server component made Next attach the signed-in
@@ -51,10 +52,11 @@ export function Pricing({ data }: { data: PublicSiteData }) {
   const metered = MODEL_SPECS.filter((m) => m.status !== "retired" && !m.includedInPlan);
   const cheapest = Math.min(...metered.map((m) => m.credits));
   const priciest = Math.max(...metered.map((m) => m.credits));
+  const waitlist = accessMode(data) === "waitlist";
   return (
     <section id="pricing" className="cv-section scroll-mt-16 border-t border-white/[0.06] px-5 py-28 sm:px-8 sm:py-36">
       <div className="mx-auto max-w-[1200px]">
-        <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">Plans</p>
+        <p className="font-display text-xs uppercase tracking-[0.2em] text-cerion-accent">{waitlist ? "Launch pricing" : "Plans"}</p>
         <h2 className="mt-3 max-w-3xl text-balance text-4xl font-semibold leading-[1.05] tracking-[-0.02em] text-cerion-paper sm:text-6xl">
           Credits you can count. Tools you don&apos;t have to.
         </h2>
@@ -62,6 +64,21 @@ export function Pricing({ data }: { data: PublicSiteData }) {
           Every plan comes with credits. A render takes {cheapest} to {priciest} depending on the model, and the studio shows it before you press
           Generate. Structural line and massing renders, masked edits and 4K are part of Studio — no credits while the day&apos;s included runs last.
         </p>
+
+        {waitlist && (
+          <div className="mt-8 flex flex-col gap-4 rounded-xl border border-cerion-accent/30 bg-cerion-accent/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <p className="max-w-2xl text-sm leading-relaxed text-white/75 sm:text-base">
+              <span className="font-medium text-cerion-paper">Cerion is in private beta, and these are the plans at launch.</span>{" "}
+              {foundingOfferLine()}
+            </p>
+            <a
+              href="/signup"
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-cerion-accent px-5 text-sm font-semibold text-white transition-colors hover:bg-cerion-accent-dark"
+            >
+              {primaryCta("waitlist")}
+            </a>
+          </div>
+        )}
 
         <div className="mt-14 grid gap-px overflow-hidden rounded-2xl bg-white/[0.07] ring-1 ring-white/[0.07] md:grid-cols-2">
           {data.plans.map((p) => {
@@ -86,7 +103,7 @@ export function Pricing({ data }: { data: PublicSiteData }) {
                 <p className="mt-2 text-sm text-white/55">
                   {p.includedDaily === 0
                     ? "Precision tools use credits"
-                    : `+ ${p.includedDaily === null ? "unlimited" : p.includedDaily} included precision-tool runs a day — structural models, masked edits, 4K`}
+                    : `+ ${p.includedDaily === null ? "unlimited" : p.includedDaily} included precision-tool ${p.includedDaily === 1 ? "run" : "runs"} a day — structural models, masked edits, 4K`}
                 </p>
                 {p.description && <p className="mt-6 text-base text-white/70">{p.description}</p>}
               </div>
@@ -106,7 +123,8 @@ export function Pricing({ data }: { data: PublicSiteData }) {
 }
 
 export function FinalCta({ data }: { data: PublicSiteData }) {
-  const waitlist = !data.autoApprove;
+  const mode = accessMode(data);
+  const waitlist = mode === "waitlist";
   return (
     <section className="cv-section relative overflow-hidden border-t border-white/[0.06] px-5 py-32 sm:px-8 sm:py-44">
       <div className="mx-auto flex max-w-[1200px] flex-col items-start gap-8">
@@ -117,12 +135,16 @@ export function FinalCta({ data }: { data: PublicSiteData }) {
         {data.signupsOpen ? (
           <div className="flex flex-wrap items-center gap-3">
             <a href="/signup" className="inline-flex h-12 items-center rounded-md bg-cerion-accent px-6 text-base font-semibold text-white transition-colors hover:bg-cerion-accent-dark">
-              {waitlist ? "Request access" : "Create your studio"}
+              {waitlist ? primaryCta(mode) : "Create your studio"}
             </a>
             <a href="/login" className="inline-flex h-12 items-center rounded-md border border-white/15 px-6 text-base font-semibold text-cerion-paper transition-colors hover:bg-white/[0.05]">
               Log in
             </a>
-            {waitlist && <p className="w-full text-sm text-white/45">We&apos;re letting studios in gradually — your account is created now and opened as soon as it&apos;s approved.</p>}
+            {waitlist && (
+              <p className="w-full max-w-2xl text-sm leading-relaxed text-white/50">
+                We&apos;re letting studios in gradually: your account is created now and opens as soon as it&apos;s approved. {foundingOfferLine()}
+              </p>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">

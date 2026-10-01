@@ -15,10 +15,15 @@ export default async function SignupPage({
   searchParams: Promise<{ next?: string; email?: string }>;
 }) {
   const sp = await searchParams;
-  const { signups_open } = await getSiteSettings();
+  const { signups_open, auto_approve_signups } = await getSiteSettings();
   return (
     <AuthShell tab="signup">
-      <SignupForm signupsOpen={signups_open} next={safeNextPath(sp.next)} initialEmail={sp.email ?? ""} />
+      <SignupForm
+        signupsOpen={signups_open}
+        waitlist={signups_open && !auto_approve_signups}
+        next={safeNextPath(sp.next)}
+        initialEmail={sp.email ?? ""}
+      />
     </AuthShell>
   );
 }
