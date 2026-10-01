@@ -13,8 +13,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 
 ## What's live
 
-- **Product:** `main` at #43, deployed. Credits and plans, the waitlist-first launch, and the phone landing are live.
-- **Database:** migrations 0026–0037 are applied. 0036 (credits and plans) on 30 Sep; 0037 (waitlist place in line and plan question) on 1 Oct, both verified.
+- **Product:** `main` at #45, deployed. Credits and plans, the waitlist-first launch, and the phone landing are live.
+- **Database:** migrations 0026–0037 are applied. 0036 (credits and plans) on 30 Sep; 0037 (waitlist place in line and plan question) on 1 Oct, both verified. 0038 (approval time and the funnel) is written and waiting for its PR.
 - **Plans** (edit them in Hub → Limits):
 
   | Plan | Credits | Refill | Price | Included precision runs |
@@ -35,10 +35,10 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 
 | Item | State | Next step |
 |---|---|---|
-| Hub PR #10: Limits and users in credits | Open, green | Merge it. Until then, Hub → Limits can't edit credits. |
+| **Waitlist operations** (0038 + Hub) | PRs open: approval email, "approve next N", founding badge, sign-up funnel | Merge both, apply 0038, then set `RESEND_API_KEY` and `EMAIL_FROM` on the Hub to turn the email on. |
+| **Company email** | No domain yet, so no `hello@` address | Buy or register a domain, route mail with Cloudflare Email Routing, send through Resend (free tiers). |
 | **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
-| **Waitlist answers in the Hub** | Hub PR #10 (credits, waitlist answers, Team, cleanup) is open and green | Merge it to see the answers and edit plans in credits. |
-| **Approving people** | Each sign-up waits in Hub → Waitlist | Approve gradually; the first 100 are founding members (Studio at 20% off for 12 months, once billing exists). |
+| **Approving people** | Each sign-up waits in Hub → Waitlist, oldest first | Approve gradually; the first 100 are founding members (Studio at 20% off for 12 months, once billing exists). |
 | **Team plan** | Recommended, not built. "Team" is one of the waitlist answers (PRICING §4, Team). | Build seats and pooled credits after billing, if enough firms pick it. |
 | Studio worst-case margin | Fixed on 1 Oct: 800 credits and 1 included run a day (worst case about $11.60 of $19) | — |
 | Hub `dev.db` | A local SQLite file is committed and bundled into every Hub function as a fallback database | Confirm production uses Turso (`TURSO_DATABASE_URL`), then delete `dev.db` and its `outputFileTracingIncludes` entry. |
