@@ -53,8 +53,8 @@ export default async function WaitlistPage() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">You&apos;re on the list</h1>
           <p className="mt-3 text-sm leading-relaxed text-white/65">
             Your account for <span className="font-medium text-cerion-paper">{user.email}</span> is ready. We&apos;re
-            letting studios in gradually — we&apos;ll email you the moment yours is approved, and this page will open
-            the studio on its own if you keep it open.
+            letting studios in gradually. Keep this page open and it opens the studio by itself once you&apos;re
+            approved, or log in again any time to check.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-cerion-accent">{foundingOfferLine()}</p>
           <dl className="mt-7 divide-y divide-white/[0.07] rounded-md border border-white/10 text-sm">

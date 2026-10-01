@@ -1,14 +1,25 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { decideRoute } from "@/lib/auth/routePolicy";
+import { decideRoute, type RouteDecision } from "@/lib/auth/routePolicy";
 import { isPhoneUserAgent } from "@/lib/device";
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
+  const { pathname, searchParams } = request.nextUrl;
+  const phone = isPhoneUserAgent(request.headers.get("user-agent"));
+
+  // A deployment without Supabase settings (a preview whose environment wasn't given them) can't
+  // check sessions. Route it as signed out instead of crashing every page: the public pages, the
+  // phone landing and the notice still render, and the studio asks for a sign-in it can't complete.
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseKey) {
+    return apply(decideRoute({ path: pathname, search: searchParams, signedIn: false, mfaPending: false, phone }), request, response);
+  }
 
   const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseKey,
     {
       cookies: {
         getAll() {
@@ -38,23 +49,8 @@ export async function middleware(request: NextRequest) {
     mfaPending = !!aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2";
   }
 
-  const { pathname, searchParams } = request.nextUrl;
-  const phone = isPhoneUserAgent(request.headers.get("user-agent"));
   const decision = decideRoute({ path: pathname, search: searchParams, signedIn: !!user, mfaPending, phone });
-  if (decision.action === "deny") {
-    return NextResponse.json({ error: decision.error }, { status: decision.status });
-  }
-  if (decision.action === "rewrite") {
-    const rewrite = NextResponse.rewrite(new URL(decision.to, request.url));
-    response.cookies.getAll().forEach((c) => rewrite.cookies.set(c));
-    return rewrite;
-  }
-  if (decision.action === "redirect") {
-    const redirect = NextResponse.redirect(new URL(decision.to, request.url));
-    // Carry any refreshed auth cookies onto the redirect.
-    response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
-    return redirect;
-  }
+  if (decision.action !== "next") return apply(decision, request, response);
 
   // Admin gate: /admin/* pages are operator-only (profiles.tier='admin'). The matching API
   // route (/api/admin/*) self-gates too, but the page must never render for a non-admin.
@@ -67,6 +63,18 @@ export async function middleware(request: NextRequest) {
   }
 
   return response;
+}
+
+/** Turn a route decision into a response, carrying any refreshed auth cookies along. */
+function apply(decision: RouteDecision, request: NextRequest, response: NextResponse): NextResponse {
+  if (decision.action === "deny") return NextResponse.json({ error: decision.error }, { status: decision.status });
+  if (decision.action === "next") return response;
+  const out =
+    decision.action === "rewrite"
+      ? NextResponse.rewrite(new URL(decision.to, request.url))
+      : NextResponse.redirect(new URL(decision.to, request.url));
+  response.cookies.getAll().forEach((c) => out.cookies.set(c));
+  return out;
 }
 
 export const config = {
