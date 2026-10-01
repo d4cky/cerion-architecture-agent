@@ -7,7 +7,7 @@ import { join } from "node:path";
 // or publish a personal inbox — this test reads the source of every public page and component.
 
 const ROOT = process.cwd();
-const PUBLIC_DIRS = ["app/privacy", "app/terms", "app/legal", "app/contact", "components/site", "lib/site", "components/landing"];
+const PUBLIC_DIRS = ["app/privacy", "app/terms", "app/legal", "app/contact", "app/m", "app/mobile", "components/site", "components/phone", "lib/site", "components/landing"];
 const VENDORS = /\b(fal(\.ai|\.run|\.media)?|Supabase|Cloudflare|R2|Gemini|Google|Vertex|Vercel|AWS|Amazon|ByteDance|Replicate|OpenAI|Anthropic)\b/;
 const PERSONAL_EMAIL = /[\w.+-]+@(gmail|googlemail|yahoo|hotmail|outlook|icloud|proton(mail)?)\.[a-z.]+/i;
 
