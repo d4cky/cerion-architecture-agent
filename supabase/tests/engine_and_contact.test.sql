@@ -1,4 +1,4 @@
--- Assertions for 0031–0037 (engine keys, contact inbox, Improve Cerion, hardening, included tools, credits, waitlist). Run by scripts/test-migrations.sh.
+-- Assertions for 0031–0038 (engine keys, contact inbox, Improve Cerion, hardening, included tools, credits, waitlist, waitlist ops). Run by scripts/test-migrations.sh.
 \set ON_ERROR_STOP 1
 
 CREATE OR REPLACE FUNCTION pg_temp.check(label text, ok boolean) RETURNS void LANGUAGE plpgsql AS $$
@@ -329,3 +329,42 @@ COMMIT;
 SELECT pg_temp.check('signed-out visitors cannot call it',
   NOT has_function_privilege('anon', 'waitlist_position()', 'EXECUTE')
   AND has_function_privilege('authenticated', 'waitlist_position()', 'EXECUTE'));
+
+-- ── 0038: approval time is the database's to record; the funnel ──────────────────────────────────
+INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ('00000000-0000-0000-0000-000000000081', 'f81@studio.com', now());
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-000000000082', 'f82@studio.com');
+UPDATE profiles SET approved = false WHERE id IN ('00000000-0000-0000-0000-000000000081', '00000000-0000-0000-0000-000000000082');
+SELECT pg_temp.check('a waiting account has no approval time',
+  (SELECT approved_at IS NULL FROM profiles WHERE id = '00000000-0000-0000-0000-000000000081'));
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000082","role":"authenticated"}', true);
+UPDATE profiles SET approved_at = '2000-01-01', approved = true WHERE id = '00000000-0000-0000-0000-000000000082';
+RESET ROLE;
+COMMIT;
+SELECT pg_temp.check('nobody can backdate their own approval to claim a founding seat',
+  (SELECT NOT approved AND approved_at IS NULL FROM profiles WHERE id = '00000000-0000-0000-0000-000000000082'));
+
+UPDATE profiles SET approved = true WHERE id = '00000000-0000-0000-0000-000000000081';
+SELECT pg_temp.check('approving stamps the time',
+  (SELECT approved_at > now() - interval '1 minute' FROM profiles WHERE id = '00000000-0000-0000-0000-000000000081'));
+UPDATE profiles SET approved_at = '2000-01-01' WHERE id = '00000000-0000-0000-0000-000000000081';
+SELECT pg_temp.check('even the server can''t rewrite it directly',
+  (SELECT approved_at > now() - interval '1 minute' FROM profiles WHERE id = '00000000-0000-0000-0000-000000000081'));
+UPDATE profiles SET approved = false WHERE id = '00000000-0000-0000-0000-000000000081';
+SELECT pg_temp.check('revoking clears it',
+  (SELECT approved_at IS NULL FROM profiles WHERE id = '00000000-0000-0000-0000-000000000081'));
+UPDATE profiles SET approved = true WHERE id = '00000000-0000-0000-0000-000000000081';
+
+SELECT pg_temp.check('the funnel counts each step, operators excluded',
+  (SELECT (f ->> 'signed_up')::int = (SELECT count(*) FROM profiles WHERE tier IS DISTINCT FROM 'admin')
+      AND (f ->> 'approved')::int = (SELECT count(*) FROM profiles WHERE approved AND tier IS DISTINCT FROM 'admin')
+      AND (f ->> 'waiting')::int  = (SELECT count(*) FROM profiles WHERE NOT approved AND tier IS DISTINCT FROM 'admin')
+      AND (f ->> 'confirmed')::int >= 1
+      AND (f ->> 'rendered')::int <= (f ->> 'approved')::int
+   FROM (SELECT control_funnel() AS f) x));
+SELECT pg_temp.check('only the server can read the funnel',
+  NOT has_function_privilege('authenticated', 'control_funnel()', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'control_funnel()', 'EXECUTE')
+  AND has_function_privilege('service_role', 'control_funnel()', 'EXECUTE'));

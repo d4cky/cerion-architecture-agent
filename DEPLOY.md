@@ -15,6 +15,10 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    > waitlist's place in line and launch-plan question, on 1 Oct). Sign-ups are open with
    > auto-approve **off**, so new accounts land on the waitlist (docs/ACCOUNTS_AND_USAGE.md §4.3).
    >
+   > **Pending: 0038** (waitlist operations: `profiles.approved_at`, `control_funnel()`). Apply it
+   > after its PR merges. The Hub's "approve next N", founding badge and funnel need it; before it,
+   > the Hub falls back to sign-up order and hides the funnel.
+   >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
    > changes), or exclude them in Hub → Training data, before exporting.

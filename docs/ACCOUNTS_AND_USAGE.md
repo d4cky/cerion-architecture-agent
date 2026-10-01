@@ -266,6 +266,23 @@ middleware treats phones (by User-Agent; iPads and Android tablets count as tabl
 * Still open on phones: share links (a client reviewing a render), `/waitlist` (someone who
   confirmed their email there), legal pages, contact, and every API route.
 
+### 4.4 Running the waitlist (0038, Hub)
+
+* **Who's next:** Hub → Control → Waitlist lists people oldest first with their place in line.
+  Approve one at a time, or "Approve next N" (up to 50 per click).
+* **`profiles.approved_at`:** stamped by the `trg_profiles_stamp_approved` trigger when `approved`
+  goes false → true, cleared on revoke, and never taken from the client (a user can't backdate
+  their own row). Existing approved rows were backfilled with `created_at`.
+* **Founding members:** the first 100 non-operator accounts by `approved_at` (the `FOUNDING_OFFER`
+  promise). The Hub shows a "Founding" badge and the seats used.
+* **"You're in" email:** the Hub sends it on approval, only to people who were waiting, with the
+  founding line when it applies. It needs `RESEND_API_KEY` and `EMAIL_FROM` in the **Hub's**
+  Vercel env; without them approval still works and the Hub says "email not set up". Until it's
+  set up, the `/waitlist` page opens the studio by itself once the person is approved.
+* **Funnel:** `control_funnel()` (SECURITY DEFINER, `service_role` only) counts signed up →
+  confirmed email → approved → made a render → active in the last 7 days, plus waiting and
+  joined this week. Operators are excluded.
+
 ---
 
 ## 5. Scale-up notes
