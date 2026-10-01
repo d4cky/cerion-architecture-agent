@@ -10,12 +10,10 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
    All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
 
-   > **Production status (1 Oct 2026):** everything through 0036 is applied (0036, credits and
-   > plans, on 30 Sept; Studio then set to 800 credits and 1 included run a day).
-   > **0037_waitlist_interest is pending**: the waitlist's place in line and launch-plan question
-   > (docs/ACCOUNTS_AND_USAGE.md §4.3). Either order is safe: the waitlist page reads both
-   > separately and leaves them out until the migration exists. After applying, open sign-ups in
-   > Hub → Site Status with auto-approve **off**, so new accounts land on the waitlist.
+   > **Production status (1 Oct 2026):** everything through 0037 is applied (0036, credits and
+   > plans, on 30 Sept, then Studio set to 800 credits and 1 included run a day; 0037, the
+   > waitlist's place in line and launch-plan question, on 1 Oct). Sign-ups are open with
+   > auto-approve **off**, so new accounts land on the waitlist (docs/ACCOUNTS_AND_USAGE.md §4.3).
    >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
