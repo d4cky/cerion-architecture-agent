@@ -15,6 +15,7 @@ import {
   type PasswordStrength,
 } from "@/lib/auth/flow";
 import { FormNotice, PasswordField, SubmitButton, TextField } from "@/components/auth/fields";
+import { foundingOfferLine } from "@/lib/landing/launch";
 
 type Step = "form" | "check-email";
 
@@ -33,7 +34,18 @@ const STRENGTH: Record<PasswordStrength, { label: string; lit: number; cls: stri
  * Auth accepts them. Whether they go straight in or to the waitlist is the operator's
  * auto-approve switch, and the app layout routes them accordingly.
  */
-export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: boolean; next: string; initialEmail: string }) {
+export function SignupForm({
+  signupsOpen,
+  waitlist,
+  next,
+  initialEmail,
+}: {
+  signupsOpen: boolean;
+  /** Auto-approve is off: the account is created now and waits for approval. */
+  waitlist: boolean;
+  next: string;
+  initialEmail: string;
+}) {
   const router = useRouter();
   // The browser client (a singleton) is only ever created in handlers, never during render: this
   // page is prerendered at build time, where there is no Supabase config to read.
@@ -128,7 +140,7 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Confirm your email</h1>
         <p className="mt-3 text-sm leading-relaxed text-white/65">
           We sent a confirmation link to <span className="font-medium text-cerion-paper">{normalizeEmail(email)}</span>. Open
-          it on this device to finish creating your studio.
+          it on this device to {waitlist ? "confirm your place on the waitlist" : "finish creating your studio"}.
         </p>
         <div className="mt-7 space-y-3">
           {error && <FormNotice tone="error">{error}</FormNotice>}
@@ -157,9 +169,18 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
 
   return (
     <div className="animate-tile-in">
-      <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">Create your studio</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight">Start rendering in minutes</h1>
-      <p className="mt-2 text-sm text-white/60">Bring a sketch, a massing model or a render. Every version is kept.</p>
+      <p className="font-display text-xs uppercase tracking-[0.18em] text-cerion-accent">{waitlist ? "Private beta" : "Create your studio"}</p>
+      <h1 className="mt-3 text-3xl font-semibold tracking-tight">{waitlist ? "Join the waitlist" : "Start rendering in minutes"}</h1>
+      {waitlist ? (
+        <>
+          <p className="mt-2 text-sm leading-relaxed text-white/60">
+            Create your account now. We&apos;re letting studios in gradually, and yours opens the moment it&apos;s approved.
+          </p>
+          <p className="mt-3 text-sm leading-relaxed text-cerion-accent">{foundingOfferLine()}</p>
+        </>
+      ) : (
+        <p className="mt-2 text-sm text-white/60">Bring a sketch, a massing model or a render. Every version is kept.</p>
+      )}
 
       {!signupsOpen ? (
         <div className="mt-7 space-y-4">
@@ -210,8 +231,8 @@ export function SignupForm({ signupsOpen, next, initialEmail }: { signupsOpen: b
             }
           />
           {TURNSTILE_ENABLED && <Turnstile onVerify={setCaptchaToken} theme="dark" resetSignal={captchaReset} />}
-          <SubmitButton type="submit" busy={busy} busyLabel="Creating account…" disabled={!canSubmit}>
-            Create account
+          <SubmitButton type="submit" busy={busy} busyLabel={waitlist ? "Joining…" : "Creating account…"} disabled={!canSubmit}>
+            {waitlist ? "Join the waitlist" : "Create account"}
           </SubmitButton>
           <p className="text-xs leading-relaxed text-white/40">
             By creating an account you agree to the{" "}

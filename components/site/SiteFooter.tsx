@@ -17,19 +17,25 @@ export function InstagramGlyph({ className = "h-4 w-4" }: { className?: string }
   );
 }
 
-export function SiteFooter({ base = "/?view=site" }: { base?: string }) {
+export function SiteFooter({ base = "/?view=site", phone = false }: { base?: string; /** The phone landing: its own sections, no sign-in. */ phone?: boolean }) {
   const c = company();
-  const columns: { title: string; links: { href: string; label: string; external?: boolean }[] }[] = [
-    {
-      title: "Product",
-      links: [
+  const productLinks = phone
+    ? [
+        { href: "#workflows", label: "Workflows" },
+        { href: "#pricing", label: "Pricing" },
+      ]
+    : [
         { href: `${base}#features`, label: "Features" },
         { href: `${base}#tech`, label: "How it works" },
         { href: `${base}#try`, label: "Try it" },
         { href: `${base}#pricing`, label: "Pricing" },
         { href: "/login", label: "Log in" },
         { href: "/signup", label: "Sign up" },
-      ],
+      ];
+  const columns: { title: string; links: { href: string; label: string; external?: boolean }[] }[] = [
+    {
+      title: "Product",
+      links: productLinks,
     },
     {
       title: "Company",

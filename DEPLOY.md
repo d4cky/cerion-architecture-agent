@@ -10,12 +10,12 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
 2. Go to **SQL Editor** and run every file in `supabase/migrations/` in order (0001 → latest).
    All are idempotent. Test them first on a scratch Postgres with `scripts/test-migrations.sh`.
 
-   > **Production status (30 Sept 2026):** everything through 0035 is applied.
-   > **0036_credits is pending**: credits and plans (docs/ACCOUNTS_AND_USAGE.md §4.2). Either order
-   > is safe: older code keeps using spend_reserve's daily dollar rule, and the credits code falls
-   > back to it until the credit functions exist. Apply it with the deploy that ships credits, then
-   > check Hub → Limits shows credits, refill period and price per plan. (It also reseeds the
-   > trial's included tool runs to 0 and refreshes the stock plan descriptions.)
+   > **Production status (1 Oct 2026):** everything through 0036 is applied (0036, credits and
+   > plans, on 30 Sept; Studio then set to 800 credits and 1 included run a day).
+   > **0037_waitlist_interest is pending**: the waitlist's place in line and launch-plan question
+   > (docs/ACCOUNTS_AND_USAGE.md §4.3). Either order is safe: the waitlist page reads both
+   > separately and leaves them out until the migration exists. After applying, open sign-ups in
+   > Hub → Site Status with auto-approve **off**, so new accounts land on the waitlist.
    >
    > **Before the first training export:** accounts created before the Improve Cerion notice
    > shipped are on by default but never saw it. Tell them (the Terms promise notice of material
@@ -31,7 +31,7 @@ Follow these steps in order. The app is free to run until fal.ai model calls are
    > **Do NOT set Site URL to cerion-hub.** cerion-hub shares this Supabase project for
    > operator CRUD (waitlist/users) but uses its own password gate — it is not a sign-in
    > destination for product users. If Site URL points at cerion-hub, magic links land on
-   > `/lock` instead of `/dashboard`. Run `scripts/fix-auth-redirects.mjs` if misconfigured.
+   > `/lock` instead of `/dashboard`. Fix it under Supabase → Authentication → URL Configuration.
 
    > **Why this matters (PKCE).** The magic link's code verifier is stored in a cookie
    > on the origin that requested the link. Supabase only redirects back to origins in
@@ -128,15 +128,9 @@ full origin egress on every view); public R2 + CDN serves repeat views from cach
       "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
    ```
 
-**Migrate existing objects (run once, before pointing prod at R2):**
-```bash
-npx tsx scripts/migrate-storage-to-r2.ts --dry-run   # preview
-npx tsx scripts/migrate-storage-to-r2.ts             # copy Supabase → R2 + regenerate thumbs
-```
-The script preserves object keys, so `image_url`/`source_image_url`/`avatar_url` need no rewrite.
-Verify on a preview deploy that grids, the viewer, uploads, and avatars all load before switching
-production traffic. (Keep the Supabase bucket until you've confirmed — rollback is just reverting
-`NEXT_PUBLIC_R2_PUBLIC_BASE_URL` and this branch.)
+**Existing objects** were copied from the Supabase bucket to R2 once, in June 2026, keeping every
+object key, so no URL columns needed a rewrite. The one-off copy script is in git history
+(`git show f7e2acf:scripts/migrate-storage-to-r2.ts`) if a new environment ever needs it.
 
 ---
 

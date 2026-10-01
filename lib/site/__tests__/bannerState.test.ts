@@ -6,6 +6,7 @@ const base: SiteSettings = {
   maintenance_mode: false,
   maintenance_message: null,
   signups_open: true,
+  auto_approve_signups: false,
   banner_message: null,
   banner_level: "info",
 };

@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { decideRoute } from "@/lib/auth/routePolicy";
+import { isPhoneUserAgent } from "@/lib/device";
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -38,9 +39,15 @@ export async function middleware(request: NextRequest) {
   }
 
   const { pathname, searchParams } = request.nextUrl;
-  const decision = decideRoute({ path: pathname, search: searchParams, signedIn: !!user, mfaPending });
+  const phone = isPhoneUserAgent(request.headers.get("user-agent"));
+  const decision = decideRoute({ path: pathname, search: searchParams, signedIn: !!user, mfaPending, phone });
   if (decision.action === "deny") {
     return NextResponse.json({ error: decision.error }, { status: decision.status });
+  }
+  if (decision.action === "rewrite") {
+    const rewrite = NextResponse.rewrite(new URL(decision.to, request.url));
+    response.cookies.getAll().forEach((c) => rewrite.cookies.set(c));
+    return rewrite;
   }
   if (decision.action === "redirect") {
     const redirect = NextResponse.redirect(new URL(decision.to, request.url));

@@ -1,12 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { decideRoute } from "@/lib/auth/routePolicy";
 
-const d = (path: string, opts: { q?: string; signedIn?: boolean; mfaPending?: boolean } = {}) =>
+const d = (path: string, opts: { q?: string; signedIn?: boolean; mfaPending?: boolean; phone?: boolean } = {}) =>
   decideRoute({
     path,
     search: new URLSearchParams(opts.q ?? ""),
     signedIn: opts.signedIn ?? false,
     mfaPending: opts.mfaPending ?? false,
+    phone: opts.phone ?? false,
   });
 
 describe("signed out", () => {
@@ -67,5 +68,37 @@ describe("signed in, second factor still owed", () => {
     expect(d("/api/fal", pending)).toEqual({ action: "deny", status: 401, error: "mfa_required" });
     expect(d("/api/health", pending)).toEqual({ action: "next" });
     expect(d("/api/share/tok", pending)).toEqual({ action: "next" });
+  });
+});
+
+describe("on a phone", () => {
+  it("gets the light landing at the same address, signed in or not", () => {
+    expect(d("/", { phone: true })).toEqual({ action: "rewrite", to: "/m" });
+    expect(d("/", { phone: true, signedIn: true })).toEqual({ action: "rewrite", to: "/m" });
+  });
+
+  it("can't sign in, sign up or open the studio: it gets the notice instead", () => {
+    for (const p of ["/login", "/signup", "/update-password", "/dashboard", "/projects/p1", "/account"]) {
+      for (const signedIn of [false, true]) {
+        expect(d(p, { phone: true, signedIn })).toEqual({ action: "redirect", to: `/mobile?from=${encodeURIComponent(p)}` });
+      }
+    }
+  });
+
+  it("still opens share links, the waitlist, legal pages and the notice itself", () => {
+    for (const p of ["/share/abc", "/waitlist", "/terms", "/legal/ai", "/contact", "/mobile", "/m"]) {
+      expect(d(p, { phone: true })).toEqual({ action: "next" });
+    }
+  });
+
+  it("leaves API routes alone (they answer for themselves)", () => {
+    expect(d("/api/waitlist/interest", { phone: true, signedIn: true })).toEqual({ action: "next" });
+    expect(d("/api/spend", { phone: true })).toEqual({ action: "next" });
+  });
+});
+
+describe("on a tablet or computer", () => {
+  it("never shows the phone landing at its own address", () => {
+    expect(d("/m")).toEqual({ action: "redirect", to: "/" });
   });
 });

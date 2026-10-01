@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { PROTECTED_API_ROUTES } from "./helpers";
 
-// Matrix cases runnable against prod with NO session. IDs from 02_TEST_CASES.md.
+// Matrix cases runnable against prod with NO session. IDs from tests/TEST_CASES.md.
 
 test.describe("A · auth & access (no session)", () => {
   test("A3: logged-out /dashboard redirects to /login", async ({ request, baseURL }) => {

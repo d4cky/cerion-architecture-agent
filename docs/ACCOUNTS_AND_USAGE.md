@@ -197,7 +197,7 @@ dollars stay on the ledger for the operator.
 | Plan | Price | Credits | Included tool runs |
 |---|---|---|---|
 | Trial | Free | 500, once — never refill, never expire (≈ $5 of our cost) | 0 (precision tools take credits) |
-| Studio | $19 / month | 600 a month, refilled on the 1st (UTC); unused ones don't roll over | 3 a day |
+| Studio | $19 / month | 800 a month, refilled on the 1st (UTC); unused ones don't roll over | 1 a day |
 | Operator | — | unlimited | unlimited |
 
 All of these live in `tier_limits` (`credits`, `credit_period` = `month`/`once`,
@@ -224,11 +224,47 @@ same row.
   would set `profiles.tier` from its webhook and, ideally, anchor the monthly period to the billing
   date instead of the 1st.
 
-**Economics at the defaults.** Studio's 600 credits cost us at most ~$6 of models; 3 included tool
-runs a day at most ~$11 a month (all 4K). A heavy user costs ~$17 of $19; a typical one far less.
+**Economics at the defaults.** Studio's 800 credits cost us at most ~$8 of models; 1 included tool
+run a day at most ~$3.60 a month (all 4K). A heavy user costs ~$11.60 of $19; a typical one far
+less. (Studio launched at 600 credits and 3 runs a day, a worst case of ~$16.80; changed on 1 Oct,
+see docs/PRICING.md §2.)
 The trial's 500 credits equal ~$5 of our cost once. Watch the global backstop
 (`site_settings.daily_spend_cap_global_usd`, $10 by default): many trial sign-ups on one day reach
 it, and it then pauses everyone. Raise it in Hub → Limits as sign-ups grow.
+
+### 4.3 Waitlist-first launch (0037)
+
+Two Hub switches (Site Status) decide how people get in, and the public pages follow them
+(`lib/landing/launch.ts`):
+
+| Sign-ups | Auto-approve | Mode | What visitors see |
+|---|---|---|---|
+| open | on | `open` | "Get started"; new accounts go straight into the studio |
+| open | **off** | `waitlist` | "Join the waitlist"; pricing reads "Launch pricing"; the founding offer |
+| closed | — | `closed` | Sign-ups paused; members can still log in |
+
+In `waitlist` mode an account is created as usual (0029), lands on `/waitlist` and waits for an
+operator to approve it in the Hub. The waitlist page shows:
+
+* **Place in line:** `waitlist_position()` returns 1 + the unapproved accounts that joined earlier,
+  for the signed-in user only (SECURITY DEFINER, `authenticated` only), or NULL once approved.
+* **The launch-plan question:** Student / Solo / Studio / Team / Not sure, at the planned prices, then who
+  would pay (me / my firm). Saved by `PUT /api/waitlist/interest` to the user's own row
+  (`profiles.plan_interest`, `payer`, `interest_at`, with CHECK constraints). RLS already lets a
+  user write their row; `profiles_guard` keeps `tier`/`approved` out of reach. The Hub shows the
+  answers per user and in total.
+* **The founding offer** (`FOUNDING_OFFER`): the first 100 members let in get Studio at 20% off for
+  12 months. It's a promise on the public pages, so honour it when billing starts.
+
+**Phones** (`lib/device.ts`, `lib/auth/routePolicy.ts`): the studio needs a bigger screen, so the
+middleware treats phones (by User-Agent; iPads and Android tablets count as tablets) differently:
+
+* `/` is rewritten to `/m`, a light landing: still renders, the plans, and a "send me the link"
+  button. No scroll story, no studio replica, no 3D.
+* `/login`, `/signup`, `/update-password` and every studio page redirect to `/mobile?from=…`, a
+  notice that Cerion runs on tablets and computers.
+* Still open on phones: share links (a client reviewing a render), `/waitlist` (someone who
+  confirmed their email there), legal pages, contact, and every API route.
 
 ---
 

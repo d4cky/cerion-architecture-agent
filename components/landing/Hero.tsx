@@ -59,7 +59,7 @@ function loaderDone(): boolean {
   return document.documentElement.dataset.cerionLoaded === "1";
 }
 
-export function Hero({ signupLabel }: { signupLabel: string }) {
+export function Hero({ ctaLabel }: { ctaLabel: string }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<Mode>("pending");
   const progress = useSectionProgress(sectionRef);
@@ -122,7 +122,7 @@ export function Hero({ signupLabel }: { signupLabel: string }) {
               </Link>
             ) : (
               <Link href="/signup" className="inline-flex h-11 items-center rounded-md bg-cerion-accent px-6 text-sm font-semibold text-white transition-colors hover:bg-cerion-accent-dark">
-                {signupLabel === "Sign up" ? "Get started" : signupLabel}
+                {ctaLabel}
               </Link>
             )}
             <a href="#product" className="inline-flex h-11 items-center gap-2 rounded-md px-5 text-sm font-medium text-white/75 ring-1 ring-inset ring-white/15 transition-colors hover:text-cerion-paper hover:ring-white/30">

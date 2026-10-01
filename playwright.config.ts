@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { defineConfig } from "@playwright/test";
 
-// QA e2e suite — runs against prod by default (see 02_TEST_CASES.md).
+// QA e2e suite — runs against prod by default (see tests/TEST_CASES.md).
 // BASE_URL            override target (default https://architect-loop.vercel.app)
 // QA_LIVE_GEN=1       enable the single paid Seedream generation (~$0.03, default OFF)
 // Authenticated specs self-skip unless tests/e2e/.auth/storageState.json exists

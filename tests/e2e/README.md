@@ -1,8 +1,7 @@
 # QA e2e suite
 
-Automates the matrix in [02_TEST_CASES.md](../../02_TEST_CASES.md) against a deployed
+Automates the matrix in [TEST_CASES.md](../TEST_CASES.md) against a deployed
 instance (default `https://architect-loop.vercel.app`, override with `BASE_URL`).
-Results map: [tests/QA_REPORT.md](../QA_REPORT.md).
 
 ## Layers
 
