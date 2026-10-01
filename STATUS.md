@@ -13,8 +13,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 
 ## What's live
 
-- **Product:** `main` at #42, deployed. The landing has the client-review showcase, the Surgical Fill and geometry demos, and pricing in credits.
-- **Database:** migrations 0026–0036 are applied. 0036 (credits and plans) was applied and verified on 30 Sep. **0037 (waitlist place in line and plan question) is pending**; it ships with the waitlist PR.
+- **Product:** `main` at #43, deployed. Credits and plans, the waitlist-first launch, and the phone landing are live.
+- **Database:** migrations 0026–0037 are applied. 0036 (credits and plans) on 30 Sep; 0037 (waitlist place in line and plan question) on 1 Oct, both verified.
 - **Plans** (edit them in Hub → Limits):
 
   | Plan | Credits | Refill | Price | Included precision runs |
@@ -23,7 +23,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
   | Studio | 800 | 1st of each month | $19/mo | 1 a day |
   | Operator | unlimited | — | — | unlimited |
 
-- **Access:** sign-ups are **closed** and auto-approve is off (Hub → Site Status). Nobody new can join until sign-ups are opened.
+- **Access: waitlist-first, live since 1 Oct.** Sign-ups are open and auto-approve is off (Hub → Site Status): new accounts land on the waitlist with their place in line and the plan question, and wait for approval in Hub → Waitlist.
+- **Phones:** a light landing at `/` and a "tablet & computer" notice instead of sign-in, sign-up and the studio. Tablets and computers get the full site.
 - **Service-wide backstop:** $10 a day. Everyone pauses if the day's total cost reaches it.
 - **Crons:**
   - `/api/ping` daily;
@@ -36,8 +37,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 |---|---|---|
 | Hub PR #10: Limits and users in credits | Open, green | Merge it. Until then, Hub → Limits can't edit credits. |
 | **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
-| **Waitlist-first launch** | Built (product PR): "Join the waitlist" buttons, launch pricing, founding offer, place in line, plan question; Hub shows the answers | Merge, apply 0037, then open sign-ups with auto-approve off. |
-| **Phones** | Built (same PR): phones get a light landing at `/` (still renders, no scroll story, no studio replica, no 3D) and a "tablet & computer" notice instead of sign-in, sign-up and the studio. Share links, the waitlist page and legal pages still open. | Merge. |
+| **Waitlist answers in the Hub** | Hub PR #10 (credits, waitlist answers, Team, cleanup) is open and green | Merge it to see the answers and edit plans in credits. |
+| **Approving people** | Each sign-up waits in Hub → Waitlist | Approve gradually; the first 100 are founding members (Studio at 20% off for 12 months, once billing exists). |
 | **Team plan** | Recommended, not built. "Team" is one of the waitlist answers (PRICING §4, Team). | Build seats and pooled credits after billing, if enough firms pick it. |
 | Studio worst-case margin | Fixed on 1 Oct: 800 credits and 1 included run a day (worst case about $11.60 of $19) | — |
 | Hub `dev.db` | A local SQLite file is committed and bundled into every Hub function as a fallback database | Confirm production uses Turso (`TURSO_DATABASE_URL`), then delete `dev.db` and its `outputFileTracingIncludes` entry. |
