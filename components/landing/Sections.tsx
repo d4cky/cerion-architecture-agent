@@ -47,7 +47,7 @@ function planPrice(p: PlanInfo): { big: string; unit: string | null } {
   return { big: `$${Number.isInteger(p.priceUsdMonth) ? p.priceUsdMonth : p.priceUsdMonth.toFixed(2)}`, unit: "per month" };
 }
 
-export function Pricing({ data }: { data: PublicSiteData }) {
+export function Pricing({ data, phone = false }: { data: PublicSiteData; /** The phone landing: no sign-up button. */ phone?: boolean }) {
   // Credit prices of the models the credits pay for; the precision tools run on the plan's allowance.
   const metered = MODEL_SPECS.filter((m) => m.status !== "retired" && !m.includedInPlan);
   const cheapest = Math.min(...metered.map((m) => m.credits));
@@ -71,12 +71,14 @@ export function Pricing({ data }: { data: PublicSiteData }) {
               <span className="font-medium text-cerion-paper">Cerion is in private beta, and these are the plans at launch.</span>{" "}
               {foundingOfferLine()}
             </p>
-            <a
-              href="/signup"
-              className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-cerion-accent px-5 text-sm font-semibold text-white transition-colors hover:bg-cerion-accent-dark"
-            >
-              {primaryCta("waitlist")}
-            </a>
+            {!phone && (
+              <a
+                href="/signup"
+                className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-cerion-accent px-5 text-sm font-semibold text-white transition-colors hover:bg-cerion-accent-dark"
+              >
+                {primaryCta("waitlist")}
+              </a>
+            )}
           </div>
         )}
 

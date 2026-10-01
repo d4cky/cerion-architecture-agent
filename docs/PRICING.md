@@ -102,6 +102,34 @@ Every plan number here is editable in the Hub under **Limits**, with no deploy (
 - **Top-ups** fit how local tools already sell (pay per image by bank transfer). A top-up costs more per credit (667 ₫) than Solo (663 ₫) or Studio (624 ₫), so subscribing stays the better deal.
 - **Internationally,** $19 is already under LookX ($20), mnml.ai ($29) and Veras ($29+). Leave it there until there's demand data.
 
+### Team (for firms): yes, but sell it before building it
+
+**Recommendation:** list a Team plan now, and ask about it on the waitlist (done: it's one of the
+launch-plan answers). Build seats only once enough answers say "Team" and "my firm would pay".
+
+| | Vietnam | International |
+|---|---|---|
+| Price | **499,000 ₫ per seat a month**, 3 seats minimum (1.5M ₫) | $19 per seat a month, 3 seats minimum |
+| Credits | 800 per seat, **pooled** so heavy and light users even out | same |
+| Included precision runs | 1 a day per seat | same |
+| Worst case for us | about 303k ₫ per seat (39% margin); a pooled team rarely maxes every seat | about $11.60 per seat (about 33% margin after fees) |
+
+**Why a firm pays for Team instead of three Studio accounts:**
+- One invoice. Vietnamese firms expense software against a VAT e-invoice (*hóa đơn điện tử*). A
+  household business can't issue those easily, so selling Team to firms means trading as a company.
+- Pooled credits, and a shared project library with roles. Collaborate and comments already exist;
+  Team adds the seats and the bill around them.
+- An admin who adds and removes people, and sees usage per person (the ledger already has it).
+
+**Why not cheaper per seat:** competitors charge firms more, not less: LookX's team plan is $269 a
+month for 5 seats (about $54 each), and ArkoAI's studio plan is $139. A discount for 10+ seats can
+come later.
+
+**What it takes to build:** an `orgs` table (owner, seats, plan) with membership, a credit pool
+counted per org instead of per user, seat invites (reusing collaborate's invite-by-email), and the
+billing from §5. That is about a week of work after billing exists. It isn't worth building before
+billing.
+
 ### Founding members (waitlist-first)
 
 - **Offer:** the first 100 people approved from the waitlist get **Studio at 399,000 ₫/mo, locked for 12 months** (20% off).

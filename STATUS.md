@@ -37,6 +37,8 @@ Both repos share one Supabase project. The Hub only talks to it through server-s
 | Hub PR #10: Limits and users in credits | Open, green | Merge it. Until then, Hub → Limits can't edit credits. |
 | **Billing** | Not built. An operator moves a user to Studio by hand in the Hub. | Decide prices ([docs/PRICING.md](docs/PRICING.md)), then build the payOS VietQR checkout. |
 | **Waitlist-first launch** | Built (product PR): "Join the waitlist" buttons, launch pricing, founding offer, place in line, plan question; Hub shows the answers | Merge, apply 0037, then open sign-ups with auto-approve off. |
+| **Phones** | Built (same PR): phones get a light landing at `/` (still renders, no scroll story, no studio replica, no 3D) and a "tablet & computer" notice instead of sign-in, sign-up and the studio. Share links, the waitlist page and legal pages still open. | Merge. |
+| **Team plan** | Recommended, not built. "Team" is one of the waitlist answers (PRICING §4, Team). | Build seats and pooled credits after billing, if enough firms pick it. |
 | Studio worst-case margin | Fixed on 1 Oct: 800 credits and 1 included run a day (worst case about $11.60 of $19) | — |
 | Hub `dev.db` | A local SQLite file is committed and bundled into every Hub function as a fallback database | Confirm production uses Turso (`TURSO_DATABASE_URL`), then delete `dev.db` and its `outputFileTracingIncludes` entry. |
 

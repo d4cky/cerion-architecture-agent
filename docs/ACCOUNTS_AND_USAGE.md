@@ -248,13 +248,23 @@ operator to approve it in the Hub. The waitlist page shows:
 
 * **Place in line:** `waitlist_position()` returns 1 + the unapproved accounts that joined earlier,
   for the signed-in user only (SECURITY DEFINER, `authenticated` only), or NULL once approved.
-* **The launch-plan question:** Student / Solo / Studio / Not sure, at the planned prices, then who
+* **The launch-plan question:** Student / Solo / Studio / Team / Not sure, at the planned prices, then who
   would pay (me / my firm). Saved by `PUT /api/waitlist/interest` to the user's own row
   (`profiles.plan_interest`, `payer`, `interest_at`, with CHECK constraints). RLS already lets a
   user write their row; `profiles_guard` keeps `tier`/`approved` out of reach. The Hub shows the
   answers per user and in total.
 * **The founding offer** (`FOUNDING_OFFER`): the first 100 members let in get Studio at 20% off for
   12 months. It's a promise on the public pages, so honour it when billing starts.
+
+**Phones** (`lib/device.ts`, `lib/auth/routePolicy.ts`): the studio needs a bigger screen, so the
+middleware treats phones (by User-Agent; iPads and Android tablets count as tablets) differently:
+
+* `/` is rewritten to `/m`, a light landing: still renders, the plans, and a "send me the link"
+  button. No scroll story, no studio replica, no 3D.
+* `/login`, `/signup`, `/update-password` and every studio page redirect to `/mobile?from=…`, a
+  notice that Cerion runs on tablets and computers.
+* Still open on phones: share links (a client reviewing a render), `/waitlist` (someone who
+  confirmed their email there), legal pages, contact, and every API route.
 
 ---
 

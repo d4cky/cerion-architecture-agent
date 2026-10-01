@@ -55,6 +55,7 @@ describe("the launch-plan question", () => {
     expect(formatVnd(1_990_000)).toBe("1.990.000₫");
     const solo = LAUNCH_PLAN_CHOICES.find((c) => c.id === "solo")!;
     expect(launchPrice(solo)).toBe("$9 · 199.000₫ a month");
+    expect(launchPrice(LAUNCH_PLAN_CHOICES.find((c) => c.id === "team")!)).toBe("$19 · 499.000₫ a seat a month");
     expect(launchPrice(LAUNCH_PLAN_CHOICES.find((c) => c.id === "unsure")!)).toBeNull();
   });
 });

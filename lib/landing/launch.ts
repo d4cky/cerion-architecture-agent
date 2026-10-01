@@ -35,7 +35,7 @@ export function foundingOfferLine(): string {
 }
 
 /** The answers the waitlist asks for. Ids match the CHECK constraints in migration 0037. */
-export const PLAN_INTEREST_IDS = ["student", "solo", "studio", "unsure"] as const;
+export const PLAN_INTEREST_IDS = ["student", "solo", "studio", "team", "unsure"] as const;
 export type PlanInterest = (typeof PLAN_INTEREST_IDS)[number];
 
 export const PAYER_IDS = ["me", "firm"] as const;
@@ -44,9 +44,11 @@ export type Payer = (typeof PAYER_IDS)[number];
 export interface LaunchPlanChoice {
   id: PlanInterest;
   label: string;
-  /** Planned monthly price; null for "not sure". */
+  /** Planned monthly price (per seat for Team); null for "not sure". */
   usd: number | null;
   vnd: number | null;
+  /** Priced per person rather than per account. */
+  perSeat?: boolean;
   note: string;
 }
 
@@ -54,6 +56,7 @@ export const LAUNCH_PLAN_CHOICES: readonly LaunchPlanChoice[] = [
   { id: "student", label: "Student", usd: 4, vnd: 99_000, note: "200 credits a month, with a school email" },
   { id: "solo", label: "Solo", usd: 9, vnd: 199_000, note: "300 credits a month" },
   { id: "studio", label: "Studio", usd: 19, vnd: 499_000, note: "800 credits a month, precision tools included" },
+  { id: "team", label: "Team", usd: 19, vnd: 499_000, perSeat: true, note: "3+ people, shared credits and projects, one invoice" },
   { id: "unsure", label: "Not sure yet", usd: null, vnd: null, note: "Tell us later" },
 ];
 
@@ -67,8 +70,8 @@ export function formatVnd(n: number): string {
   return `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}₫`;
 }
 
-/** "$9 · 199.000₫ a month". */
+/** "$9 · 199.000₫ a month", or "… a seat a month" for Team. */
 export function launchPrice(c: LaunchPlanChoice): string | null {
   if (c.usd === null || c.vnd === null) return null;
-  return `$${c.usd} · ${formatVnd(c.vnd)} a month`;
+  return `$${c.usd} · ${formatVnd(c.vnd)} ${c.perSeat ? "a seat a month" : "a month"}`;
 }

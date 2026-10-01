@@ -9,7 +9,7 @@
 -- Idempotent.
 
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS plan_interest text
-  CHECK (plan_interest IS NULL OR plan_interest IN ('student', 'solo', 'studio', 'unsure'));
+  CHECK (plan_interest IS NULL OR plan_interest IN ('student', 'solo', 'studio', 'team', 'unsure'));
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS payer text
   CHECK (payer IS NULL OR payer IN ('me', 'firm'));
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS interest_at timestamptz;

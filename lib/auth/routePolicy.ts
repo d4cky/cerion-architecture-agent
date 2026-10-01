@@ -22,7 +22,19 @@ const PUBLIC_API_PREFIXES = ["/api/health", "/api/ping", "/api/share/", "/api/he
 export type RouteDecision =
   | { action: "next" }
   | { action: "redirect"; to: string }
+  /** Serve another page at the same URL (the phone landing at "/"). */
+  | { action: "rewrite"; to: string }
   | { action: "deny"; status: 401; error: "mfa_required" };
+
+/**
+ * Phones get a light landing page at "/" and a notice instead of signing in, signing up or the
+ * studio (lib/device.ts decides what a phone is; tablets and computers get the full site). Share
+ * links, the waitlist page, legal pages and the APIs stay reachable: a client reviewing a render
+ * on their phone, or someone confirming their email there, isn't turned away.
+ */
+export const PHONE_LANDING = "/m";
+export const PHONE_NOTICE = "/mobile";
+const PHONE_BLOCKED_PAGES = [...AUTH_ENTRY_PATHS, "/update-password"];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
 
@@ -40,9 +52,20 @@ export function decideRoute(input: {
   signedIn: boolean;
   /** Signed in with a password but a verified second factor is still owed (aal1 → aal2). */
   mfaPending: boolean;
+  /** The request comes from a phone (lib/device.ts). */
+  phone?: boolean;
 }): RouteDecision {
-  const { path, search, signedIn, mfaPending } = input;
+  const { path, search, signedIn, mfaPending, phone = false } = input;
   const isAuthEntry = (AUTH_ENTRY_PATHS as readonly string[]).includes(path);
+
+  if (phone && !path.startsWith("/api/")) {
+    if (path === "/") return { action: "rewrite", to: PHONE_LANDING };
+    if (PHONE_BLOCKED_PAGES.includes(path) || isProtectedPage(path)) {
+      return { action: "redirect", to: `${PHONE_NOTICE}?from=${encodeURIComponent(path)}` };
+    }
+  }
+  // The phone landing is served at "/", never at its own address on a bigger screen.
+  if (!phone && path === PHONE_LANDING) return { action: "redirect", to: "/" };
 
   if (!signedIn) {
     if (isProtectedPage(path)) {
