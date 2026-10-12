@@ -180,3 +180,10 @@ pay."**
 - [DEPLOY.md](DEPLOY.md) — Vercel Hobby + Supabase free deployment.
 - [tests/TEST_CASES.md](tests/TEST_CASES.md) — acceptance cases.
 - [docs/](docs/) — accounts and usage, pricing, engine and vendors, legal, AI policy.
+
+## Commit trailers
+
+Commits must not contain `Co-Authored-By:` or `Claude-Session:` trailers (case-insensitive).
+`npm install` runs the `prepare` script, which sets `git config core.hooksPath .githooks` so the
+`commit-msg` hook (`scripts/check-trailers.mjs`) rejects such commits locally. The
+`Commit trailers` workflow re-checks every commit in a pull request and fails if any match.
