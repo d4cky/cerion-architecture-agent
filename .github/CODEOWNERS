@@ -1,0 +1,5 @@
+# Paths that always need review from Duc
+/supabase/migrations/ @d4cky
+/app/api/fal/ @d4cky
+/.github/ @d4cky
+/.env* @d4cky
