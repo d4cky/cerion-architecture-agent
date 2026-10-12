@@ -2,6 +2,7 @@ import "server-only";
 import { GoogleGenAI, createPartFromBase64, createPartFromText } from "@google/genai";
 import { GEMINI_TEXT_MODEL, cleanEnvValue, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
 import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
+import { isRetryable, shortError, withRetry } from "@/lib/ai/retry";
 
 /**
  * One way to call the text/vision AI behind Cerion's QC critic, brief compiler, prompt enhancer
@@ -72,13 +73,16 @@ export const aiAvailable = (kind: "text" | "vision" = "text") => aiHosts(kind).l
 const isServiceDisabled = (e: unknown) =>
   /SERVICE_DISABLED|has not been used|aiplatform\.googleapis\.com/i.test(e instanceof Error ? e.message : String(e));
 
+/** Used once retries on GEMINI_TEXT_MODEL run out (429/5xx). Override with GEMINI_FALLBACK_MODEL. */
+export const GEMINI_FALLBACK_MODEL = "gemini-2.5-flash";
+
 async function viaGemini(req: AiRequest): Promise<AiResult> {
   const auth = resolveGeminiAuth();
   const options = geminiClientOptions(auth);
   if (!options) throw new AiUnavailableError();
-  const call = (opts: NonNullable<typeof options>) =>
+  const call = (opts: NonNullable<typeof options>, model: string) =>
     new GoogleGenAI(opts).models.generateContent({
-      model: GEMINI_TEXT_MODEL,
+      model,
       contents: [{ role: "user", parts: [createPartFromText(req.text), ...(req.images ?? []).map((i) => createPartFromBase64(i.b64, i.mime))] }] as never,
       config: {
         ...(req.system ? { systemInstruction: req.system } : {}),
@@ -87,17 +91,35 @@ async function viaGemini(req: AiRequest): Promise<AiResult> {
         ...(req.json ? { responseMimeType: "application/json", ...(req.json.geminiSchema ? { responseSchema: req.json.geminiSchema as never } : {}) } : {}),
       },
     });
+  const once = async (model: string) => {
+    try {
+      return await call(options, model);
+    } catch (e) {
+      // Vertex not enabled on the project, but a plain API key is configured too: use that.
+      const apiKey = cleanEnvValue(process.env.GOOGLE_API_KEY) ?? cleanEnvValue(process.env.GEMINI_API_KEY);
+      if (auth.mode === "enterprise" && apiKey && isServiceDisabled(e)) return call({ apiKey }, model);
+      throw e;
+    }
+  };
+  const baseDelayMs = Number(cleanEnvValue(process.env.GEMINI_RETRY_BASE_MS) ?? 500);
+  const maxAttempts = Number(cleanEnvValue(process.env.GEMINI_RETRY_ATTEMPTS) ?? 3);
+  const fallback = cleanEnvValue(process.env.GEMINI_FALLBACK_MODEL) ?? GEMINI_FALLBACK_MODEL;
+  const models = fallback && fallback !== GEMINI_TEXT_MODEL ? [GEMINI_TEXT_MODEL, fallback] : [GEMINI_TEXT_MODEL];
   let response;
-  try {
-    response = await call(options);
-  } catch (e) {
-    // Vertex not enabled on the project, but a plain API key is configured too: use that.
-    const apiKey = cleanEnvValue(process.env.GOOGLE_API_KEY) ?? cleanEnvValue(process.env.GEMINI_API_KEY);
-    if (auth.mode === "enterprise" && apiKey && isServiceDisabled(e)) response = await call({ apiKey });
-    else throw e;
+  let model = GEMINI_TEXT_MODEL;
+  for (let i = 0; i < models.length; i++) {
+    model = models[i];
+    try {
+      response = await withRetry(() => once(model), { maxAttempts, baseDelayMs, label: `gemini:${model}` });
+      break;
+    } catch (e) {
+      if (i === models.length - 1 || !isRetryable(e)) throw e;
+      console.warn(`[ai] gemini:${model} exhausted retries (${shortError(e)}); falling back to ${models[i + 1]}`);
+    }
   }
+  if (!response) throw new AiUnavailableError();
   const text = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-  return { text, provider: "gemini", model: GEMINI_TEXT_MODEL, ...tokensFromGeminiResponse(response) };
+  return { text, provider: "gemini", model, ...tokensFromGeminiResponse(response) };
 }
 
 type ChatContent = string | { type: string; text?: string }[] | null | undefined;

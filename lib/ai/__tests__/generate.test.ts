@@ -4,6 +4,9 @@ const state = vi.hoisted(() => ({
   gemini: true,
   geminiCalls: 0,
   geminiFails: false,
+  /** Per-call scripted failures (consumed first), e.g. [503, 503]. */
+  geminiScript: [] as number[],
+  models: [] as string[],
 }));
 
 vi.mock("@/lib/gemini/auth", () => ({
@@ -15,8 +18,11 @@ vi.mock("@/lib/gemini/auth", () => ({
 vi.mock("@google/genai", () => ({
   GoogleGenAI: class {
     models = {
-      generateContent: async () => {
+      generateContent: async ({ model }: { model: string }) => {
         state.geminiCalls++;
+        state.models.push(model);
+        const scripted = state.geminiScript.shift();
+        if (scripted) throw Object.assign(new Error(`got status ${scripted}`), { status: scripted });
         if (state.geminiFails) throw new Error("429 quota exceeded");
         return { candidates: [{ content: { parts: [{ text: "from gemini" }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 3 } };
       },
@@ -43,13 +49,22 @@ beforeEach(() => {
   state.gemini = true;
   state.geminiCalls = 0;
   state.geminiFails = false;
+  state.geminiScript = [];
+  state.models = [];
+  vi.stubEnv("GEMINI_RETRY_BASE_MS", "0");
+  vi.stubEnv("GEMINI_FALLBACK_MODEL", "gemini-fallback");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("AI_COMPAT_BASE_URL", "https://llm.example.com/v1/");
   vi.stubEnv("AI_COMPAT_API_KEY", "sk-test");
   vi.stubEnv("AI_COMPAT_MODEL", "text-model");
   vi.stubEnv("AI_COMPAT_VISION_MODEL", "vision-model");
   vi.stubEnv("AI_PROVIDER", "");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("AI hosts", () => {
   it("orders hosts by AI_PROVIDER, with every other configured host as fallback", () => {
@@ -73,7 +88,8 @@ describe("AI hosts", () => {
     const { f, calls } = compatFetch([ok("from compat")]);
     const r = await generate({ text: "hello", temperature: 0.4, maxTokens: 24 }, "text", f);
     expect(r).toEqual({ text: "from compat", provider: "compat", model: "text-model", inputTokens: 7, outputTokens: 2 });
-    expect(state.geminiCalls).toBe(1);
+    // 3 attempts on the primary model, then 3 on the fallback model, then the compat host.
+    expect(state.geminiCalls).toBe(6);
     expect(calls[0].url).toBe("https://llm.example.com/v1/chat/completions");
     expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer sk-test");
   });
@@ -106,5 +122,31 @@ describe("AI hosts", () => {
     state.geminiFails = true;
     const { f } = compatFetch([{ status: 503, body: {} }]);
     await expect(generate({ text: "x", temperature: 0, maxTokens: 10 }, "text", f)).rejects.toThrow(/compat 503/);
+  });
+
+  it("retries a transient Gemini 503 with backoff and succeeds on the same model", async () => {
+    state.geminiScript = [503, 503];
+    const r = await generate({ text: "x", temperature: 0, maxTokens: 10 });
+    expect(r).toMatchObject({ text: "from gemini", provider: "gemini", model: "gemini-test" });
+    expect(state.models).toEqual(["gemini-test", "gemini-test", "gemini-test"]);
+    expect(String(vi.mocked(console.warn).mock.calls[0][0])).toMatch(/gemini:gemini-test attempt 1\/3 failed/);
+  });
+
+  it("switches to the fallback Gemini model once retries run out", async () => {
+    state.geminiScript = [429, 500, 503];
+    const r = await generate({ text: "x", temperature: 0, maxTokens: 10 });
+    expect(r).toMatchObject({ text: "from gemini", provider: "gemini", model: "gemini-fallback" });
+    expect(state.models).toEqual(["gemini-test", "gemini-test", "gemini-test", "gemini-fallback"]);
+    const logs = vi.mocked(console.warn).mock.calls.map((c) => String(c[0])).join("\n");
+    expect(logs).toMatch(/falling back to gemini-fallback/);
+    expect(logs).not.toMatch(/\bk\b|apiKey/);
+  });
+
+  it("does not retry or fall back on a non-transient Gemini error", async () => {
+    state.geminiScript = [400];
+    const { f } = compatFetch([ok("from compat")]);
+    const r = await generate({ text: "x", temperature: 0, maxTokens: 10 }, "text", f);
+    expect(r.provider).toBe("compat");
+    expect(state.models).toEqual(["gemini-test"]);
   });
 });
