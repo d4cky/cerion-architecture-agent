@@ -8,6 +8,7 @@ import { specById } from "@/lib/engine/models/registry";
 import { consumeRateLimit } from "@/lib/ratelimit";
 import { logEvent } from "@/lib/events";
 import { generateAndPersistVersionTitle } from "@/lib/title/generate";
+import { logServerError } from "@/lib/ops/logServerError";
 
 // Records a finished, browser-generated version: copies the winning image from the engine's
 // output area on our CDN to the version's permanent key (plus a thumbnail) and inserts the row.
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
   try {
     await persistRenderWithThumb(path, b.imageUrl); // engine output -> the version's permanent key + thumb
   } catch (e) {
+    logServerError({ route: "/api/versions", code: 502, error: e });
     console.error("[versions] persist failed:", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: "persist_failed" }, { status: 502 });
   }
