@@ -19,7 +19,12 @@ const req = (auth?: string) =>
   new Request("http://x/api/ops/metrics", { headers: auth ? { authorization: auth } : {} }) as unknown as NextRequest;
 
 function keysDeep(v: unknown, out: string[] = []): string[] {
-  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) (out.push(k), keysDeep(x, out));
+  if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      out.push(k);
+      keysDeep(x, out);
+    }
+  }
   return out;
 }
 
