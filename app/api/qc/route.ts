@@ -7,6 +7,7 @@ import { inputKindSchema, MAX_PROMPT_LEN, detectInjection, sanitizePromptText } 
 import { logEvent, logAiCall } from "@/lib/events";
 import { aiAvailable, generate } from "@/lib/ai/generate";
 import { consumeRateLimit } from "@/lib/ratelimit";
+import { logServerError } from "@/lib/ops/logServerError";
 
 const bodySchema = z
   .object({
@@ -112,6 +113,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   } catch (error) {
     // Upstream text stays in our logs; the browser only learns that scoring is unavailable.
+    logServerError({ route: "/api/qc", code: 503, error });
     console.error("[qc] scoring failed:", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: "qc_unavailable" }, { status: 503 });
   }

@@ -3,6 +3,7 @@ import { GoogleGenAI, createPartFromBase64, createPartFromText } from "@google/g
 import { GEMINI_TEXT_MODEL, cleanEnvValue, geminiClientOptions, resolveGeminiAuth } from "@/lib/gemini/auth";
 import { tokensFromGeminiResponse } from "@/lib/pricing/aiCosts";
 import { isRetryable, shortError, withRetry } from "@/lib/ai/retry";
+import { logServerError } from "@/lib/ops/logServerError";
 
 /**
  * One way to call the text/vision AI behind Cerion's QC critic, brief compiler, prompt enhancer
@@ -181,5 +182,6 @@ export async function generate(req: AiRequest, kind: "text" | "vision" = "text",
       console.error(`[ai] ${host} failed${hosts.length > 1 ? ", trying the next host" : ""}:`, e instanceof Error ? e.message.slice(0, 200) : e);
     }
   }
+  logServerError({ route: "ai:generate", code: "ai_exhausted", error: last });
   throw last;
 }

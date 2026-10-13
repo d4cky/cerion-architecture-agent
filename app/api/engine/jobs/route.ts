@@ -15,6 +15,7 @@ import { ProviderError } from "@/lib/engine/providers/types";
 import { resolveStyleUrl, scrubDetail, statusForCode } from "@/lib/engine/gateway/jobs";
 import { sealJob } from "@/lib/engine/gateway/token";
 import type { GenerationInput } from "@/lib/engine/types";
+import { logServerError } from "@/lib/ops/logServerError";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -85,6 +86,7 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     const err = e instanceof ProviderError ? e : new ProviderError("generation_failed", String(e));
     await releaseSpend(service, reservation.id);
+    if (statusForCode(err.code) >= 500) logServerError({ route: "/api/engine/jobs", code: err.httpStatus || err.code, error: err });
     console.error("[engine] submit failed:", spec.id, err.httpStatus ?? 0, err.detail);
     await logEvent(service, {
       userId: user.id,
