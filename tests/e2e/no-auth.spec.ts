@@ -34,6 +34,28 @@ test.describe("A · auth & access (no session)", () => {
   });
 });
 
+// Anon REST reads of member-scoped tables must return 200 + [] (RLS hides rows),
+// never a 42501 permission error (regression for #49 / migration 0039).
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const HAS_REAL_SUPABASE =
+  !!SUPABASE_URL && !!ANON_KEY && !SUPABASE_URL.includes("localhost") && ANON_KEY !== "ci-dummy";
+
+test.describe("anon REST reads (no session)", () => {
+  test.skip(!HAS_REAL_SUPABASE, "NEXT_PUBLIC_SUPABASE_URL / ANON_KEY not set to a real project");
+
+  for (const table of ["projects", "render_versions"]) {
+    test(`anon select on ${table} returns 200 + empty, not 42501`, async ({ request }) => {
+      const res = await request.get(`${SUPABASE_URL}/rest/v1/${table}?select=id&limit=1`, {
+        headers: { apikey: ANON_KEY!, Authorization: `Bearer ${ANON_KEY}` },
+      });
+      const body = await res.json();
+      expect(res.status(), JSON.stringify(body)).toBe(200);
+      expect(body).toEqual([]);
+    });
+  }
+});
+
 test.describe("static & redirects", () => {
   test("root redirects to /login when logged out", async ({ request, baseURL }) => {
     const res = await request.get(`${baseURL}/`, { maxRedirects: 0 });
